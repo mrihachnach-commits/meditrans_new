@@ -35,6 +35,28 @@ export function continuesInNextColumn(a: LayoutBlock, b: LayoutBlock): boolean {
   return true;
 }
 
+/**
+ * v11.5.2: b là phần chạy tiếp của a NGAY BÊN DƯỚI trong cùng cột (câu bị tách giữa chừng thành 2 khối:
+ * Atlas siêu âm vú tr.69 "…are not seen on" | "mammography, but they could…"). Dịch riêng từng khối thì model nhỏ hay dịch
+ * luôn phần câu của khối sau vào khối trước → đoạn lặp hai lần, khối trước tràn khung.
+ */
+export function continuesBelow(a: LayoutBlock, b: LayoutBlock): boolean {
+  if (!a.translatable || !b.translatable || a.rotate || b.rotate || a.fromOcr || b.fromOcr || a.figLabel || b.figLabel) return false;
+  if (a.tableId || b.tableId || a.leader || b.leader || a.box || b.box) return false;
+  const sz = Math.max(a.size, b.size);
+  if (Math.abs(a.size - b.size) > 0.08 * sz || a.serif !== b.serif) return false;
+  const gap = b.top - a.bottom;
+  if (gap < -0.4 * sz || gap > 0.6 * sz) return false; // sát dòng (khoảng cách dòng bình thường)
+  if (Math.abs(a.x0 - b.x0) > 1.2 * sz || Math.abs(a.x1 - b.x1) > 1.5 * sz) return false;
+  const at = plainOf(a.plain).trim(), bt = plainOf(b.plain).trim();
+  if (at.length < 40 || bt.length < 3 || a.lineCount < 2) return false;
+  if (ENDS_SENTENCE.test(at)) return false;
+  const hyph = /\p{L}[-‐]$/u.test(at);
+  if (!hyph && !/^\p{Ll}/u.test(bt)) return false;
+  if (hyph && !/^\p{L}/u.test(bt)) return false;
+  return true;
+}
+
 /** Chuỗi khối vắt cột: Map<id khối đầu, các khối (gồm khối đầu)>.
  *  Không dựa vào thứ tự đọc (chú thích 2 cột nằm trong cùng dải với thân bài nên hai nửa không liền nhau trong thứ tự). */
 export function findColumnChains(blocks: LayoutBlock[]): Map<string, LayoutBlock[]> {
@@ -51,6 +73,14 @@ export function findColumnChains(blocks: LayoutBlock[]): Map<string, LayoutBlock
     const cands = blocks.filter(b => b !== a && !taken.has(b.id) && continuesInNextColumn(a, b) && firstInCol(b));
     if (!cands.length) continue;
     const b = cands.reduce((m, c) => c.top > m.top ? c : m);
+    next.set(a.id, b);
+    taken.add(b.id);
+  }
+  // v11.5.2: câu tách giữa chừng trong cùng cột
+  for (const a of blocks) {
+    if (next.has(a.id)) continue;
+    const b = blocks.find(o => o !== a && !taken.has(o.id) && continuesBelow(a, o));
+    if (!b) continue;
     next.set(a.id, b);
     taken.add(b.id);
   }

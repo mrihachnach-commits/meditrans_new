@@ -1099,3 +1099,30 @@ Mở trang đã dịch ở chế độ chỉnh. Ảnh xem trước được vẽ
 
 **Giới hạn**: kiểm duyệt chỉ soát chữ (không nhìn ảnh), nên lỗi do OCR đọc sai chữ gốc trên trang scan không bắt được.
 Lỗi bố cục được phát hiện qua "chữ không vừa khung" và sửa bằng tay trong Bố cục; quy tắc dàn trang tự động không tự học.
+
+## v11.5.1 — Kiểm duyệt xử lý cả chữ chật / lấn khung
+
+Phản hồi: trang đã "Đã duyệt" nhưng khung màu chữ tí hon, bảng "1st German edition…" chồng chữ, 25 khối quá chật.
+Nguyên nhân: v11.5 chỉ soát NGHĨA; chữ chật là do bản Việt dài hơn khung gốc nên bộ máy phải thu chữ.
+- Kiểm duyệt thêm bước **Rút gọn khối chật** (mặc định bật): khối tràn khung hoặc phải thu chữ dưới 85% cỡ gốc được model kiểm duyệt
+  viết gọn lại (giới hạn ≈ độ dài câu gốc), giữ đủ ý, số liệu, thuật ngữ, thẻ màu/đậm; bản gọn qua luật trên máy + kiểm lại L2 một lần,
+  không đạt thì giữ bản cũ. Thử trên trang mẫu: 38 khối chật → 0 khối dưới 85% cỡ chữ.
+- Thanh cảnh báo "n khối chữ quá chật" có nút **Rút gọn cho vừa** (chạy kiểm duyệt + rút gọn cho trang đang xem) và **Bố cục**.
+- Huy hiệu "Đã duyệt" không còn che chữ đầu trang khi đã có thông báo; trang chữ đúng nhưng còn chật ghi rõ "Chữ dịch đã duyệt. n khối chữ quá chật".
+- Kết quả kiểm duyệt ghi số khối đã viết gọn và các trang vẫn còn chật (bảng ô hẹp, khung màu…) để chỉnh tay.
+- `LayoutPageResult.tight` (câu gốc của khối chật), `GeminiService.condenseLayoutBlocks`, `reviewPagePairs({ condense, tight })`.
+
+## v11.5.2 — Toàn màn hình mở chế độ đôi, xem trang gốc khi chỉnh bố cục, thông báo thu gọn, sửa trang lặp chữ
+
+Phản hồi: (1) mở toàn màn hình nên luôn là 2 màn hình, không nhớ chế độ cũ; (2) chỉnh bố cục cần xem trang PDF gốc;
+(3) ô cam sau kiểm duyệt luôn hiện; (4) trang Atlas tr.69 (PDF 95) vỡ nặng, kiểm duyệt không sửa được.
+- **Toàn màn hình**: mỗi lần vào luôn bắt đầu ở chế độ **Đôi** (PDF + bản dịch); đổi sang PDF / Dịch trong lúc xem vẫn được, thoát ra vào lại thì về Đôi.
+- **Bố cục → Trang gốc**: *Cạnh nhau* (mặc định, trang PDF gốc bên trái, cùng cỡ) · *Phủ mờ* (chồng trang gốc lên trang dịch, thanh trượt độ đậm)
+  để đặt khung đúng chỗ chữ gốc · *Tắt*. Lựa chọn được nhớ.
+- **Thông báo nổi** (khối chật, cần duyệt, lệch số liệu, chưa dịch) mặc định **thu gọn thành 1 nút nhỏ mờ** ở góc; bấm để mở,
+  bấm "Thu gọn thông báo" để thu lại; lựa chọn nhớ cho mọi trang. Lỗi đỏ (dịch hỏng) vẫn hiện đầy đủ.
+- **Sửa trang lặp chữ** (Atlas tr.69): khối trên dịch tràn luôn câu của khối dưới (đoạn văn bị ngắt cột/ngắt khối) → chữ bị nhân đôi,
+  khung tràn, bộ máy thu chữ. Mới: (a) `columnChain.continuesBelow` nối đoạn bị ngắt cùng cột (câu chưa hết + khối dưới bắt đầu chữ thường)
+  để dịch liền rồi chia lại; (b) `spillRepair.dropFuzzySpill` cắt phần dịch thừa trùng với bản dịch khối dưới (so khớp bigram) khi dựng trang;
+  (c) không dời chữ thường (vd "not") như ký hiệu bảng (`abbrCell`) — tránh lặp "not not".
+- ENGINE_VERSION `v41`: trang đã lưu tự dựng lại khi mở (không tốn token). Bấm **Dịch lại** để được lợi đầy đủ từ việc nối đoạn.

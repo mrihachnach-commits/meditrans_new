@@ -120,7 +120,9 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const [cloudPairs, setCloudPairs] = useState<Record<number, LayoutPair[]>>({});
   const [cloudLoading, setCloudLoading] = useState(!!cloud);
   const [rebuilding, setRebuilding] = useState<number | null>(null);
-  const [noticeHidden, setNoticeHidden] = useState<number | null>(null);
+  // v11.5.2: các cảnh báo nổi (màu cam) mặc định THU GỌN thành 1 nút nhỏ; mở ra khi bấm, nhớ lựa chọn
+  const [noticeOpen, setNoticeOpenState] = useState<boolean>(() => { try { return localStorage.getItem('mediTrans_noticeOpen') === '1'; } catch { return false; } });
+  const setNoticeOpen = (v: boolean) => { setNoticeOpenState(v); try { localStorage.setItem('mediTrans_noticeOpen', v ? '1' : '0'); } catch { /* ignore */ } };
   /** Bảng sửa bản dịch của trang đang xem. */
   const [editor, setEditor] = useState<{ page: number; items: LayoutPair[]; ocr: LayoutPair[]; filter: string; onlyNumeric?: boolean; issues?: Record<string, string> } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -530,10 +532,11 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const [reviewRange, setReviewRange] = useState('');
   const [reviewAgain, setReviewAgain] = useState(false);
   const [reviewFix, setReviewFix] = useState(() => { try { return localStorage.getItem('mediTrans_reviewFix') !== '0'; } catch { return true; } });
+  const [reviewCondense, setReviewCondense] = useState(() => { try { return localStorage.getItem('mediTrans_reviewCondense') !== '0'; } catch { return true; } });
   const [reviewLearn, setReviewLearn] = useState(() => { try { return localStorage.getItem('mediTrans_reviewLearn') !== '0'; } catch { return true; } });
   const [reviewModel, setReviewModel] = useState(() => { try { return localStorage.getItem('mediTrans_proxyModelReview') || ''; } catch { return ''; } });
   const [reviewProg, setReviewProg] = useState<{ done: number; total: number; page: number | null } | null>(null);
-  const [reviewSummary, setReviewSummary] = useState<{ ok: number; fixed: number; issues: number[]; failed: number[]; learned: number; blocksFixed: number; overflow: number[] } | null>(null);
+  const [reviewSummary, setReviewSummary] = useState<{ ok: number; fixed: number; issues: number[]; failed: number[]; learned: number; blocksFixed: number; condensed: number; overflow: number[] } | null>(null);
   const reviewAbort = useRef<AbortController | null>(null);
 
   const savedPages = useCallback(() => Array.from(new Set([...Object.keys(resultsRef.current), ...Object.keys(cloudPairsRef.current)].map(Number)))
@@ -553,19 +556,20 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     return Math.round(t * (reviewFix ? 1.25 : 1));
   })();
 
-  const runReview = async () => {
+  const runReview = async (only?: number[]) => {
     const reviewer = translator as unknown as Reviewer;
     if (!reviewer?.reviewLayoutBlocks) { showToast('Chưa có API Key / bộ dịch để kiểm duyệt.', 'error'); return; }
     try {
       if (reviewModel.trim()) localStorage.setItem('mediTrans_proxyModelReview', reviewModel.trim()); else localStorage.removeItem('mediTrans_proxyModelReview');
       localStorage.setItem('mediTrans_reviewFix', reviewFix ? '1' : '0');
       localStorage.setItem('mediTrans_reviewLearn', reviewLearn ? '1' : '0');
+      localStorage.setItem('mediTrans_reviewCondense', reviewCondense ? '1' : '0');
     } catch { /* */ }
-    const pages = reviewTargets();
+    const pages = only || reviewTargets();
     if (!pages.length) { showToast('Không có trang nào cần kiểm duyệt trong phạm vi đã chọn (trang chưa dịch hoặc đã duyệt).', 'info'); return; }
     const ac = new AbortController();
     reviewAbort.current = ac;
-    const sum = { ok: 0, fixed: 0, issues: [] as number[], failed: [] as number[], learned: 0, blocksFixed: 0, overflow: [] as number[] };
+    const sum = { ok: 0, fixed: 0, issues: [] as number[], failed: [] as number[], learned: 0, blocksFixed: 0, condensed: 0, overflow: [] as number[] };
     setReviewSummary(null);
     setReviewProg({ done: 0, total: pages.length, page: null });
     const queue = [...pages];
@@ -577,13 +581,20 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         try {
           const pairs = resultsRef.current[p]?.pairs || cloudPairsRef.current[p];
           if (!pairs?.length) continue;
-          const o = await reviewPagePairs(pairs, reviewer, { autoFix: reviewFix, learn: reviewLearn, signal: ac.signal });
+          // v11.5.1: biết khối nào chật để AI viết gọn (bản lưu cũ chưa có thông tin này → dựng lại trên máy, không tốn token)
+          let tight = resultsRef.current[p]?.tight;
+          const condense = reviewCondense || !!only;
+          if (condense && !tight && (!resultsRef.current[p] || resultsRef.current[p].overflowCount > 0 || resultsRef.current[p].shrunkCount > 0)) {
+            try { tight = (await renderPageFromPairs(pdfDoc, p, pairs)).tight; } catch { /* bỏ qua */ }
+          }
+          const o = await reviewPagePairs(pairs, reviewer, { autoFix: reviewFix, learn: reviewLearn, signal: ac.signal, condense, tight });
           const res = await applyPairs(p, o.pairs, 'kiểm duyệt', true);
           if (o.review.status === 'ok') sum.ok++;
           else if (o.review.status === 'fixed') sum.fixed++;
           else sum.issues.push(p);
           sum.learned += o.learned;
           sum.blocksFixed += o.review.fixed || 0;
+          sum.condensed += o.review.condensed || 0;
           if (res.overflowCount > 0) sum.overflow.push(p);
         } catch (e) {
           if (ac.signal.aborted) break;
@@ -781,7 +792,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       : current?.noText
         ? { tone: 'warn', text: 'AI không tìm thấy chữ cần dịch trên trang này nên đã giữ nguyên trang gốc. Nếu trang có chú thích/chữ, bấm "Dịch lại" để đọc lại.' }
       : current && current.overflowCount > 0
-        ? { tone: 'warn', text: `${current.overflowCount} khối chữ quá chật, có thể lấn khung. Nên xem lại.` }
+        ? { tone: 'warn', text: `${reviewOf(currentPage) && reviewOf(currentPage)!.status !== 'issues' ? 'Chữ dịch đã duyệt. ' : ''}${current.overflowCount} khối chữ quá chật (bản Việt dài hơn khung gốc), chữ bị thu nhỏ / lấn khung.`, tight: true }
         : null;
   // v10.3: trang dựng từ bản lưu còn khối chưa dịch → mời "Dịch bù" (chỉ gọi AI khi người dùng bấm)
   const missingHere = untranslatedByPage[currentPage] || 0;
@@ -924,8 +935,9 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   <li>🛠️ Có lỗi, đã tự sửa và kiểm lại đạt: <b>{reviewSummary.fixed}</b> trang ({reviewSummary.blocksFixed} khối)</li>
                   <li>⚠️ Còn lỗi cần duyệt tay: <b>{reviewSummary.issues.length}</b> trang{reviewSummary.issues.length ? `: ${reviewSummary.issues.join(', ')}` : ''}</li>
                   {reviewSummary.failed.length > 0 && <li>❌ Lỗi khi gọi AI (thử lại sau): {reviewSummary.failed.join(', ')}</li>}
+                  {reviewSummary.condensed > 0 && <li>📏 Đã viết gọn {reviewSummary.condensed} khối chữ chật cho vừa khung (giữ đủ ý, đã kiểm lại).</li>}
                   {reviewSummary.learned > 0 && <li>📚 Đã học {reviewSummary.learned} thuật ngữ vào bảng thuật ngữ riêng của tài liệu (Cài đặt → Bảng thuật ngữ).</li>}
-                  {reviewSummary.overflow.length > 0 && <li>📐 Trang có chữ không vừa khung (nên mở <b>Bố cục</b> để chỉnh tay): {reviewSummary.overflow.join(', ')}</li>}
+                  {reviewSummary.overflow.length > 0 && <li>📐 Trang vẫn còn chữ không vừa khung (bảng ô hẹp, khung màu…) → mở <b>Bố cục</b> để chỉnh tay: {reviewSummary.overflow.join(', ')}</li>}
                 </ul>
                 <p className="text-slate-500">Trang còn lỗi: mở trang đó → thanh cảnh báo "Xem &amp; sửa" hiện lỗi và gợi ý sửa của AI.</p>
                 <div className="flex justify-end gap-2">
@@ -935,7 +947,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               </div>
             ) : (
               <>
-                <p className="text-slate-500 leading-relaxed">AI (model mạnh hơn model dịch) đối chiếu từng khối gốc ↔ dịch, chỉ bắt <b>lỗi nặng</b>: sai nghĩa, sót / thêm ý, số liệu, phủ định, trái/phải, thuật ngữ, sót tiếng Anh. Trang đạt được đánh dấu <b>Đã duyệt</b>. Không dịch lại trang, không đổi bố cục.</p>
+                <p className="text-slate-500 leading-relaxed">AI (model mạnh hơn model dịch) đối chiếu từng khối gốc ↔ dịch, chỉ bắt <b>lỗi nặng</b>: sai nghĩa, sót / thêm ý, số liệu, phủ định, trái/phải, thuật ngữ, sót tiếng Anh; và viết gọn các khối chữ quá chật. Không dịch lại cả trang. Chữ vẫn không vừa khung sau đó thì chỉnh tay bằng <b>Bố cục</b>.</p>
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-2"><input type="radio" checked={reviewScope === 'page'} onChange={() => setReviewScope('page')} />Trang đang xem ({currentPage})</label>
                   <label className="flex items-center gap-2"><input type="radio" checked={reviewScope === 'range'} onChange={() => setReviewScope('range')} />Khoảng trang
@@ -946,6 +958,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                 </div>
                 <div className="space-y-1.5 border-t border-slate-100 pt-2">
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewFix} onChange={e => setReviewFix(e.target.checked)} /><span><b>Tự sửa (L2)</b>: nhận bản sửa của AI sau khi kiểm lại một lần đạt; không đạt thì giữ bản cũ và đánh dấu cần duyệt.</span></label>
+                  <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewCondense} onChange={e => setReviewCondense(e.target.checked)} /><span><b>Rút gọn khối chật</b>: khối mà bản Việt dài hơn khung gốc (chữ bị thu nhỏ / tràn) được AI viết gọn lại, giữ đủ ý, rồi kiểm lại.</span></label>
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewLearn} onChange={e => setReviewLearn(e.target.checked)} /><span><b>Học thuật ngữ</b>: lỗi thuật ngữ đã sửa đạt được thêm vào bảng thuật ngữ riêng của tài liệu → các trang dịch sau dùng đúng.</span></label>
                 </div>
                 <label className="block border-t border-slate-100 pt-2">
@@ -1058,18 +1071,48 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
 
       {/* Cảnh báo trang (nổi) */}
       <div className="absolute top-2 left-3 z-20 max-w-[min(420px,calc(100%-1.5rem))] flex flex-col gap-2 pointer-events-none">
-        {notice && noticeHidden !== currentPage && (
+        {(() => {
+          // v11.5.2: thu gọn mọi cảnh báo vàng/cam thành 1 nút nhỏ (lỗi đỏ của trang vẫn hiện đầy đủ)
+          const rvx = current && !running ? reviewOf(currentPage) : undefined;
+          const labels: string[] = [];
+          if (notice && notice.tone !== 'error') labels.push((notice as any).tight ? `${current?.overflowCount || 0} khối chật` : 'Lưu ý trang');
+          if (rvx?.status === 'issues') labels.push(`${rvx.issues?.length || 0} khối cần duyệt`);
+          if (numericHere > 0 && current && !running) labels.push(`${numericHere} lệch số liệu`);
+          if (missingHere > 0 && current && !running) labels.push(`${missingHere} chưa dịch`);
+          if (!labels.length) return null;
+          if (!noticeOpen) return (
+            <button onClick={() => setNoticeOpen(true)} title={`${labels.join(' · ')} (bấm để xem)`}
+              className="pointer-events-auto self-start flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-amber-50/80 text-amber-700 border-amber-200 opacity-70 hover:opacity-100 shadow-sm">
+              <AlertTriangle className="w-3 h-3" />{labels.length === 1 ? labels[0] : `${labels.length} lưu ý`}
+            </button>
+          );
+          return (
+            <button onClick={() => setNoticeOpen(false)} title="Thu gọn các thông báo thành 1 nút nhỏ"
+              className="pointer-events-auto self-start flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-white/90 text-slate-500 border-slate-200 hover:text-slate-700 shadow-sm">
+              <X className="w-3 h-3" />Thu gọn thông báo
+            </button>
+          );
+        })()}
+        {notice && (notice.tone === 'error' || noticeOpen) && (
           <div className={`pointer-events-auto flex items-start gap-2 px-3 py-2 rounded-xl shadow-md text-[11px] border ${notice.tone === 'error' ? 'bg-rose-50 text-rose-700 border-rose-100' : 'bg-amber-50 text-amber-800 border-amber-100'}`}>
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span className="flex-1">{notice.text}</span>
-            <button onClick={() => setNoticeHidden(currentPage)} aria-label="Ẩn thông báo" title="Ẩn thông báo" className="opacity-60 hover:opacity-100"><X className="w-3 h-3" /></button>
+            <span className="flex-1">{notice.text}
+              {(notice as any).tight && !running && (
+                <span className="flex gap-1.5 mt-1.5">
+                  {translator && <button onClick={() => runReview([currentPage])} disabled={!!reviewProg} className={`${iconBtn} h-6 px-2 bg-amber-600 text-white hover:bg-amber-700`} title="AI viết gọn bản dịch của các khối chật cho vừa khung (giữ đủ ý, kiểm lại một lần) và kiểm duyệt trang">Rút gọn cho vừa</button>}
+                  <button onClick={openLayoutEditor} className={`${iconBtn} h-6 px-2 border border-amber-300 text-amber-800 hover:bg-amber-100`} title="Chỉnh tay: nới khung, đổi cỡ chữ, gộp / tách khối">Bố cục</button>
+                </span>
+              )}
+            </span>
+            {notice.tone !== 'error' && <button onClick={() => setNoticeOpen(false)} aria-label="Thu gọn thông báo" title="Thu gọn" className="opacity-60 hover:opacity-100"><X className="w-3 h-3" /></button>}
           </div>
         )}
         {/* v11.5: trạng thái kiểm duyệt của trang */}
         {(() => {
           const rv = current && !running ? reviewOf(currentPage) : undefined;
           if (!rv) return null;
-          if (rv.status === 'issues') return (
+          if (rv.status !== 'issues' && notice && (notice.tone === 'error' || noticeOpen)) return null; // đã ghi trong thông báo, không che thêm trang
+          if (rv.status === 'issues') return !noticeOpen ? null : (
             <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl shadow-md text-[11px] border bg-amber-50 text-amber-800 border-amber-100">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="flex-1">Kiểm duyệt: {rv.issues?.length || 0} khối còn lỗi cần duyệt{rv.fixed ? ` (đã tự sửa ${rv.fixed} khối)` : ''}</span>
@@ -1083,7 +1126,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           );
         })()}
         {/* v10.4: bản dịch lệch số liệu so với bản gốc → duyệt */}
-        {numericHere > 0 && current && !running && (
+        {noticeOpen && numericHere > 0 && current && !running && (
           <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl shadow-md text-[11px] border bg-rose-50 text-rose-800 border-rose-100">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span className="flex-1">{numericHere} khối có số liệu / đơn vị / dấu khác bản gốc, cần duyệt</span>
@@ -1093,7 +1136,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           </div>
         )}
         {/* v10.3: khối chưa có bản dịch (dựng lại không tốn token) → nút Dịch bù */}
-        {missingHere > 0 && current && !running && (
+        {noticeOpen && missingHere > 0 && current && !running && (
           <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl shadow-md text-[11px] border bg-sky-50 text-sky-800 border-sky-100">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span className="flex-1">{missingHere} khối chưa có bản dịch</span>

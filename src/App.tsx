@@ -1123,11 +1123,12 @@ export default function App() {
   const [showTranslationPanel, setShowTranslationPanel] = useState(false);
   const [mobileViewMode, setMobileViewMode] = useState<'pdf' | 'translation' | 'split'>('pdf');
   // v11.4.1: chế độ xem khi TOÀN MÀN HÌNH (máy tính bảng / máy tính): chỉ PDF · đôi · chỉ bản dịch — riêng với chế độ điện thoại
-  const [fsViewMode, setFsViewMode] = useState<'pdf' | 'translation' | 'split'>(() => {
-    const v = localStorage.getItem('mediTrans_fsViewMode');
-    return v === 'pdf' || v === 'translation' ? v : 'split';
-  });
-  useEffect(() => { localStorage.setItem('mediTrans_fsViewMode', fsViewMode); }, [fsViewMode]);
+  // v11.5.2: mỗi lần VÀO toàn màn hình luôn bắt đầu ở chế độ ĐÔI (PDF + bản dịch), không nhớ lựa chọn cũ
+  const [fsViewMode, setFsViewMode] = useState<'pdf' | 'translation' | 'split'>('split');
+  useEffect(() => {
+    if (isFullScreen) setFsViewMode('split');
+    try { localStorage.removeItem('mediTrans_fsViewMode'); } catch { /* ignore */ }
+  }, [isFullScreen]);
   const viewMode = isFullScreen ? fsViewMode : mobileViewMode;
   const fsViewModeRef = useRef(fsViewMode);
   fsViewModeRef.current = fsViewMode;

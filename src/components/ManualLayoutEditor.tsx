@@ -64,6 +64,13 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [dispW, setDispW] = useState(0);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
+  // v11.5.2: xem trang PDF GỐC để căn chỉnh: tắt · phủ mờ lên trang dịch · đặt cạnh nhau
+  const [origMode, setOrigModeState] = useState<'off' | 'overlay' | 'side'>(() => {
+    try { const v = localStorage.getItem('mediTrans_layoutOrig'); return v === 'overlay' || v === 'off' ? v : 'side'; } catch { return 'side'; }
+  });
+  const setOrigMode = (v: 'off' | 'overlay' | 'side') => { setOrigModeState(v); try { localStorage.setItem('mediTrans_layoutOrig', v); } catch { /* ignore */ } };
+  const [origOpacity, setOrigOpacity] = useState(0.45);
+  const [origUrl, setOrigUrl] = useState<string | null>(null);
 
   const W = model?.W || 1, H = model?.H || 1;
   const scale = dispW / W;
@@ -94,6 +101,32 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
     return () => window.clearTimeout(t);
   }, [store, basePairs, pdfDoc, page]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+
+  /* ---------------- ảnh trang PDF gốc (cùng tỉ lệ với ảnh dựng) ---------------- */
+  useEffect(() => {
+    if (origMode === 'off' || origUrl || !model) return;
+    let cancelled = false;
+    let made: string | null = null;
+    (async () => {
+      try {
+        const pg = await pdfDoc.getPage(page);
+        const base = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: Math.min(4, Math.max(0.5, (model.W || base.width * 2) / base.width)) });
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        const ctx = cv.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+        await pg.render({ canvasContext: ctx, viewport: vp } as any).promise;
+        const blob: Blob | null = await new Promise(r => cv.toBlob(b => r(b), 'image/jpeg', 0.9));
+        if (!blob || cancelled) return;
+        made = URL.createObjectURL(blob);
+        setOrigUrl(made);
+      } catch { /* không dựng được trang gốc: bỏ qua */ }
+    })();
+    return () => { cancelled = true; };
+  }, [origMode, model, pdfDoc, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (origUrl) URL.revokeObjectURL(origUrl); }, [origUrl]);
 
   useEffect(() => {
     const el = imgRef.current;
@@ -460,6 +493,17 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
         <button onClick={() => setZoom(z => Math.max(0.5, +(z - 0.25).toFixed(2)))} className={`${btn} border border-slate-200 text-slate-600`} title="Thu nhỏ"><ZoomOut className="w-3.5 h-3.5" /></button>
         <button onClick={() => setZoom(z => Math.min(3, +(z + 0.25).toFixed(2)))} className={`${btn} border border-slate-200 text-slate-600`} title="Phóng to"><ZoomIn className="w-3.5 h-3.5" /></button>
         <label className="flex items-center gap-1 text-[11px] text-slate-600 ml-1"><input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} />Hiện khung tự động</label>
+        <span className="w-px h-6 bg-slate-200 mx-1" />
+        <span className="text-[11px] text-slate-500 font-bold">Trang gốc:</span>
+        {([['side', 'Cạnh nhau'], ['overlay', 'Phủ mờ'], ['off', 'Tắt']] as const).map(([v, l]) => (
+          <button key={v} onClick={() => setOrigMode(v)} className={`${btn} border ${origMode === v ? 'bg-amber-50 border-amber-300 text-amber-800' : 'border-slate-200 text-slate-600'}`}
+            title={v === 'side' ? 'Đặt trang PDF gốc bên trái để so khi chỉnh' : v === 'overlay' ? 'Phủ trang gốc mờ lên trang dịch để căn khung đúng vị trí chữ gốc' : 'Ẩn trang gốc'}>{l}</button>
+        ))}
+        {origMode === 'overlay' && (
+          <label className="flex items-center gap-1 text-[11px] text-slate-600" title="Độ đậm của trang gốc phủ lên">
+            <input type="range" min={0.1} max={0.9} step={0.05} value={origOpacity} onChange={e => setOrigOpacity(+e.target.value)} className="w-20" />
+          </label>
+        )}
         {rendering && <Loader2 className="w-4 h-4 animate-spin text-indigo-500 ml-1" />}
         <div className="flex-1" />
         <button onClick={resetAll} disabled={!manualCount} className={`${btn} border border-slate-200 text-slate-600`} title="Bỏ mọi chỉnh tay của trang, về bố cục tự động"><RotateCcw className="w-3.5 h-3.5" />Về tự động</button>
@@ -473,8 +517,19 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
           {!imgUrl && !renderError && <div className="h-full flex items-center justify-center text-white text-sm gap-2"><Loader2 className="w-5 h-5 animate-spin" />Đang dựng trang…</div>}
           {renderError && <div className="text-rose-700 bg-rose-50 p-3 rounded-lg text-sm">Không dựng được trang: {renderError}</div>}
           {imgUrl && (
-            <div className="relative mx-auto select-none" style={{ width: `${zoom * 100}%`, maxWidth: zoom === 1 ? 1100 : undefined }}>
+            <div className={origMode === 'side' ? 'flex gap-3 items-start mx-auto' : ''} style={origMode === 'side' ? { width: `${zoom * 100}%`, maxWidth: zoom === 1 ? 1800 : undefined } : undefined}>
+            {origMode === 'side' && (
+              <div className="relative flex-1 min-w-0 select-none">
+                {origUrl ? <img src={origUrl} alt={`Trang gốc ${page}`} draggable={false} className="w-full h-auto block shadow-lg bg-white" />
+                  : <div className="aspect-[1/1.41] bg-white/70 flex items-center justify-center text-slate-500 text-xs gap-2"><Loader2 className="w-4 h-4 animate-spin" />Đang dựng trang gốc…</div>}
+                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold">GỐC</span>
+              </div>
+            )}
+            <div className={`relative select-none ${origMode === 'side' ? 'flex-1 min-w-0' : 'mx-auto'}`} style={origMode === 'side' ? undefined : { width: `${zoom * 100}%`, maxWidth: zoom === 1 ? 1100 : undefined }}>
               <img ref={imgRef} src={imgUrl} alt={`Trang ${page}`} draggable={false} className="w-full h-auto block shadow-lg bg-white" />
+              {origMode === 'overlay' && origUrl && (
+                <img src={origUrl} alt="" aria-hidden draggable={false} className="absolute inset-0 w-full h-full pointer-events-none mix-blend-multiply" style={{ opacity: origOpacity }} />
+              )}
               <div
                 className={`absolute inset-0 ${mode !== 'select' ? 'cursor-crosshair [touch-action:none]' : ''}`}
                 onPointerDown={startCreate}
@@ -494,6 +549,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
                 )}
               </div>
             </div>
+            </div>
           )}
         </div>
 
@@ -506,6 +562,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
               <p><b>Thêm chữ</b>: kéo một khung mới trên trang. <b>Xoá vùng</b>: kéo trên chỗ còn chữ gốc / vết bẩn.</p>
               <p><b>Gộp</b>: bật "Chọn nhiều", bấm các khối bị tách rời rồi bấm "Gộp". <b>Tách</b>: đặt con trỏ trong ô chữ rồi bấm "Tách tại con trỏ".</p>
               <p>Phím mũi tên dời khối 2 điểm ảnh (Shift: 10). Ctrl+Z hoàn tác.</p>
+              <p><b>Trang gốc</b>: "Cạnh nhau" đặt trang PDF gốc bên trái để đối chiếu; "Phủ mờ" chồng trang gốc lên trang dịch (kéo thanh trượt để đổi độ đậm) để đặt khung đúng chỗ chữ gốc.</p>
               <p className="text-slate-400">Chỉnh tay lưu cùng bản dịch của trang (máy này + tài khoản), áp lại mỗi lần dựng trang, không tốn token. Dịch lại trang vẫn giữ các chỉnh tay.</p>
               {manualCount > 0 && <p className="text-indigo-700 font-bold">Trang đang có {manualCount} chỉnh tay.</p>}
             </div>

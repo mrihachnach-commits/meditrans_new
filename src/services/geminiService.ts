@@ -1798,6 +1798,30 @@ Return ONLY JSON: {"t":[{"id":"…","type":"meaning|omission|addition|number|neg
   }
 
   /**
+   * v11.5.1: Rút gọn bản dịch của các khối chữ chật (bản Việt dài hơn khung của bản gốc → bộ máy phải thu chữ rất nhỏ / tràn).
+   * Giữ đủ ý, số liệu, thuật ngữ, thẻ <n>; chỉ bỏ chữ thừa và chọn cách nói ngắn hơn.
+   */
+  async condenseLayoutBlocks(items: { id: string; en: string; vi: string; max: number }[], signal?: AbortSignal): Promise<Record<string, string>> {
+    if (!items.length) return {};
+    const model = GeminiService.currentReviewModel();
+    let systemInstruction = `You edit Vietnamese medical translations so they fit back into the printed space of the English source.
+Input: JSON list {"id","en" (source),"vi" (current translation),"max" (character limit)}.
+For each item rewrite "vi" in concise, natural Vietnamese medical language of at most "max" characters: keep ALL information, every number, unit, sign, negation, laterality, medical term (same terms as the current translation and the glossary), names, abbreviations, and every <n>…</n> tag exactly as in "en". Shorten by removing redundant function words (được, bị, việc, của, các, những, sự, một cách, có thể when not meaningful), using shorter standard wording and abbreviations already present in "en". Never drop a clause, never summarize, never add anything. ALL-CAPS stays ALL-CAPS. If it cannot be shortened without losing information, return the current "vi" unchanged.
+Return ONLY JSON: {"t":[{"id":"…","v":"…"}]} containing every id.`;
+    systemInstruction += '\n' + VI_MEDICAL_STYLE_SHORT + glossaryPrompt(items.map(i => i.en).join('\n'));
+    const prompt = JSON.stringify(items);
+    const raw = await this.callJsonWithModel(systemInstruction, prompt, model, signal, Math.min(16000, 1200 + Math.round(prompt.length / 2)));
+    const out: Record<string, string> = {};
+    const ids = new Set(items.map(i => i.id));
+    for (const it of parseLayoutJson(raw)) {
+      const id = String(it?.id ?? '');
+      const v = typeof it?.v === 'string' ? it.v.replace(/\s+/g, ' ').trim() : '';
+      if (ids.has(id) && v) out[id] = v;
+    }
+    return out;
+  }
+
+  /**
    * Dịch giữ định dạng: dịch danh sách khối chữ (đã trích từ PDF) sang tiếng Việt.
    * Trả về map id → bản dịch. Khối nào model bỏ sót sẽ không có trong map (giữ nguyên chữ gốc).
    */

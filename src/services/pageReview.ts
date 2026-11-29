@@ -18,6 +18,7 @@ import { getActiveGlossaryDoc, getDocGlossaryText, glossaryMatches, setDocGlossa
 export interface Reviewer {
   reviewLayoutBlocks(items: { id: string; en: string; vi: string }[], signal?: AbortSignal): Promise<RawIssue[]>;
   reviewModelName(): string;
+  condenseLayoutBlocks?(items: { id: string; en: string; vi: string; max: number }[], signal?: AbortSignal): Promise<Record<string, string>>;
 }
 interface RawIssue { id: string; type: string; note: string; fix?: string; term_en?: string; term_vi?: string }
 
@@ -101,7 +102,8 @@ export interface ReviewOutcome {
 }
 
 export async function reviewPagePairs(
-  pairs: LayoutPair[], reviewer: Reviewer, opts: { autoFix: boolean; learn: boolean; signal?: AbortSignal },
+  pairs: LayoutPair[], reviewer: Reviewer,
+  opts: { autoFix: boolean; learn: boolean; signal?: AbortSignal; condense?: boolean; tight?: string[] },
 ): Promise<ReviewOutcome> {
   const model = reviewer.reviewModelName();
   const idxs = pairs.map((p, i) => (reviewable(p) ? i : -1)).filter(i => i >= 0);
@@ -125,13 +127,35 @@ export async function reviewPagePairs(
   const grouped = new Map<string, RawIssue[]>();
   for (const x of first) { const g = grouped.get(x.id); if (g) g.push(x); else grouped.set(x.id, [x]); }
 
-  const candidates: { id: string; fix: string; issues: RawIssue[] }[] = [];
+  const candidates: { id: string; fix: string; issues: RawIssue[]; condense?: boolean }[] = [];
   for (const [id, iss] of grouped) {
     const it = byId.get(id)!;
     const fix = opts.autoFix ? iss.map(x => x.fix).find(f => acceptableFix(it.en, it.vi, f)) : undefined;
     if (fix) candidates.push({ id, fix, issues: iss });
     else remaining.push({ s: it.en, type: iss[0].type, note: iss.map(x => x.note).filter(Boolean).join('; ').slice(0, 300), fix: iss.find(x => x.fix)?.fix });
   }
+
+  // v11.5.1: khối chữ chật (bản Việt dài hơn khung gốc) → AI viết gọn lại, giữ đủ ý; bản gọn cũng phải qua kiểm lại L2
+  if (opts.condense && opts.tight?.length && reviewer.condenseLayoutBlocks) {
+    const tight = new Set(opts.tight.map(t => t.replace(/\s+/g, ' ').trim()));
+    const targets = items
+      .filter(i => !grouped.has(i.id) && tight.has(i.en.replace(/\s+/g, ' ').trim()))
+      .map(i => ({ id: i.id, en: i.en, vi: i.vi, max: Math.max(8, Math.round(plain(i.en).length * 1.05)) }))
+      .filter(t => plain(t.vi).length > 0.95 * t.max);
+    if (targets.length) {
+      try {
+        const parts = chunk(targets);
+        const res = Object.assign({}, ...(await Promise.all(parts.map(p => reviewer.condenseLayoutBlocks!(p, opts.signal)))));
+        for (const t of targets) {
+          const v = res[t.id];
+          if (v && acceptableFix(t.en, t.vi, v) && plain(v).length < 0.97 * plain(t.vi).length) {
+            candidates.push({ id: t.id, fix: v, issues: [{ id: t.id, type: 'condense', note: 'rút gọn cho vừa khung' }], condense: true });
+          }
+        }
+      } catch (e) { if (opts.signal?.aborted) throw e; console.warn('[Kiểm duyệt] Rút gọn khối chật lỗi:', e); }
+    }
+  }
+  let condensed = 0;
 
   if (candidates.length) {
     // L2: kiểm lại một lần đúng các khối đã sửa (kèm khối liền trước/sau để model hiểu câu vắt khối)
@@ -149,11 +173,13 @@ export async function reviewPagePairs(
     for (const c of candidates) {
       const it = byId.get(c.id)!;
       if (recheckFailed || stillBad.has(c.id)) {
+        if (c.condense) continue; // bản rút gọn không qua kiểm lại → giữ bản cũ, không tính là lỗi
         const again = second.filter(x => x.id === c.id).map(x => x.note);
         remaining.push({ s: it.en, type: c.issues[0].type, note: [...c.issues.map(x => x.note), ...again.map(n => `kiểm lại: ${n}`)].filter(Boolean).join('; ').slice(0, 300), fix: c.fix });
         continue;
       }
       out[it.at].v = c.fix;
+      if (c.condense) { condensed++; continue; }
       fixed++;
       rememberSourceTranslation(it.en, c.fix);
       if (opts.learn) {
@@ -167,6 +193,7 @@ export async function reviewPagePairs(
     model, at: Date.now(),
     issues: remaining.length ? remaining : undefined,
     fixed: fixed || undefined,
+    condensed: condensed || undefined,
   };
   return { pairs: withReview(out, review), review, learned };
 }

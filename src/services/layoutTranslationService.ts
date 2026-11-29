@@ -7,6 +7,7 @@ import { isReferenceLine, looksLikeProse } from '../utils/translateBoost';
 import { glossaryExact, getGlossaryText, glossaryLeftEnglish, applyGlossaryFixes, normalizeViTone, noteDocumentText } from './medicalGlossary';
 import { findColumnChains, joinChainText, splitChainTranslation } from './columnChain';
 import { checkNumeric, describeNumericIssue } from './numericQa';
+import { dropFuzzySpill } from './spillRepair';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { OPS } from 'pdfjs-dist';
 import { recordGlyphs, codedTextHook, findHiddenItems, type GlyphCall } from './hiddenText';
@@ -320,6 +321,8 @@ export interface LayoutPageResult {
   numericRetried?: number;
   /** v10.4: khối có bản dịch lệch số liệu / đơn vị / dấu so với bản gốc (s = câu gốc như trong pairs). */
   numericIssues?: { s: string; why: string }[];
+  /** v11.5.1: câu gốc của các khối chữ chật (tràn khung / thu nhỏ nhiều). */
+  tight?: string[];
   /** v11.5: số chỉnh tay đã áp dụng trên trang. */
   manualCount?: number;
   /** v11.5: kết quả kiểm duyệt bản dịch bằng AI. */
@@ -347,6 +350,10 @@ export interface PageReview {
   issues?: { s: string; type: string; note: string; fix?: string }[];
   /** Số khối đã sửa tự động. */
   fixed?: number;
+  /** v11.5.1: số khối chật đã được AI viết gọn cho vừa khung. */
+  condensed?: number;
+  /** v11.5.1: số khối còn chật sau khi kiểm duyệt (bố cục cần chỉnh tay). */
+  tightLeft?: number;
 }
 
 // v9.4: 2100 px ≈ 270–300 dpi với khổ sách 7–7,7 inch (trước 1700 px ≈ 220 dpi, in kém nét)
@@ -866,6 +873,7 @@ const slimOcr = (ocr: OcrBlock[]) => ocr.map(o => ({
 export function polishTranslations(blocks: LayoutBlock[], translations: Record<string, string>) {
   dropMisplaced(blocks.filter(b => b.translatable), translations);
   dropSpilledTail(blocks, translations);
+  dropFuzzySpill(blocks, translations); // v11.5.2: khối trước dịch luôn phần câu của khối sau (khác chữ) → cắt phần lặp
   for (const b of blocks) {
     let v = translations[b.id];
     if (!v || !b.translatable) continue;
@@ -1059,6 +1067,18 @@ async function finishPage(
         numericIssues: numericIssues.length ? numericIssues : undefined,
         numericRetried: Object.values(notes || {}).filter(n => /bản mới khớp/.test(n)).length || undefined,
         manualCount: manual ? Object.keys(manual.boxes).length + manual.extras.length + manual.erase.length : undefined,
+        tight: (() => {
+          // v11.5.1: khối chữ chật (tràn khung hoặc phải thu chữ < 85% cỡ gốc) → câu gốc như trong pairs (để AI rút gọn bản dịch)
+          if (scanned) return undefined;
+          const over = new Set(report.overflowIds);
+          const out = new Set<string>();
+          for (const b of blocks) {
+            if (!b.translatable || manual?.boxes[b.id]) continue;
+            const pl = placedById.get(b.id);
+            if (over.has(b.id) || (pl && pl.size < 0.85 * b.size)) out.add(normKey(b.text));
+          }
+          return out.size ? [...out] : undefined;
+        })(),
         edit,
       };
     }, signal);
@@ -2223,7 +2243,7 @@ function openLayoutDBOnce(): Promise<IDBDatabase> {
 }
 
 // Đổi phiên bản bộ máy dàn trang → ảnh cũ trong đệm tự bị bỏ qua và được dựng lại từ bản dịch đã lưu (không tốn token)
-const ENGINE_VERSION = 'v40'; // v40 (MediTrans v11.2): mục lục OCR có chấm dẫn chỉ trong bản dịch không còn lặp số trang / sót chữ gốc, khung OCR 1 dòng nới cả mép trái; // v39 (MediTrans v11): căn giữa/căn phải bỏ thụt lề, khối chữ ký căn phải, danh mục viết tắt không nối dòng, từ đậm đầu đoạn không tách, mục lục OCR nới khung, OCR bỏ khối trùng/dời chú thích, bỏ thẻ lạ, cắt phần dịch tràn sang khối sau; // v38: dòng mục lục có số trang cột phải tách riêng, bảng kẻ không bị coi là khung lưu đồ, dòng căn đều không nối sang cột bên, giữ VIẾT HOA như bản gốc; // v37: chú thích hình 2 cột không nối dòng đầu sang cột bên, nhãn Hình/Bảng giữ chữ đậm khi AI bỏ thẻ; // v36: ô lưu đồ có viền, bìa không giãn chữ, dòng Editors/tên tác giả chân trang riêng, cột viết tắt không co, tiêu đề bảng không kéo cột nhỏ, cụm lặp / VIẾT HOA / dấu chấm thừa trong bản dịch, ô chỉ có từ viết tắt giữ nguyên; // v35: cột viết tắt giữ nguyên, tên tác giả giữ nguyên, dòng căn đều có số/chỉ số không vỡ, thân bài dưới bảng không bị coi là ô bảng, bảng có kẻ tách ô cột hẹp, cỡ chữ bảng theo đa số ô; // v34: gạch chân không còn bị coi là kẻ bảng / thành gạch ngang, ô bảng khít không nối sang cột bên, cỡ chữ bảng theo cột, dòng đầu chú thích căn đều không vỡ; // v33: danh sách lồng nhiều cấp, chỉ số trên không cắt dòng, ngắt dòng cân bằng cả đoạn, nhãn hình tràn sang vùng trắng; // v32: công thức giữ nguyên, ô bảng theo khung đường kẻ (gộp đúng ô nhiều dòng, mỗi mục một dòng, cả bảng một cỡ chữ, dùng hết bề ngang ô), số liệu cần duyệt; // v31: đoạn vắt cột dịch liền, bảng theo đường kẻ, khe cột hẹp, chồng khối, chỉ mục giữ gốc; // v30: bỏ chữ ẩn (bìa), đoạn có cụm in đậm không vỡ, vùng tài liệu tham khảo giữ nguyên, chú thích không tách theo nhãn đồ thị; // v29: chữ Medium = đậm, bảng viết tắt theo hàng, nhãn hình không gộp; // v28: danh sách cùng cỡ chữ + chảy liền, tách tiêu đề phụ, mục lục xuống dòng tên bài/tác giả; // v27: màu chữ chỉ theo đúng đoạn có màu ở bản gốc, nhãn trong hình theo khung AI + xoá sạch nền ảnh, chú thích giữ số dòng; // v26: chú thích sát ảnh, nhãn Hình đậm, chữ dọc đo theo mực; // v25: toạ độ OCR kiểm tra theo vùng chữ thật, chữ dọc, mực đen; // v24: trang scan có hình bị lưu nhầm là trang trắng → dịch lại; // v18: thụt treo, cỡ chữ chung theo đa số; v17: tiêu đề References… dịch trên máy; v16: tách cột theo cỡ chữ (chú thích ↔ thân bài), xoá theo mực thật hai bên; v15: không chép trả dải chữ gốc từ khối OCR, OCR hình mặc định tắt; v14: khe cột không bị AI xoá nhầm, bỏ khối OCR trùng chữ; v13: chữ hoa đầu đoạn, giữ đường kẻ bảng, màu chữ trên nền ảnh, căn giữa nhầm
+const ENGINE_VERSION = 'v41'; // v41 (MediTrans v11.5.2): bỏ đoạn dịch lặp khi khối trên dịch tràn sang câu của khối dưới (Atlas tr.69); // v40 (MediTrans v11.2): mục lục OCR có chấm dẫn chỉ trong bản dịch không còn lặp số trang / sót chữ gốc, khung OCR 1 dòng nới cả mép trái; // v39 (MediTrans v11): căn giữa/căn phải bỏ thụt lề, khối chữ ký căn phải, danh mục viết tắt không nối dòng, từ đậm đầu đoạn không tách, mục lục OCR nới khung, OCR bỏ khối trùng/dời chú thích, bỏ thẻ lạ, cắt phần dịch tràn sang khối sau; // v38: dòng mục lục có số trang cột phải tách riêng, bảng kẻ không bị coi là khung lưu đồ, dòng căn đều không nối sang cột bên, giữ VIẾT HOA như bản gốc; // v37: chú thích hình 2 cột không nối dòng đầu sang cột bên, nhãn Hình/Bảng giữ chữ đậm khi AI bỏ thẻ; // v36: ô lưu đồ có viền, bìa không giãn chữ, dòng Editors/tên tác giả chân trang riêng, cột viết tắt không co, tiêu đề bảng không kéo cột nhỏ, cụm lặp / VIẾT HOA / dấu chấm thừa trong bản dịch, ô chỉ có từ viết tắt giữ nguyên; // v35: cột viết tắt giữ nguyên, tên tác giả giữ nguyên, dòng căn đều có số/chỉ số không vỡ, thân bài dưới bảng không bị coi là ô bảng, bảng có kẻ tách ô cột hẹp, cỡ chữ bảng theo đa số ô; // v34: gạch chân không còn bị coi là kẻ bảng / thành gạch ngang, ô bảng khít không nối sang cột bên, cỡ chữ bảng theo cột, dòng đầu chú thích căn đều không vỡ; // v33: danh sách lồng nhiều cấp, chỉ số trên không cắt dòng, ngắt dòng cân bằng cả đoạn, nhãn hình tràn sang vùng trắng; // v32: công thức giữ nguyên, ô bảng theo khung đường kẻ (gộp đúng ô nhiều dòng, mỗi mục một dòng, cả bảng một cỡ chữ, dùng hết bề ngang ô), số liệu cần duyệt; // v31: đoạn vắt cột dịch liền, bảng theo đường kẻ, khe cột hẹp, chồng khối, chỉ mục giữ gốc; // v30: bỏ chữ ẩn (bìa), đoạn có cụm in đậm không vỡ, vùng tài liệu tham khảo giữ nguyên, chú thích không tách theo nhãn đồ thị; // v29: chữ Medium = đậm, bảng viết tắt theo hàng, nhãn hình không gộp; // v28: danh sách cùng cỡ chữ + chảy liền, tách tiêu đề phụ, mục lục xuống dòng tên bài/tác giả; // v27: màu chữ chỉ theo đúng đoạn có màu ở bản gốc, nhãn trong hình theo khung AI + xoá sạch nền ảnh, chú thích giữ số dòng; // v26: chú thích sát ảnh, nhãn Hình đậm, chữ dọc đo theo mực; // v25: toạ độ OCR kiểm tra theo vùng chữ thật, chữ dọc, mực đen; // v24: trang scan có hình bị lưu nhầm là trang trắng → dịch lại; // v18: thụt treo, cỡ chữ chung theo đa số; v17: tiêu đề References… dịch trên máy; v16: tách cột theo cỡ chữ (chú thích ↔ thân bài), xoá theo mực thật hai bên; v15: không chép trả dải chữ gốc từ khối OCR, OCR hình mặc định tắt; v14: khe cột không bị AI xoá nhầm, bỏ khối OCR trùng chữ; v13: chữ hoa đầu đoạn, giữ đường kẻ bảng, màu chữ trên nền ảnh, căn giữa nhầm
 const cacheKey = (docKey: string, page: number) => `${ENGINE_VERSION}::${docKey}::${page}`;
 
 // Cặp câu gốc → câu dịch lưu trên máy theo khoá KHÔNG phụ thuộc phiên bản bộ máy → nâng cấp không mất bản dịch

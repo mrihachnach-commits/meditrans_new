@@ -3164,7 +3164,8 @@ export function paintTranslatedPage(
     for (const L of blocks) {
       if (L === b || L.lineCount !== 1) continue;
       // v10.1: ô "viết tắt" của bảng định nghĩa (không dịch, ngắn, cùng hàng, cách ≤ 9 cỡ chữ) cũng đi theo hàng của nó
-      const abbrCell = !changed(L) && !LABEL_RE.test(L.plain) && L.plain.trim().length <= 14 && L.plain.trim().split(/\s+/).filter(w => /\p{L}{2,}/u.test(w)).length <= 1 && /\p{L}/u.test(L.plain) &&
+      const abbrCell = !changed(L) && !LABEL_RE.test(L.plain) && L.plain.trim().length <= 14 && /[\p{Lu}\d]/u.test(L.plain) && // v11.5.2: từ thường ("not") không phải viết tắt
+         L.plain.trim().split(/\s+/).filter(w => /\p{L}{2,}/u.test(w)).length <= 1 && /\p{L}/u.test(L.plain) &&
         L.x1 <= b.x0 + 1 && b.x0 - L.x0 < 9 * b.size && Math.abs(L.size - b.size) < 0.2 * b.size;
       if (!LABEL_RE.test(L.plain) && !abbrCell) continue;
       if (L.x1 > b.x0 + 1 || (!abbrCell && b.x0 - L.x1 > 3 * b.size) || Math.abs(L.top - b.top) > 0.5 * b.size) continue;
