@@ -3,7 +3,6 @@ import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/fireba
 import { getEffectiveUserLevel } from "../../src/types";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota";
-import { resolveSystemKeyBaseUrl } from "../_providers";
 
 let roundRobinCounter = 0;
 
@@ -240,9 +239,18 @@ export default async function handler(req: any, res: any) {
   usage = { input: 0, output: 0 };
   // 5. Execute Upstream Request with Key Rotation
   const defaultBaseUrl = (process.env.SYSTEM_AI_BASE_URL || "https://api.shopaikey.com/v1").replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
-  // Mỗi key hệ thống có thể thuộc nhà cung cấp khác nhau (ShopAIKey/OpenRouter/Coarena/OpenAI/DeepSeek/Groq/Together/custom):
-  // ưu tiên `baseUrl` hoặc preset theo `provider` trên tài liệu key; để trống thì dùng mặc định của máy chủ.
-  const resolveKeyBaseUrl = (keyObj: any): string => resolveSystemKeyBaseUrl(keyObj) || defaultBaseUrl;
+  // Mỗi key hệ thống có thể thuộc nhà cung cấp khác nhau (ShopAIKey/OpenRouter/Coarena/OpenAI/custom):
+  // trường tuỳ chọn `baseUrl` trên tài liệu key quyết định điểm gọi; để trống thì dùng mặc định của máy chủ.
+  const resolveKeyBaseUrl = (keyObj: any): string => {
+    const raw = String(keyObj?.baseUrl || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+    if (!raw) return defaultBaseUrl;
+    try {
+      const u = new URL(raw);
+      const okHost = u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+      if (!okHost || u.username || u.password) return defaultBaseUrl;
+      return u.toString().replace(/\/+$/, "");
+    } catch { return defaultBaseUrl; }
+  };
   const providerHeadersFor = (base: string): Record<string, string> => {
     let host = '';
     try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
@@ -381,7 +389,7 @@ export default async function handler(req: any, res: any) {
   if (lastErrorMsg) console.warn(`[api/ai/chat] All system keys failed: ${lastErrorMsg}`);
   return res.status(502).json({
     error: allRejected
-      ? "Tất cả API Key hệ thống bị nhà cung cấp từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
+      ? "Tất cả API Key hệ thống bị ShopAIKey từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
       : "Tất cả các API Key hệ thống hiện đang bận hoặc quá tải. Vui lòng thử lại sau."
     // v10.3: không trả chi tiết lỗi upstream (lastErrorMsg chỉ ghi log)
   });

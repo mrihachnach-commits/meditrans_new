@@ -47,7 +47,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
             <div>
               <h2 className="font-black text-slate-800 text-lg">Trang Quản Trị Hệ Thống</h2>
-              <p className="text-xs text-slate-400">Quản lý cấp độ tài khoản, thời hạn sử dụng, key thành viên và kho Key Hệ Thống</p>
+              <p className="text-xs text-slate-400">Quản lý cấp độ tài khoản, thời hạn sử dụng, key thành viên và hệ thống ShopAIkey</p>
             </div>
           </div>
 
@@ -84,7 +84,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            Kho Key Hệ Thống
+            Hệ Thống ShopAIkey Pool
           </button>
         </div>
 

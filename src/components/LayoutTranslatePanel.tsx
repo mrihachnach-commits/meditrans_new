@@ -1045,7 +1045,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               <Download className="w-3.5 h-3.5" /><span>Xuất CSV</span>
             </button>
           </div>
-          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Chỉ tính lượt gọi qua key hệ thống / Proxy.</div>
+          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Chỉ tính lượt gọi qua ShopAIKey / key hệ thống.</div>
         </div>
       )}
 

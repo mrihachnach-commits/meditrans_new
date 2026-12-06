@@ -15,13 +15,13 @@
 <ul>
 <li><strong>Thông tin tài khoản:</strong> email, họ tên và ảnh đại diện từ tài khoản Google bạn đăng nhập, cùng cấp độ dịch vụ (Level) và trạng thái tài khoản.</li>
 <li><strong>Tài liệu và bản dịch:</strong> tên file, siêu dữ liệu tài liệu và nội dung bản dịch/tóm tắt/bản dịch giữ định dạng được lưu trên Firebase Firestore dưới tài khoản của bạn để bạn mở lại trên thiết bị khác. File PDF gốc do bạn tự quản lý (máy của bạn hoặc Google Drive của bạn); ứng dụng chỉ lưu liên kết tới file.</li>
-<li><strong>API key do bạn nhập:</strong> nếu bạn nhập key ShopAIKey, key được lưu trong tài khoản của bạn trên Firestore để đồng bộ giữa các thiết bị và được dùng để gọi dịch trực tiếp từ trình duyệt của bạn tới ShopAIKey. Hãy dùng key riêng có giới hạn ngân sách và thu hồi key khi không còn dùng.</li>
+<li><strong>API key do bạn nhập:</strong> nếu bạn nhập key của nhà cung cấp AI (ShopAIKey, OpenRouter, Coarena, OpenAI hoặc hệ thống tương thích OpenAI khác), key được lưu trong tài khoản của bạn trên Firestore để đồng bộ giữa các thiết bị và được dùng để gọi dịch trực tiếp từ trình duyệt của bạn tới nhà cung cấp. Hãy dùng key riêng có giới hạn ngân sách và thu hồi key khi không còn dùng.</li>
 <li><strong>Nhật ký sử dụng:</strong> số token ước tính/thực tế theo ngày, số yêu cầu và thời gian xử lý — dùng để áp dụng hạn mức và tính phí dịch vụ.</li>
 </ul>
 
 <h2>2. Dữ liệu được chia sẻ với bên thứ ba khi nào</h2>
 <ul>
-<li><strong>Cổng dịch AI (ShopAIKey):</strong> nội dung trang tài liệu gửi đi dịch sẽ được chuyển tới ShopAIKey (bằng key cá nhân bạn nhập hoặc kho key hệ thống do quản trị viên cấu hình). ShopAIKey xử lý nội dung theo chính sách riêng của họ.</li>
+<li><strong>Nhà cung cấp AI bạn chọn:</strong> nội dung trang tài liệu gửi đi dịch sẽ được chuyển tới nhà cung cấp tương ứng (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq, Together hoặc Base URL tuỳ chỉnh bạn cấu hình; với key hệ thống là kho key do quản trị viên cấu hình). Nhà cung cấp đó xử lý nội dung theo chính sách riêng của họ.</li>
 <li><strong>Google Firebase / Google Drive:</strong> lưu trữ tài khoản, bản dịch và — khi bạn chủ động kết nối — truy cập file trên Google Drive của bạn.</li>
 <li>Chúng tôi không bán dữ liệu cá nhân của bạn.</li>
 </ul>

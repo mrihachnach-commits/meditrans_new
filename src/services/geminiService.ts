@@ -418,9 +418,9 @@ export class GeminiService implements TranslationService {
     if (!key) return false;
     const clean = key.trim();
     if (clean === 'system_proxy') return true;
-    // Key Google (AIzaSy…) LUÔN gọi thẳng Google, kể cả khi lỡ gắn nhãn Proxy
+    // Key Google (AIzaSy…) LUÔN gọi thẳng Google, kể cả khi lỡ gắn nhãn ShopAIKey
     if (clean.startsWith('AIzaSy')) return false;
-    // Mọi key không phải AIzaSy… (key hệ thống hoặc key nhà cung cấp tương thích OpenAI) đều gọi qua Proxy
+    // v8.5: web chỉ dùng ShopAIKey → mọi key không phải AIzaSy… đều gọi qua ShopAIKey (không phụ thuộc tiền tố sk-)
     return true;
   }
 
@@ -433,25 +433,25 @@ export class GeminiService implements TranslationService {
     return msg.slice(0, 200);
   }
 
-  /** Phân loại lỗi key hệ thống / Proxy: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
+  /** Phân loại lỗi ShopAIKey: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
   public static classifyProxyError(msg: string): { kind: 'key' | 'quota' | 'model' | 'level' | 'other'; text: string } {
     const m = String(msg || '');
     const code = Number((m.match(/\((\d{3})\)/) || [])[1] || 0);
     if (/Level 2|bị khóa|đăng nhập/i.test(m)) return { kind: 'level', text: m.slice(0, 200) };
     if (/Token xác thực|Thiếu token/i.test(m)) return { kind: 'level', text: 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại.' };
     if (/chưa có API Key khả dụng/i.test(m)) { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
-    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key nào đang bật (Quản trị viên cần thêm/bật key).' };
-    if (/bị (ShopAIKey|nhà cung cấp) từ chối/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị nhà cung cấp từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
+    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key ShopAIKey nào đang bật (Quản trị viên cần thêm/bật key).' };
+    if (/bị ShopAIKey từ chối/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị ShopAIKey từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
     if (/Firebase Admin|Service Account/i.test(m)) return { kind: 'other', text: 'Máy chủ chưa cấu hình Firebase Admin — key hệ thống chưa chạy được.' };
     if (code === 401 || code === 403 || /invalid.{0,20}(api.?key|token)|incorrect api key|unauthori[sz]ed|api key.{0,20}(invalid|disabled|expired)/i.test(m))
-      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn (${code || 'từ chối'}).` };
+      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn trên ShopAIKey (${code || 'từ chối'}).` };
     if (code === 402 || /insufficient|quota|balance|credit|số dư/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức trên ShopAIKey.' };
     if (code === 429 || code >= 500 || /bận|quá tải|overload|rate.?limit/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng nhà cung cấp AI đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng ShopAIKey đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
     if (code === 404 || /model.{0,40}(not.?found|not exist|unavailable|không có)|PROXY_MODEL_UNAVAILABLE/i.test(m))
       return { kind: 'model', text: `Key hợp lệ nhưng model dịch không dùng được với key này (${m.slice(0, 120)}).` };
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được tới nhà cung cấp AI (lỗi mạng hoặc sai Base URL).' };
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được ShopAIKey (lỗi mạng hoặc sai Base URL).' };
     return { kind: 'other', text: m.slice(0, 200) || 'Lỗi không xác định' };
   }
 
@@ -534,7 +534,7 @@ export class GeminiService implements TranslationService {
     try {
       const isProxy = this.isCurrentKeyProxy(key);
       // Ghi đúng model THỰC SỰ được gửi (trước đây in tên engine lưu trong máy, vd. "gemini-flash-lite-latest", gây hiểu nhầm)
-      dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy/Key hệ thống' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+      dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'ShopAIKey/Proxy' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
       if (isProxy) {
         return { ai: null, key };
       }
@@ -583,10 +583,10 @@ export class GeminiService implements TranslationService {
     return true;
   }
 
-  /* ---------------- Key hệ thống / proxy: chọn model ---------------- */
+  /* ---------------- ShopAIKey / proxy: chọn model ---------------- */
 
   /**
-   * v8.0 — model cho key hệ thống / Proxy (đa nhà cung cấp), chọn theo CHỨC NĂNG (không theo tên engine cũ lưu trong máy):
+   * v8.0 — model cho ShopAIKey / key hệ thống, chọn theo CHỨC NĂNG (không theo tên engine cũ lưu trong máy):
    *  - Dịch thường + dịch giữ định dạng: gpt-4.1-mini
    *  - OCR (đọc ảnh trang scan / chữ trong hình / nhận diện cột): gemini-3.1-flash-lite
    * Ô "Model Proxy" trong Cài đặt: ô Dịch thường ghi đè cho dịch thường, ô Chuyên sâu ghi đè cho chuyên sâu.
@@ -721,7 +721,7 @@ export class GeminiService implements TranslationService {
     if (alive.length === 0) {
       const raw = String(error?.message || error || '');
       const code = GeminiService.shortGoogleError(raw);
-      throw new Error(`Key Google ...${key.slice(-4)} bị Google từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, dự án của key đã bật "Generative Language API", hoặc dùng key hệ thống / key Proxy khác.`);
+      throw new Error(`Key Google ...${key.slice(-4)} bị Google từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, dự án của key đã bật "Generative Language API", hoặc dùng key khác / ShopAIKey.`);
     }
     console.warn(`[MediTrans] Key ...${key.slice(-4)} bị Google từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
   }
@@ -857,7 +857,7 @@ export class GeminiService implements TranslationService {
     if (!response.ok) {
       const errText = await response.text();
       rec(response.status);
-      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] Key hệ thống"
+      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
       if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
       if (response.status === 403 && key.trim() === 'system_proxy') {
         throw new Error(GeminiService.systemProxyError(errText));
@@ -1020,10 +1020,10 @@ export class GeminiService implements TranslationService {
       if (!response.ok) {
         const errText = await response.text();
         rec(response.status);
-        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] Key hệ thống"
+        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
         if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
         if (response.status === 403 && key.trim() === 'system_proxy') {
-          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key hệ thống bị từ chối) thay vì luôn báo "chưa đủ Level"
+          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key ShopAIKey bị từ chối) thay vì luôn báo "chưa đủ Level"
           throw new Error(GeminiService.systemProxyError(errText));
         }
         if (response.status === 400 && GeminiService.negotiateReasoning(mappedModel, body.reasoning_effort, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (400): đổi mức suy nghĩ`);
@@ -1113,20 +1113,20 @@ export class GeminiService implements TranslationService {
     if (!key || !key.trim()) return { success: false, error: "API Key trống" };
     const cleanKey = key.trim();
     if (cleanKey.startsWith('AIzaSy')) {
-      return { success: false, error: 'Đây là key Google Gemini trực tiếp — hãy xoá key này và dùng key hệ thống hoặc key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…).', errorKind: 'key' };
+      return { success: false, error: 'Đây là key Google Gemini — web chỉ còn dùng key ShopAIKey. Hãy xoá key này và thêm key ShopAIKey.', errorKind: 'key' };
     }
     const isSystem = cleanKey === 'system_proxy' || cleanKey.startsWith('system_');
     const startTime = Date.now();
     const prompt = `Dịch câu sau sang tiếng Việt ngắn gọn: "${sampleText}"`;
     const systemInstruction = "Bạn là dịch giả y khoa. Dịch chính xác và ngắn gọn.";
-    // Dịch thử THẬT qua Proxy / key hệ thống
+    // v8.5: dịch thử THẬT qua ShopAIKey (kể cả key hệ thống — trước đây key hệ thống luôn báo "sẵn sàng" mà không thử)
     const k = isSystem ? 'system_proxy' : cleanKey;
     const model = this.mapModelForOpenAI(this.modelName);
     let lastMsg = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const text = await this.callOpenAINonStream(k, this.modelName, systemInstruction, prompt, "", undefined, 256);
-        if (!text || !text.trim()) { lastMsg = 'Key hệ thống / Proxy trả về nội dung trống'; continue; }
+        if (!text || !text.trim()) { lastMsg = 'ShopAIKey trả về nội dung trống'; continue; }
         GeminiService.lastSuccessfulKey = k;
         return { success: true, resultText: text.trim(), latencyMs: Date.now() - startTime, model: this.mapModelForOpenAI(this.modelName) };
       } catch (err: any) {
@@ -1257,7 +1257,7 @@ Example of the expected shape:
       // và tốn gấp đôi token); báo lỗi để người dùng bấm dịch lại.
       let streamed = false;
 
-      // Handle Proxy / System Key
+      // Handle ShopAIKey / OpenAI Proxy Key
       if (isProxy) {
         try {
           let fullText = "";
@@ -1281,7 +1281,7 @@ Example of the expected shape:
             }
           }
           
-          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Proxy/Key hệ thống in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via ShopAIKey/Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
           return;
         } catch (error: any) {
           if (signal?.aborted || error.message === "Translation aborted") {

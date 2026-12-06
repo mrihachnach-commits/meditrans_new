@@ -75,11 +75,11 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
       return;
     }
     if (newKey.value.trim().startsWith('AIzaSy')) {
-      showToast("Key Google Gemini trực tiếp (AIzaSy…) không được hỗ trợ — hãy dùng key hệ thống hoặc key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…).", "error");
+      showToast("Web chỉ còn dùng key ShopAIKey — không thêm key Google Gemini (AIzaSy…).", "error");
       return;
     }
 
-    const name = newKey.name.trim() || `API Key (${user.displayName || user.email.split('@')[0]})`;
+    const name = newKey.name.trim() || `ShopAIKey (${user.displayName || user.email.split('@')[0]})`;
     
     try {
       await addDoc(collection(db, 'apiKeys'), {
@@ -109,7 +109,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
       return;
     }
     if (editKeyData.value.trim().startsWith('AIzaSy')) {
-      showToast("Key Google Gemini trực tiếp (AIzaSy…) không được hỗ trợ — hãy dùng key hệ thống hoặc key Proxy.", "error");
+      showToast("Web chỉ còn dùng key ShopAIKey — không lưu key Google Gemini (AIzaSy…).", "error");
       return;
     }
 
@@ -203,7 +203,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
             </div>
             <div className="p-4 bg-purple-50/80 rounded-2xl border border-purple-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase text-purple-600 tracking-wider">Key hệ thống / Proxy Key</p>
+                <p className="text-[10px] font-bold uppercase text-purple-600 tracking-wider">ShopAIkey / Proxy Key</p>
                 <p className="text-xl font-black text-purple-900">{shopAiKeysCount} Key</p>
               </div>
               <Shield className="w-6 h-6 text-purple-500 opacity-60" />
@@ -232,7 +232,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Tên gợi nhớ (Tùy chọn)</label>
                   <input
                     type="text"
-                    placeholder="VD: Key cá nhân (OpenRouter / Coarena / ShopAIKey)"
+                    placeholder="VD: Key ShopAIKey cá nhân"
                     value={newKey.name}
                     onChange={(e) => setNewKey({ ...newKey, name: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
@@ -317,7 +317,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                               isShop ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'
                             }`}>
-                              {isShop ? 'Proxy / Hệ thống' : 'Gemini cũ · không dùng'}
+                              {isShop ? 'ShopAIKey' : 'Gemini cũ · không dùng'}
                             </span>
                             <span className="font-bold text-slate-800 text-xs">{k.name}</span>
                           </div>

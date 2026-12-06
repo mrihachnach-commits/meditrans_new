@@ -37,7 +37,7 @@ export const PLANS: PlanDef[] = [
     priceVnd: 0,
     monthlyTokenLimit: 0,
     systemPool: false,
-    blurb: 'Dùng API key ShopAIKey của chính bạn, tự trả phí theo key đó. Không tốn hạn mức hệ thống.',
+    blurb: 'Dùng API key của chính bạn (mọi nhà cung cấp), tự trả phí cho nhà cung cấp đó. Không tốn hạn mức hệ thống.',
   },
   {
     id: 'starter',
