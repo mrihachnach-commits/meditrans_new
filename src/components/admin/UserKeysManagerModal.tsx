@@ -211,7 +211,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
           <div className="grid grid-cols-2 gap-3">
             <div className="p-4 bg-emerald-50/80 rounded-2xl border border-emerald-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">Gemini Free (Flash Latest)</p>
+                <p className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">Gemini Free (3.1 Flash-Lite)</p>
                 <p className="text-xl font-black text-emerald-900">{freeKeysCount} Key</p>
               </div>
               <Key className="w-6 h-6 text-emerald-500 opacity-60" />
@@ -260,7 +260,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                     onChange={(e) => setNewKey({ ...newKey, engine: e.target.value as 'gemini' | 'shopaikey' })}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
                   >
-                    <option value="gemini">Gemini Free (Flash Latest - mọi tiền tố)</option>
+                    <option value="gemini">Gemini Free (3.1 Flash-Lite - mọi tiền tố)</option>
                     <option value="shopaikey">Proxy Key (Level 2+)</option>
                   </select>
                 </div>
@@ -332,7 +332,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             onChange={(e) => setEditKeyData({ ...editKeyData, engine: e.target.value as 'gemini' | 'shopaikey' })}
                             className="px-3 py-1.5 bg-white border rounded-xl text-xs"
                           >
-                            <option value="gemini">Gemini Free (Flash Latest)</option>
+                            <option value="gemini">Gemini Free (3.1 Flash-Lite)</option>
                             <option value="shopaikey">Proxy Key (Level 2+)</option>
                           </select>
                         </div>
@@ -358,7 +358,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                               isShop ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'
                             }`}>
-                              {isShop ? 'Proxy Key' : 'Gemini Free · Flash Latest'}
+                              {isShop ? 'Proxy Key' : 'Gemini Free · 3.1 Flash-Lite'}
                             </span>
                             <span className="font-bold text-slate-800 text-xs">{k.name}</span>
                           </div>

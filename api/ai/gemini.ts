@@ -3,7 +3,7 @@ import admin from "firebase-admin";
 import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
-const GEMINI_MODEL = "gemini-flash-latest";
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
 const MAX_TEXT_CHARS = 1_000_000;
 const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
@@ -15,7 +15,7 @@ const THINKING_LEVEL_MAP: Record<string, ThinkingLevel> = {
 };
 
 const safeGeminiError = (msg: unknown): string =>
-  String(msg || "Lỗi khi gọi Gemini Flash Latest.")
+  String(msg || "Lỗi khi gọi Gemini 3.1 Flash-Lite.")
     .replace(/AIza[A-Za-z0-9_\-]{8,}/g, "AIza***")
     .replace(/AQ\.[A-Za-z0-9_\-.]{8,}/g, "AQ.***")
     .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, "$1-***")
