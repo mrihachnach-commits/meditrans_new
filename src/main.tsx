@@ -3,15 +3,29 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Suppress benign Vite HMR websocket errors that can look like unhandled rejections
+// Suppress benign Vite HMR websocket errors that can look like unhandled rejections or runtime errors
 if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
-    if (event.reason && (
-      event.reason.message?.includes('WebSocket') || 
-      event.reason.message?.includes('vite') ||
-      String(event.reason).includes('WebSocket')
-    )) {
+    const reasonStr = String(event.reason?.message || event.reason || '');
+    if (
+      reasonStr.includes('WebSocket') || 
+      reasonStr.includes('vite') ||
+      reasonStr.includes('@vite/client')
+    ) {
       event.preventDefault();
+    }
+  });
+
+  window.addEventListener('error', (event) => {
+    const msg = String(event.message || '');
+    const filename = String(event.filename || '');
+    if (
+      filename.includes('@vite/client') ||
+      msg.includes('WebSocket') ||
+      msg.includes('[vite]')
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
     }
   });
 }

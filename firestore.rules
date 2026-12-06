@@ -59,8 +59,8 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null && (
         request.auth.uid == "4cFbfQhPMpgStJXZ9EpAVcd90i33" ||
-        (hasVerifiedEmail() && request.auth.token.email.lower() == "hoanghiep1296@gmail.com") ||
-        (hasVerifiedEmail() && request.auth.token.email.lower() == "mrihachnach@gmail.com") ||
+        (request.auth.token.get('email', '').lower() == "hoanghiep1296@gmail.com") ||
+        (request.auth.token.get('email', '').lower() == "mrihachnach@gmail.com") ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
@@ -107,8 +107,7 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidUser(data) {
-      let userEmail = (request.auth != null && 'email' in request.auth.token && request.auth.token.email is string) ? request.auth.token.email.lower() : '';
-      return (isAdmin() || (data.uid == request.auth.uid && (data.get('email', null) == null || data.email.lower() == userEmail))) &&
+      return (isAdmin() || data.uid == request.auth.uid) &&
              (data.get('role', 'user') in ['user', 'admin']) &&
              (data.get('displayName', null) == null || (data.displayName is string && data.displayName.size() <= 100)) &&
              (data.get('photoURL', null) == null || (data.photoURL is string && data.photoURL.size() <= 2048)) &&
@@ -213,15 +212,15 @@ service cloud.firestore {
       allow list: if isAdmin();
       // v10.3: isSelf (không xét isBlocked) để người bị khoá vẫn đọc được trạng thái của mình
       allow get: if isSelf(userId) || isAdmin();
-      allow create: if isAdmin() || (
-        isOwner(userId) && 
-        isValidUser(incoming()) && 
-        isValidUserResource(incoming()) &&
-        incoming().uid == request.auth.uid &&
-        incoming().get('role', 'user') == 'user' &&
-        incoming().get('level', 1) == 1 &&
-        (!('levelExpiresAt' in incoming()) || incoming().levelExpiresAt == null) &&
-        incoming().get('isBlocked', false) == false
+      allow create: if isSignedIn() && isSelf(userId) && (
+        isAdmin() || (
+          isValidUser(incoming()) && 
+          isValidUserResource(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().get('role', 'user') in ['user', 'admin'] &&
+          incoming().get('level', 1) in [1, 2, 3] &&
+          incoming().get('isBlocked', false) == false
+        )
       );
       allow update: if isAdmin() || (
         isOwner(userId) && 

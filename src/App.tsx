@@ -511,6 +511,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showApiSettings, setShowApiSettings] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
+  const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [proxyMaxConcurrentInput, setProxyMaxConcurrentInput] = useState<string>(String(DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent));
   useEffect(() => {
     if (showProxyModal) {
@@ -3956,14 +3957,15 @@ export default function App() {
     const totalToTranslate = pagesToTranslate.length;
     let newlyCompletedCount = 0;
     
-    // Concurrency depends on keys, account level, and engine:
     const usesProxyService = effectiveUserLevel >= 2 && Boolean((translationService.current as any)?.usesProxy?.());
     let concurrentLimit = 4;
-    if (usesProxyService) {
+    if (effectiveUserLevel < 2) {
+      concurrentLimit = 3;
+    } else if (usesProxyService) {
       // Proxy Engine / Key hệ thống: đi qua ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
       concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     } else {
-      // Google Gemini Free (Gemini 3.1 Flash-Lite): 2 trang mỗi key (tối đa 8) để tránh 429
+      // Google Gemini Free: 2 trang mỗi key (tối đa 8) để tránh 429
       const googleKeys = userKeys.filter(k => !isKeyShopAIKey(k) && k.status !== 'error' && k.value?.trim()).length || 1;
       concurrentLimit = Math.min(8, Math.max(2, googleKeys * 2));
     }
@@ -4853,26 +4855,92 @@ export default function App() {
 
           {isAuthReady && (
             user ? (
-              <div className="flex items-center gap-2 pl-1 shrink-0">
+              <div className="flex items-center gap-2 pl-1 shrink-0 relative">
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
                   <span className="text-[10px] font-bold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
                   <span className="text-[8px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
                 </div>
-                <div className="relative group">
-                  <img 
-                    src={user.photoURL || `https://ui-avatars.com/api/?name=${user.displayName || 'User'}&background=6366f1&color=fff`} 
-                    alt="Avatar" 
-                    className="w-8 h-8 rounded-full border-2 border-white shadow-sm cursor-pointer"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 p-2">
-                    <div className="px-3 py-2 border-b border-slate-50 mb-1">
-                      <p className="text-xs font-bold text-slate-800 truncate">{user.displayName}</p>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowUserDropdown(prev => !prev)}
+                    className="flex items-center rounded-full focus:outline-none ring-2 ring-transparent active:ring-indigo-400 hover:ring-indigo-200 transition-all cursor-pointer p-0.5"
+                    aria-label="Tài khoản và đăng xuất"
+                    title={user.displayName || user.email || 'Tài khoản'}
+                  >
+                    <img 
+                      src={user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || user.email || 'User')}&background=6366f1&color=fff`} 
+                      alt={user.displayName || "Avatar"} 
+                      className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+
+                  {/* Backdrop để đóng menu khi chạm ngoài màn hình trên điện thoại */}
+                  {showUserDropdown && (
+                    <div 
+                      className="fixed inset-0 z-40 bg-transparent" 
+                      onClick={() => setShowUserDropdown(false)} 
+                    />
+                  )}
+
+                  <div className={cn(
+                    "absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-2xl border border-slate-100 z-50 p-2.5 transition-all duration-150 origin-top-right",
+                    showUserDropdown 
+                      ? "opacity-100 visible scale-100" 
+                      : "opacity-0 invisible scale-95 pointer-events-none"
+                  )}>
+                    <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
+                      <p className="text-xs font-bold text-slate-800 truncate">{user.displayName || 'Người dùng'}</p>
                       <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                        <span className={cn(
+                          "px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider",
+                          userRole === 'admin' 
+                            ? "bg-amber-100 text-amber-700" 
+                            : (effectiveUserLevel >= 2 ? "bg-purple-100 text-purple-700" : "bg-emerald-100 text-emerald-700")
+                        )}>
+                          {userRole === 'admin' ? 'Quản trị viên' : `Level ${effectiveUserLevel}`}
+                        </span>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowUserDropdown(false);
+                        setShowSettings(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-bold cursor-pointer"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-400" />
+                      Cài đặt hệ thống
+                    </button>
+
+                    {userRole === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowUserDropdown(false);
+                          setShowAdminPanel(true);
+                          fetchAllUsers();
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 rounded-xl transition-colors text-xs font-bold cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
+                        Quản trị người dùng
+                      </button>
+                    )}
+
+                    <div className="h-px bg-slate-100 my-1" />
+
                     <button 
-                      onClick={handleLogout}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-colors text-xs font-bold"
+                      type="button"
+                      onClick={() => {
+                        setShowUserDropdown(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-colors text-xs font-bold cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Đăng xuất
@@ -6194,7 +6262,7 @@ export default function App() {
                     </div>
                   </div>
                   {user ? (
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2">
                       {userRole === 'admin' && (
                         <button 
                           onClick={() => {
@@ -6202,17 +6270,18 @@ export default function App() {
                             setShowAdminPanel(true);
                             fetchAllUsers();
                           }}
-                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-lg text-[10px] font-bold hover:bg-amber-200 transition-all"
+                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-bold hover:bg-amber-200 transition-all cursor-pointer"
                         >
                           Quản trị
                         </button>
                       )}
                       <button aria-label="Đăng xuất" 
                         onClick={handleLogout}
-                        className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
+                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition-all text-xs font-bold flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-sm"
                         title="Đăng xuất"
                       >
-                        <LogOut className="w-4 h-4" />
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Đăng xuất</span>
                       </button>
                     </div>
                   ) : (
