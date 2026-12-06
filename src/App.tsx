@@ -29,24 +29,14 @@ import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments 
 import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
 const PDFJS_VERSION = '3.11.174';
-const PDFJS_WORKER_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.js`;
 const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
 
-pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+// Vercel / CSP fix: disable external web worker loading to prevent "Cannot load script at..." errors
+(pdfjs.GlobalWorkerOptions as any).workerDisabled = true;
 
 const loadPdfSafe = async (docParams: any) => {
-  try {
-    const task = pdfjs.getDocument(docParams);
-    return await task.promise;
-  } catch (err: any) {
-    if (err?.message?.includes('worker') || err?.message?.includes('fake worker') || err?.message?.includes('Cannot load script')) {
-      console.warn("[MediTrans AI] Worker load failed, retrying with workerDisabled = true...", err);
-      (pdfjs.GlobalWorkerOptions as any).workerDisabled = true;
-      const fallbackTask = pdfjs.getDocument(docParams);
-      return await fallbackTask.promise;
-    }
-    throw err;
-  }
+  const task = pdfjs.getDocument(docParams);
+  return await task.promise;
 };
 
 // v10.3: tuỳ chọn chung cho MỌI pdfjs.getDocument — tắt eval (CVE-2024-4367 của pdf.js 3.11.174: PDF độc có thể chạy mã qua font)
