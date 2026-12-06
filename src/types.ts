@@ -4,7 +4,7 @@ export interface UserProfile {
   displayName?: string;
   photoURL?: string;
   role: 'admin' | 'user';
-  level?: number; // 1: Free (Gemini 4 Hydrogen), 2: VIP (Proxy Engine & Key hệ thống), 3: Pro/Admin
+  level?: number; // 1: Free (Gemini Flash Latest), 2: VIP (Proxy Engine & Key hệ thống), 3: Pro/Admin
   levelExpiresAt?: any; // Timestamp, ISO string or null (null = permanent/unlimited)
   isBlocked?: boolean;
   createdAt?: any;

@@ -3,7 +3,7 @@ import admin from "firebase-admin";
 import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
-const GEMINI_MODEL = "gemini-4-hydrogen";
+const GEMINI_MODEL = "gemini-flash-latest";
 const MAX_TEXT_CHARS = 1_000_000;
 const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
@@ -15,7 +15,7 @@ const THINKING_LEVEL_MAP: Record<string, ThinkingLevel> = {
 };
 
 const safeGeminiError = (msg: unknown): string =>
-  String(msg || "Lỗi khi gọi Gemini 4 Hydrogen.")
+  String(msg || "Lỗi khi gọi Gemini Flash Latest.")
     .replace(/AIza[A-Za-z0-9_\-]{8,}/g, "AIza***")
     .replace(/AQ\.[A-Za-z0-9_\-.]{8,}/g, "AQ.***")
     .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, "$1-***")
@@ -138,22 +138,47 @@ export default async function handler(req: any, res: any) {
     },
   });
 
-  // Lưu ý Gemini 4 Hydrogen: KHÔNG truyền temperature, topP, topK, candidateCount, thinkingBudget hoặc ThinkingLevel.MINIMAL
+  const requestedModel = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : GEMINI_MODEL;
+  const isThinkingSupported = (
+    requestedModel.includes("hydrogen") ||
+    requestedModel.includes("neon") ||
+    requestedModel.includes("carbon") ||
+    requestedModel.includes("argon") ||
+    requestedModel.startsWith("gemini-3") ||
+    requestedModel.startsWith("gemini-2.5")
+  ) && !requestedModel.includes("flash-latest");
+
   const config: Record<string, any> = {
-    thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
     abortSignal: abortController.signal,
   };
+  if (isThinkingSupported) {
+    config.thinkingConfig = { thinkingLevel: resolvedThinkingLevel };
+  }
   if (systemInstruction) config.systemInstruction = systemInstruction;
   if (responseMimeType) config.responseMimeType = responseMimeType;
   if (responseSchema) config.responseSchema = responseSchema;
 
   try {
     if (isStream) {
-      const responseStream = await ai.models.generateContentStream({
-        model: GEMINI_MODEL,
-        contents,
-        config,
-      });
+      let responseStream;
+      try {
+        responseStream = await ai.models.generateContentStream({
+          model: requestedModel,
+          contents,
+          config,
+        });
+      } catch (streamInitErr: any) {
+        if (config.thinkingConfig && /thinking/i.test(String(streamInitErr?.message || ''))) {
+          delete config.thinkingConfig;
+          responseStream = await ai.models.generateContentStream({
+            model: requestedModel,
+            contents,
+            config,
+          });
+        } else {
+          throw streamInitErr;
+        }
+      }
 
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -175,14 +200,28 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents,
-      config,
-    });
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: requestedModel,
+        contents,
+        config,
+      });
+    } catch (genErr: any) {
+      if (config.thinkingConfig && /thinking/i.test(String(genErr?.message || ''))) {
+        delete config.thinkingConfig;
+        response = await ai.models.generateContent({
+          model: requestedModel,
+          contents,
+          config,
+        });
+      } else {
+        throw genErr;
+      }
+    }
     const text = response?.text ?? "";
     const finishReason = response?.candidates?.[0]?.finishReason || null;
-    return res.status(200).json({ text, finishReason, model: GEMINI_MODEL });
+    return res.status(200).json({ text, finishReason, model: requestedModel });
   } catch (err: any) {
     if (err?.name === "AbortError" || abortController.signal.aborted) {
       if (!res.headersSent) return res.status(499).end();
@@ -191,14 +230,14 @@ export default async function handler(req: any, res: any) {
     }
     const status = parseErrorStatus(err);
     const safeMsg = safeGeminiError(err?.message || err?.error?.message || err);
-    console.warn(`[api/ai/gemini] ${GEMINI_MODEL} error (${status}): ${safeMsg}`);
+    console.warn(`[api/ai/gemini] ${requestedModel} error (${status}): ${safeMsg}`);
     // Tránh trả 403 nguyên bản để client không hiểu nhầm là lỗi phân quyền Level của tài khoản
     const httpStatus = status === 403 ? 502 : status;
     if (!res.headersSent) {
       return res.status(httpStatus).json({
         error: safeMsg,
         upstreamStatus: status,
-        model: GEMINI_MODEL,
+        model: requestedModel,
       });
     }
     if (!res.writableEnded) {

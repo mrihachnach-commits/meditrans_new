@@ -62,7 +62,7 @@ interface LayoutTranslatePanelProps {
    *  v10.3: kèm docKey — yêu cầu của tài liệu khác bị bỏ qua. */
   bulkRequest?: { id: number; pages: number[]; docKey?: string } | null;
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
-  /** Cho phép cấu hình model Proxy (chỉ Level 2 & 3). Level 1 dùng cố định Gemini 4 Hydrogen. */
+  /** Cho phép cấu hình model Proxy (chỉ Level 2 & 3). Level 1 dùng cố định Gemini Flash Latest. */
   canConfigureProxy?: boolean;
   proxyReviewModel?: string;
   onProxyReviewModelChange?: (model: string) => void;
@@ -995,8 +995,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   </label>
                 ) : (
                   <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
-                    <span className="font-bold text-emerald-800 block">Model kiểm duyệt: Gemini 4 Hydrogen</span>
-                    <span className="text-slate-500">Tài khoản Level 1 sử dụng cố định Gemini 4 Hydrogen qua key Google Gemini miễn phí. Cấu hình Proxy Engine chỉ dành cho tài khoản Level 2 trở lên.</span>
+                    <span className="font-bold text-emerald-800 block">Model kiểm duyệt: Gemini Flash Latest</span>
+                    <span className="text-slate-500">Tài khoản Level 1 sử dụng cố định Gemini Flash Latest qua key Google Gemini miễn phí. Cấu hình Proxy Engine chỉ dành cho tài khoản Level 2 trở lên.</span>
                   </div>
                 )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">
@@ -1074,7 +1074,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               <Download className="w-3.5 h-3.5" /><span>Xuất CSV</span>
             </button>
           </div>
-          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Áp dụng cho Proxy Engine / Key hệ thống và Gemini 4 Hydrogen.</div>
+          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Áp dụng cho Proxy Engine / Key hệ thống và Gemini Flash Latest.</div>
         </div>
       )}
 

@@ -426,7 +426,7 @@ export class GeminiService implements TranslationService {
     if (registered === 'google') return false;
     if (registered === 'proxy') return true;
     if (engineOrModel === 'gemini') return false;
-    // Key Google Gemini miễn phí (AIza..., AQ...., hoặc đã khai báo trong kho) chạy qua /api/ai/gemini (Gemini 4 Hydrogen)
+    // Key Google Gemini miễn phí (AIza..., AQ...., hoặc đã khai báo trong kho) chạy qua /api/ai/gemini (Gemini Flash Latest)
     if (GeminiService.isKnownGeminiPrefix(clean)) return false;
     // Mọi key còn lại mặc định đi qua Proxy Engine (ShopAIKey, OpenRouter, Coarena, OpenAI, Custom...)
     return true;
@@ -540,7 +540,7 @@ export class GeminiService implements TranslationService {
     await this.waitForKeyRateLimit(key);
     
     const isProxy = this.isCurrentKeyProxy(key);
-    dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini 4 Hydrogen'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+    dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini Flash Latest'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
     return { ai: null, key };
   }
 
@@ -633,17 +633,17 @@ export class GeminiService implements TranslationService {
     return false;
   }
 
-  public static readonly GEMINI_FREE_MODEL = 'gemini-4-hydrogen';
+  public static readonly GEMINI_FREE_MODEL = 'gemini-flash-latest';
 
   public mapModelForGoogle(_modelName?: string): string {
     return GeminiService.GEMINI_FREE_MODEL;
   }
 
-  /* ---------------- Key Google Gemini Free: chạy server-side qua Gemini 4 Hydrogen ---------------- */
+  /* ---------------- Key Google Gemini Free: chạy server-side qua Gemini Flash Latest ---------------- */
 
   private static deadKeys = new Map<string, number>();
 
-  /** Model sẽ dùng cho key Google Gemini miễn phí: luôn dùng Gemini 4 Hydrogen qua máy chủ. */
+  /** Model sẽ dùng cho key Google Gemini miễn phí: luôn dùng Gemini Flash Latest qua máy chủ. */
   public googleModel(_key: string, _requested?: string): string {
     return GeminiService.GEMINI_FREE_MODEL;
   }
@@ -699,7 +699,7 @@ export class GeminiService implements TranslationService {
   ): AsyncGenerator<string> {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 4 Hydrogen).");
+      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini Flash Latest).");
     }
     const token = await currentUser.getIdToken();
     const t0 = Date.now();
@@ -728,6 +728,7 @@ export class GeminiService implements TranslationService {
           systemInstruction: opts.systemInstruction,
           imageBase64: opts.imageBase64,
           thinkingLevel: opts.thinkingLevel || 'LOW',
+          model: GeminiService.GEMINI_FREE_MODEL,
           stream: true,
         }),
         signal,
@@ -745,7 +746,7 @@ export class GeminiService implements TranslationService {
         const j = JSON.parse(errText);
         if (j?.error) msg = String(j.error);
       } catch { /* ignore */ }
-      throw new Error(`Gemini 4 Hydrogen (${response.status}): ${msg}`);
+      throw new Error(`Gemini Flash Latest (${response.status}): ${msg}`);
     }
 
     if (!response.body) throw new Error('Response body is empty');
@@ -799,7 +800,7 @@ export class GeminiService implements TranslationService {
   ): Promise<string> {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 4 Hydrogen).");
+      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini Flash Latest).");
     }
     const token = await currentUser.getIdToken();
     const t0 = Date.now();
@@ -830,6 +831,7 @@ export class GeminiService implements TranslationService {
           thinkingLevel: opts.thinkingLevel || 'LOW',
           responseMimeType: opts.responseMimeType,
           responseSchema: opts.responseSchema,
+          model: GeminiService.GEMINI_FREE_MODEL,
           stream: false,
         }),
         signal,
@@ -849,7 +851,7 @@ export class GeminiService implements TranslationService {
         if (j?.error) msg = String(j.error);
         if (j?.upstreamStatus) upstreamStatus = Number(j.upstreamStatus);
       } catch { /* ignore */ }
-      throw new Error(`Gemini 4 Hydrogen (${upstreamStatus || response.status}): ${msg}`);
+      throw new Error(`Gemini Flash Latest (${upstreamStatus || response.status}): ${msg}`);
     }
 
     let data: any = null;
@@ -1165,7 +1167,7 @@ export class GeminiService implements TranslationService {
 
   /**
    * Dịch thử bằng một key.
-   * - Key Google Gemini miễn phí (mọi tiền tố): gọi server-side /api/ai/gemini qua Gemini 4 Hydrogen.
+   * - Key Google Gemini miễn phí (mọi tiền tố): gọi server-side /api/ai/gemini qua Gemini Flash Latest.
    * - Key Proxy Engine / Key hệ thống: gọi qua Proxy Engine / /api/ai/chat.
    */
   public async testSingleKeyTranslation(key: string, sampleText: string = "Hello world! Testing translation AI.", type?: 'proxy' | 'google'): Promise<{ success: boolean; resultText?: string; error?: string; latencyMs?: number; model?: string; errorKind?: string }> {
@@ -1185,7 +1187,7 @@ export class GeminiService implements TranslationService {
           kind: 'kiem-tra-key',
         });
         if (!text || !text.trim()) {
-          return { success: false, error: 'Gemini 4 Hydrogen trả về nội dung trống', errorKind: 'other', latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
+          return { success: false, error: 'Gemini Flash Latest trả về nội dung trống', errorKind: 'other', latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
         }
         GeminiService.deadKeys.delete(cleanKey);
         GeminiService.lastSuccessfulKey = cleanKey;
@@ -1220,7 +1222,7 @@ export class GeminiService implements TranslationService {
 
   /**
    * Kiểm tra key còn dùng được không (để đánh dấu "error" trong kho key).
-   * - Key Google Gemini miễn phí (mọi tiền tố): thử qua /api/ai/gemini (Gemini 4 Hydrogen).
+   * - Key Google Gemini miễn phí (mọi tiền tố): thử qua /api/ai/gemini (Gemini Flash Latest).
    * - Key Proxy: chỉ bị từ chối (401/403) mới đánh dấu hỏng; hết lượt (429) / bận (5xx) / mạng vẫn coi là tốt.
    */
   public async testSingleKey(key: string): Promise<boolean> {
@@ -1389,10 +1391,10 @@ Example of the expected shape:
         }
       }
 
-      // Handle Standard Google Gemini Key (all prefixes) via server-side Gemini 4 Hydrogen
+      // Handle Standard Google Gemini Key (all prefixes) via server-side Gemini Flash Latest
       try {
         const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
-        dlog(`[MediTrans] API request sent via server Gemini 4 Hydrogen (thinking=${thinkingLevel}).`);
+        dlog(`[MediTrans] API request sent via server Gemini Flash Latest (thinking=${thinkingLevel}).`);
         let fullText = "";
         for await (const chunkText of this.callGeminiBackendStream(key, {
           systemInstruction,
@@ -1417,7 +1419,7 @@ Example of the expected shape:
           throw new Error("Model returned no text.");
         }
         
-        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini 4 Hydrogen in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini Flash Latest in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         break;
 
       } catch (error: any) {
@@ -1516,7 +1518,7 @@ Example of the expected shape:
         }, signal);
         const resultText = text.replace(/(\s*\.\s*){4,}/g, ' ... ');
         GeminiService.lastSuccessfulKey = key;
-        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini 4 Hydrogen in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini Flash Latest in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         return resultText;
       } catch (error: any) {
         if (signal?.aborted) throw new Error("Translation aborted");

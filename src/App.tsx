@@ -542,7 +542,7 @@ export default function App() {
   const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, level: number) => {
     if (!k || k.disabled) return false;
     if (level >= 2) return k.id === 'system_proxy' || !!(k.value || '').trim();
-    // Tài khoản Level 1 dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố) qua Gemini 4 Hydrogen
+    // Tài khoản Level 1 dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố) qua Gemini Flash Latest
     if (k.isSystem || k.id === 'system_proxy') return false;
     return !!(k.value || '').trim() && !isKeyShopAIKey(k);
   };
@@ -680,7 +680,7 @@ export default function App() {
         </p>
         <p className="text-slate-500">
           {effectiveUserLevel < 2
-            ? `${usable.length} key Google Gemini miễn phí khả dụng (Gemini 4 Hydrogen)${errors ? `, ${errors} key đang lỗi` : ''}.`
+            ? `${usable.length} key Google Gemini miễn phí khả dụng (Gemini Flash Latest)${errors ? `, ${errors} key đang lỗi` : ''}.`
             : `${usable.length} API Key khả dụng${errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.`}
         </p>
         {sysOff && (
@@ -1542,7 +1542,7 @@ export default function App() {
         return;
       }
       showToast(
-        effectiveUserLevel < 2 ? 'Đã bật Tự Động Dịch (Gemini 4 Hydrogen)' : 'Đã bật Tự Động Dịch',
+        effectiveUserLevel < 2 ? 'Đã bật Tự Động Dịch (Gemini Flash Latest)' : 'Đã bật Tự Động Dịch',
         'success'
       );
     }
@@ -2187,7 +2187,7 @@ export default function App() {
       const keyData = {
         ownerId: user.uid,
         ownerEmail: user.email,
-        name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free (4 Hydrogen)' : 'Proxy Key'),
+        name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free (Flash Latest)' : 'Proxy Key'),
         engine: isGoogleFreeKey ? 'gemini' : 'shopaikey',
         value: trimmedVal,
         status: 'active',
@@ -2198,7 +2198,7 @@ export default function App() {
       await addDoc(collection(db, 'apiKeys'), keyData);
       showToast(
         isGoogleFreeKey
-          ? "Đã thêm Key Google Gemini miễn phí (dùng qua Gemini 4 Hydrogen)!"
+          ? "Đã thêm Key Google Gemini miễn phí (dùng qua Gemini Flash Latest)!"
           : "Đã thêm API Key thành công!",
         "success"
       );
@@ -3963,7 +3963,7 @@ export default function App() {
       // Proxy Engine / Key hệ thống: đi qua ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
       concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     } else {
-      // Google Gemini Free (Gemini 4 Hydrogen): 2 trang mỗi key (tối đa 8) để tránh 429
+      // Google Gemini Free (Gemini Flash Latest): 2 trang mỗi key (tối đa 8) để tránh 429
       const googleKeys = userKeys.filter(k => !isKeyShopAIKey(k) && k.status !== 'error' && k.value?.trim()).length || 1;
       concurrentLimit = Math.min(8, Math.max(2, googleKeys * 2));
     }
@@ -5344,7 +5344,7 @@ export default function App() {
                             ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none" 
                             : "bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-200 hover:shadow-indigo-300 hover:scale-105 active:scale-95"
                         )}
-                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})` : `Dịch chuyên sâu (${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})`)}
+                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 2 ? 'Gemini Flash Latest' : '3.1 Flash-Lite'})` : `Dịch chuyên sâu (${effectiveUserLevel < 2 ? 'Gemini Flash Latest' : '3.1 Flash-Lite'})`)}
                       >
                         {isTranslating ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -6267,8 +6267,8 @@ export default function App() {
                       onChange={(e) => setSelectedEngine(e.target.value as TranslationEngine)}
                       className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
-                      <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 2 ? 'Cơ bản (Gemini 4 Hydrogen)' : 'Cơ bản (GPT-4.1 mini)'}</option>
-                      <option value="gemini-3.6-flash">{effectiveUserLevel < 2 ? 'Chuyên sâu (Gemini 4 Hydrogen)' : 'Chuyên sâu (Gemini 3.1 Flash-Lite)'}</option>
+                      <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 2 ? 'Cơ bản (Gemini Flash Latest)' : 'Cơ bản (GPT-4.1 mini)'}</option>
+                      <option value="gemini-3.6-flash">{effectiveUserLevel < 2 ? 'Chuyên sâu (Gemini Flash Latest)' : 'Chuyên sâu (Gemini 3.1 Flash-Lite)'}</option>
                     </select>
                   </div>
                 </div>
@@ -6321,7 +6321,7 @@ export default function App() {
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
                         {effectiveUserLevel < 2
-                          ? '⚠ Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 4 Hydrogen.'
+                          ? '⚠ Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini Flash Latest.'
                           : '⚠ Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
                       </p>
                     )}
@@ -6535,7 +6535,7 @@ export default function App() {
                             className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-bold uppercase hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition-all active:scale-95 flex items-center justify-center gap-2"
                           >
                             <Sparkles className="w-4 h-4" />
-                            Dịch chuyên sâu ({effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : 'Gemini 3.1 Flash-Lite'})
+                            Dịch chuyên sâu ({effectiveUserLevel < 2 ? 'Gemini Flash Latest' : 'Gemini 3.1 Flash-Lite'})
                           </button>
                           <button
                             onClick={() => {
@@ -6718,7 +6718,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest">
                       {effectiveUserLevel < 2
-                        ? 'Key Google Gemini Miễn Phí (Gemini 4 Hydrogen)'
+                        ? 'Key Google Gemini Miễn Phí (Gemini Flash Latest)'
                         : 'API Keys (Gemini Free & Proxy Engine)'}
                     </label>
                     {currentKeyRef.current?.split(',').length! > 1 && (
@@ -6790,7 +6790,7 @@ export default function App() {
                           <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
                           <span>
                             {effectiveUserLevel < 2 ? (
-                              <><strong>Tài khoản Level 1:</strong> dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>, v.v.) qua <strong>Gemini 4 Hydrogen</strong> cho Dịch thường, Dịch nâng cao và Giữ định dạng.</>
+                              <><strong>Tài khoản Level 1:</strong> dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>, v.v.) qua <strong>Gemini Flash Latest</strong> cho Dịch thường, Dịch nâng cao và Giữ định dạng.</>
                             ) : (
                               <><strong>Hỗ trợ đa cấu hình AI:</strong> dùng Key hệ thống, Key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…) hoặc Key Gemini miễn phí. Bấm vào một key để đặt làm key ưu tiên.</>
                             )}
@@ -6874,7 +6874,7 @@ export default function App() {
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                 )}
                               >
-                                Gemini Free (4 Hydrogen)
+                                Gemini Free (Flash Latest)
                               </button>
                             </div>
                           )}
@@ -6972,8 +6972,8 @@ export default function App() {
                                         <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'Proxy Key'}
                                       </span>
                                     ) : (
-                                      <span className="text-[8px] bg-emerald-100 text-emerald-700 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 4 Hydrogen">
-                                        <Cpu className="w-2.5 h-2.5" /> Gemini Free · 4 Hydrogen
+                                      <span className="text-[8px] bg-emerald-100 text-emerald-700 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini Flash Latest">
+                                        <Cpu className="w-2.5 h-2.5" /> Gemini Free · Flash Latest
                                       </span>
                                     )}
                                     {!allowed && !key.disabled && (
