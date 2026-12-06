@@ -31,23 +31,22 @@ function cleanPairs(raw: any): LayoutPair[] {
 
 export async function loadCloudLayoutPages(target: LayoutCloudTarget): Promise<Record<number, LayoutPair[]>> {
   const out: Record<number, LayoutPair[]> = {};
-  // 1. Bản lưu cũ (collection riêng) — có thể không đọc được nếu rules chưa triển khai
-  try {
-    const legacy = await getDocs(collection(db, 'users', target.ownerId, 'documents', target.fileId, 'layoutPages'));
+  const pagesCol = collection(db, 'users', target.ownerId, 'documents', target.fileId, 'pages');
+  const [legacy, snap] = await Promise.all([
+    // 1. Bản lưu cũ (collection riêng) — có thể không đọc được nếu rules chưa triển khai
+    getDocs(collection(db, 'users', target.ownerId, 'documents', target.fileId, 'layoutPages')).catch(() => null),
+    // 2. Bản lưu hiện tại, nằm chung với bản dịch chữ (ưu tiên)
+    getDocs(query(pagesCol,
+      where(documentId(), '>=', LAYOUT_DOC_PREFIX),
+      where(documentId(), '<', LAYOUT_DOC_PREFIX.slice(0, -1) + String.fromCharCode(LAYOUT_DOC_PREFIX.charCodeAt(LAYOUT_DOC_PREFIX.length - 1) + 1)))),
+  ]);
+  if (legacy) {
     legacy.forEach(d => {
       const page = parseInt(d.id, 10);
       const pairs = cleanPairs((d.data() as any)?.pairs);
       if (page > 0 && pairs.length) out[page] = pairs;
     });
-  } catch { /* bỏ qua */ }
-  // 2. Bản lưu hiện tại, nằm chung với bản dịch chữ (ưu tiên)
-  // v10.3: trước đây đọc TOÀN BỘ collection pages (mọi trang bản dịch chữ, mỗi trang tới ~1 MB) mỗi lần mở bảng.
-  // Nay chỉ lấy các tài liệu có ID trong khoảng ['layout-', 'layout.') — '.' là ký tự liền sau '-' → đúng mọi 'layout-N'
-  // (kể cả bản lưu cũ không có trường kind).
-  const pagesCol = collection(db, 'users', target.ownerId, 'documents', target.fileId, 'pages');
-  const snap = await getDocs(query(pagesCol,
-    where(documentId(), '>=', LAYOUT_DOC_PREFIX),
-    where(documentId(), '<', LAYOUT_DOC_PREFIX.slice(0, -1) + String.fromCharCode(LAYOUT_DOC_PREFIX.charCodeAt(LAYOUT_DOC_PREFIX.length - 1) + 1))));
+  }
   // v10.4: trang lớn được lưu thành nhiều phần: layout-N (phần 0, có trường parts = số phần) + layout-N~1, layout-N~2…
   const main = new Map<number, { content: string; parts: number }>();
   const extra = new Map<string, string>();

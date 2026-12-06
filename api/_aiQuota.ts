@@ -66,13 +66,13 @@ export function estimateTokens(messages: any[], maxTokens: number): { input: num
 
 /* ---------------- dự phòng trong bộ nhớ ---------------- */
 const mem = new Map<string, { start: number; count: number; inflight: number }>();
-function memAcquire(uid: string, now: number): QuotaDenied | null {
+function memAcquire(uid: string, now: number, maxConc = MAX_CONCURRENT, ratePerMin = RATE_PER_MIN): QuotaDenied | null {
   if (mem.size > 5000) for (const [k, v] of mem) if (now - v.start > RATE_WINDOW_MS && v.inflight <= 0) mem.delete(k);
   let b = mem.get(uid);
   if (!b) { b = { start: now, count: 0, inflight: 0 }; mem.set(uid, b); }
   if (now - b.start > RATE_WINDOW_MS) { b.start = now; b.count = 0; }
-  if (b.count >= RATE_PER_MIN) return deny("rate", Math.ceil((b.start + RATE_WINDOW_MS - now) / 1000));
-  if (b.inflight >= MAX_CONCURRENT) return deny("concurrency", 3);
+  if (b.count >= ratePerMin) return deny("rate", Math.ceil((b.start + RATE_WINDOW_MS - now) / 1000));
+  if (b.inflight >= maxConc) return deny("concurrency", 3);
   b.count++; b.inflight++;
   return null;
 }
@@ -89,10 +89,17 @@ function deny(reason: QuotaDenied["reason"], retryAfter: number, extra = ""): Qu
 /**
  * Xin phép gửi một yêu cầu AI. Trả ticket (nhớ gọi releaseQuota khi xong, kể cả khi lỗi) hoặc lý do từ chối.
  */
-export async function acquireQuota(db: any, uid: string, estTotal: number, opts: { unlimitedDaily?: boolean } = {}): Promise<QuotaTicket | QuotaDenied> {
+export async function acquireQuota(
+  db: any,
+  uid: string,
+  estTotal: number,
+  opts: { unlimitedDaily?: boolean; maxConcurrent?: number; ratePerMin?: number } = {}
+): Promise<QuotaTicket | QuotaDenied> {
   const now = Date.now();
   const today = vnDay(now);
   const ref = db.collection("aiUsage").doc(uid);
+  const maxConc = Math.max(1, opts.maxConcurrent ?? MAX_CONCURRENT);
+  const rateLimit = Math.max(1, opts.ratePerMin ?? RATE_PER_MIN);
   // Tranh chấp (nhiều yêu cầu cùng người dùng một lúc) → Firestore trả ABORTED: thử lại vài lần, vẫn tranh chấp thì từ chối
   // tạm (429) chứ KHÔNG chuyển sang bộ đếm trong bộ nhớ (nếu không, các yêu cầu tranh chấp sẽ lọt qua giới hạn).
   for (let attempt = 0; ; attempt++) {
@@ -107,8 +114,8 @@ export async function acquireQuota(db: any, uid: string, estTotal: number, opts:
       const dayTokens = sameDay ? Number(d.dayTokens) || 0 : 0;
       let inflight = Number(d.inflight) || 0;
       if (inflight > 0 && now - (Number(d.inflightAt) || 0) > INFLIGHT_STALE_MS) inflight = 0; // yêu cầu treo / instance chết
-      if (minuteCount >= RATE_PER_MIN) return deny("rate", Math.ceil((minuteStart + RATE_WINDOW_MS - now) / 1000));
-      if (inflight >= MAX_CONCURRENT) return deny("concurrency", 3);
+      if (minuteCount >= rateLimit) return deny("rate", Math.ceil((minuteStart + RATE_WINDOW_MS - now) / 1000));
+      if (inflight >= maxConc) return deny("concurrency", 3);
       if (!opts.unlimitedDaily && DAILY_TOKENS > 0 && dayTokens + estTotal > DAILY_TOKENS) {
         return deny("daily", secondsToVnMidnight(now), ` (${Math.round(dayTokens / 1000)}k/${Math.round(DAILY_TOKENS / 1000)}k token)`);
       }
@@ -132,11 +139,11 @@ export async function acquireQuota(db: any, uid: string, estTotal: number, opts:
     const code = String(e?.code ?? "");
     if (code === "10" || /ABORTED|contention|lock timeout/i.test(String(e?.message || ""))) {
       // v10.6: thử nhiều lần hơn; vẫn tranh chấp thì trả lý do "busy" (trình duyệt chỉ chờ ngắn, KHÔNG hạ số luồng)
-      if (attempt < 7) { await new Promise(r => setTimeout(r, 40 + Math.random() * 120 * (attempt + 1))); continue; }
+      if (attempt < 10) { await new Promise(r => setTimeout(r, 40 + Math.random() * 120 * (attempt + 1))); continue; }
       return deny("busy", 1);
     }
     console.warn(`[aiQuota] Firestore không dùng được (${e?.code || ""} ${String(e?.message || e).slice(0, 120)}) → dùng bộ đếm trong bộ nhớ.`);
-    const d = memAcquire(uid, now);
+    const d = memAcquire(uid, now, maxConc, rateLimit);
     if (d) return d;
     return { uid, reserved: 0, mode: "memory" };
   }

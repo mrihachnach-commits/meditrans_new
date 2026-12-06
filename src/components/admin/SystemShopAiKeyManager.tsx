@@ -46,6 +46,8 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     name: '',
     value: '',
     engine: 'shopaikey',
+    provider: 'shopaikey',
+    baseUrl: '',
     isActive: true
   });
 
@@ -53,6 +55,8 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     name: '',
     value: '',
     engine: 'shopaikey',
+    provider: 'shopaikey',
+    baseUrl: '',
     isActive: true
   });
 
@@ -77,28 +81,30 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
 
   const handleAddKey = async () => {
     if (!newKey.value.trim()) {
-      showToast("Vui lòng nhập giá trị ShopAIkey (sk-...)", "error");
+      showToast("Vui lòng nhập giá trị Key hệ thống", "error");
       return;
     }
 
     try {
       await addDoc(collection(db, 'systemShopAiKeys'), {
-        name: newKey.name.trim() || `ShopAIKey Hệ Thống #${keys.length + 1}`,
+        name: newKey.name.trim() || `Key Hệ Thống #${keys.length + 1}`,
         value: newKey.value.trim(),
         engine: newKey.engine || 'shopaikey',
+        provider: newKey.provider || 'shopaikey',
+        baseUrl: (newKey.baseUrl || '').trim(),
         isActive: newKey.isActive,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         status: 'active'
       });
-      showToast("Đã thêm ShopAIkey hệ thống mới thành công!", "success");
-      setNewKey({ name: '', value: '', engine: 'shopaikey', isActive: true });
+      showToast("Đã thêm Key hệ thống mới thành công!", "success");
+      setNewKey({ name: '', value: '', engine: 'shopaikey', provider: 'shopaikey', baseUrl: '', isActive: true });
       window.dispatchEvent(new Event('meditrans:system-pool-changed'));
       setIsAdding(false);
     } catch (e: any) {
       console.error("Failed to add system key:", e);
       handleFirestoreError(e, OperationType.CREATE, 'systemShopAiKeys');
-      showToast("Lỗi thêm ShopAIkey hệ thống: " + e.message, "error");
+      showToast("Lỗi thêm Key hệ thống: " + e.message, "error");
     }
   };
 
@@ -123,12 +129,14 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
 
     try {
       await updateDoc(doc(db, 'systemShopAiKeys', id), {
-        name: editData.name.trim() || 'ShopAIkey Hệ Thống',
+        name: editData.name.trim() || 'Key Hệ Thống',
         value: editData.value.trim(),
         engine: editData.engine,
+        provider: editData.provider || 'shopaikey',
+        baseUrl: (editData.baseUrl || '').trim(),
         isActive: editData.isActive
       });
-      showToast("Đã cập nhật thông tin ShopAIkey hệ thống", "success");
+      showToast("Đã cập nhật thông tin Key hệ thống", "success");
       window.dispatchEvent(new Event('meditrans:system-pool-changed'));
       setEditingId(null);
     } catch (e: any) {
@@ -138,10 +146,10 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Bạn có chắc chắn muốn xóa ShopAIkey hệ thống này?")) return;
+    if (!confirm("Bạn có chắc chắn muốn xóa Key hệ thống này?")) return;
     try {
       await deleteDoc(doc(db, 'systemShopAiKeys', id));
-      showToast("Đã xóa ShopAIkey hệ thống", "success");
+      showToast("Đã xóa Key hệ thống", "success");
       window.dispatchEvent(new Event('meditrans:system-pool-changed'));
     } catch (e: any) {
       handleFirestoreError(e, OperationType.DELETE, `systemShopAiKeys/${id}`);
@@ -153,7 +161,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     setTestingId(key.id);
     try {
       const service = new GeminiService(key.value, key.engine || 'shopaikey');
-      const res = await service.testSingleKeyTranslation(key.value, "Testing ShopAIKey System API Connection", 'proxy');
+      const res = await service.testSingleKeyTranslation(key.value, "Testing System Key API Connection", 'proxy');
       setTestResults(prev => ({ ...prev, [key.id]: res }));
 
       await updateDoc(doc(db, 'systemShopAiKeys', key.id), {
@@ -171,14 +179,14 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   const handleTestAllKeys = async () => {
     if (keys.length === 0) return;
     setIsTestingAll(true);
-    showToast("Đang kiểm tra toàn bộ ShopAIkey hệ thống...", "info");
+    showToast("Đang kiểm tra toàn bộ Key hệ thống...", "info");
 
     for (const k of keys) {
       await handleTestSingleKey(k);
     }
 
     setIsTestingAll(false);
-    showToast("Hoàn tất kiểm tra hệ thống ShopAIkey!", "success");
+    showToast("Hoàn tất kiểm tra kho Key hệ thống!", "success");
   };
 
   const activeCount = keys.filter(k => k.isActive).length;
@@ -190,10 +198,10 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Zap className="w-5 h-5 text-amber-400" />
-            <h3 className="text-lg font-bold">Hệ Thống Key ShopAIkey Pool</h3>
+            <h3 className="text-lg font-bold">Kho Key Hệ Thống (Đa nhà cung cấp)</h3>
           </div>
           <p className="text-xs text-purple-200">
-            Quản lý tập trung các ShopAIkey dùng chung cho các tài khoản Level 2 trở lên.
+            Quản lý tập trung các Key hệ thống (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq…) dùng chung cho tài khoản Level 2 trở lên.
           </p>
         </div>
 
@@ -220,12 +228,12 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
           className="w-full py-3.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 font-bold rounded-2xl text-xs transition-all flex items-center justify-center gap-2 shadow-sm"
         >
           <Plus className="w-4 h-4" />
-          Thêm ShopAIkey Hệ Thống Mới
+          Thêm Key Hệ Thống Mới
         </button>
       ) : (
         <div className="p-5 bg-white border border-indigo-100 rounded-2xl shadow-sm space-y-4 animate-in fade-in duration-200">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <span className="text-sm font-bold text-slate-800">Thêm ShopAIkey Hệ Thống</span>
+            <span className="text-sm font-bold text-slate-800">Thêm Key Hệ Thống</span>
             <button onClick={() => setIsAdding(false)} className="text-slate-400 hover:text-slate-600">
               <EyeOff className="w-4 h-4" />
             </button>
@@ -236,19 +244,47 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
               <label className="text-[10px] font-bold text-slate-400 uppercase">Tên gợi nhớ</label>
               <input
                 type="text"
-                placeholder="VD: ShopAIkey Server #1"
+                placeholder="VD: Key Hệ Thống #1 (OpenRouter / ShopAIKey)"
                 value={newKey.name}
                 onChange={(e) => setNewKey({ ...newKey, name: e.target.value })}
                 className="w-full px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
               />
             </div>
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase">Engine</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase">Nhà cung cấp (provider)</label>
+              <select
+                value={newKey.provider}
+                onChange={(e) => {
+                  const pid = e.target.value;
+                  const presetBase: Record<string, string> = {
+                    shopaikey: 'https://api.shopaikey.com/v1',
+                    openrouter: 'https://openrouter.ai/api/v1',
+                    coarena: 'https://coarena.ai/api/v1',
+                    openai: 'https://api.openai.com/v1',
+                    deepseek: 'https://api.deepseek.com',
+                    groq: 'https://api.groq.com/openai/v1',
+                    together: 'https://api.together.xyz/v1',
+                  };
+                  setNewKey({ ...newKey, provider: pid, baseUrl: presetBase[pid] ?? newKey.baseUrl });
+                }}
+                className="w-full px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
+              >
+                <option value="shopaikey">ShopAIKey</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="coarena">Coarena</option>
+                <option value="openai">OpenAI</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="groq">Groq</option>
+                <option value="together">Together AI</option>
+                <option value="custom">Tuỳ chỉnh (nhập Base URL)</option>
+              </select>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mt-2">Base URL (để trống = mặc định máy chủ)</label>
               <input
                 type="text"
-                value="shopaikey"
-                disabled
-                className="w-full px-3 py-2 bg-slate-100 border rounded-xl text-xs font-mono text-slate-500 mt-1"
+                placeholder="https://openrouter.ai/api/v1"
+                value={newKey.baseUrl}
+                onChange={(e) => setNewKey({ ...newKey, baseUrl: e.target.value })}
+                className="w-full px-3 py-2 bg-slate-50 border rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
               />
             </div>
           </div>
@@ -294,7 +330,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
         </div>
       ) : keys.length === 0 ? (
         <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-slate-400 text-xs italic">
-          Chưa có ShopAIkey hệ thống nào. Vui lòng thêm key để hỗ trợ tài khoản Level 2.
+          Chưa có Key hệ thống nào. Vui lòng thêm key để hỗ trợ tài khoản Level 2.
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
@@ -318,16 +354,52 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                     <tr key={k.id} className={`hover:bg-slate-50/50 transition-colors ${!k.isActive ? 'bg-slate-50/40 opacity-60' : ''}`}>
                       <td className="px-5 py-4">
                         {isEditing ? (
-                          <input
-                            type="text"
-                            value={editData.name}
-                            onChange={(e) => setEditData({ ...editData, name: e.target.value })}
-                            className="px-2.5 py-1 bg-white border rounded-lg text-xs"
-                          />
+                          <div className="space-y-1.5">
+                            <input
+                              type="text"
+                              value={editData.name}
+                              onChange={(e) => setEditData({ ...editData, name: e.target.value })}
+                              className="w-full px-2.5 py-1 bg-white border rounded-lg text-xs"
+                              placeholder="Tên Key"
+                            />
+                            <select
+                              value={editData.provider}
+                              onChange={(e) => {
+                                const pid = e.target.value;
+                                const presetBase: Record<string, string> = {
+                                  shopaikey: 'https://api.shopaikey.com/v1',
+                                  openrouter: 'https://openrouter.ai/api/v1',
+                                  coarena: 'https://coarena.ai/api/v1',
+                                  openai: 'https://api.openai.com/v1',
+                                  deepseek: 'https://api.deepseek.com',
+                                  groq: 'https://api.groq.com/openai/v1',
+                                  together: 'https://api.together.xyz/v1',
+                                };
+                                setEditData({ ...editData, provider: pid, baseUrl: presetBase[pid] ?? editData.baseUrl });
+                              }}
+                              className="w-full px-2 py-1 bg-white border rounded-lg text-[11px] font-bold"
+                            >
+                              <option value="shopaikey">ShopAIKey</option>
+                              <option value="openrouter">OpenRouter</option>
+                              <option value="coarena">Coarena</option>
+                              <option value="openai">OpenAI</option>
+                              <option value="deepseek">DeepSeek</option>
+                              <option value="groq">Groq</option>
+                              <option value="together">Together AI</option>
+                              <option value="custom">Tuỳ chỉnh</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={editData.baseUrl}
+                              onChange={(e) => setEditData({ ...editData, baseUrl: e.target.value })}
+                              className="w-full px-2.5 py-1 bg-white border rounded-lg text-[10px] font-mono"
+                              placeholder="Base URL"
+                            />
+                          </div>
                         ) : (
                           <div>
                             <span className="font-bold text-slate-800 block text-xs">{k.name}</span>
-                            <span className="text-[9px] text-slate-400 font-mono">Engine: {k.engine}</span>
+                            <span className="text-[9px] text-slate-400 font-mono">Key hệ thống{k.provider ? ` \u00b7 ${k.provider}` : ''}{k.baseUrl ? ` \u00b7 ${k.baseUrl}` : ''}</span>
                           </div>
                         )}
                       </td>
@@ -402,7 +474,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                             <button
                               onClick={() => {
                                 setEditingId(k.id);
-                                setEditData({ name: k.name, value: k.value, engine: k.engine, isActive: k.isActive });
+                                setEditData({ name: k.name, value: k.value, engine: k.engine, provider: k.provider || 'shopaikey', baseUrl: k.baseUrl || '', isActive: k.isActive });
                               }}
                               className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg transition-colors"
                               title="Chỉnh sửa"

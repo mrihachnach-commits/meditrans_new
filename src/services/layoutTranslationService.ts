@@ -382,7 +382,7 @@ export function ensureLayoutFonts(): Promise<void> {
   const attempt = (async () => {
     if (typeof document === 'undefined' || !(document as any).fonts) return;
     const fonts = (document as any).fonts;
-    const timeout = new Promise<void>(resolve => setTimeout(resolve, 8000));
+    const timeout = new Promise<void>(resolve => setTimeout(resolve, 2500));
     await Promise.race([
       Promise.all(specs.map(s => fonts.load(s, sample).catch(() => null))).then(() => undefined),
       timeout,
@@ -2255,29 +2255,39 @@ const pairsKey = (docKey: string, page: number) => `pairs::${docKey}::${page}`;
  */
 export async function loadLocalLayoutPairs(docKey: string): Promise<Record<number, LayoutPair[]>> {
   const out: Record<number, LayoutPair[]> = {};
-  // Chỉ đọc khoá của tài liệu này (trước đây duyệt toàn bộ kho, kể cả ảnh của mọi tài liệu khác → mở file chậm)
+  // Đọc tất cả prefix của tài liệu trong MỘT giao dịch IndexedDB song song (nhanh hơn nhiều so với chờ tuần tự 42 lần)
   const current = parseInt(ENGINE_VERSION.slice(1), 10) || 1;
   const prefixes = ['pairs', ENGINE_VERSION, ...Array.from({ length: current - 1 }, (_, i) => `v${current - 1 - i}`)];
   try {
     const db = await openLayoutDB();
-    for (const prefix of prefixes) {
+    const tx = db.transaction(STORE, 'readonly');
+    const store = tx.objectStore(STORE);
+    const hits = await Promise.all(prefixes.map((prefix) => new Promise<{ page: number; pairs: LayoutPair[] }[]>((resolve) => {
+      const list: { page: number; pairs: LayoutPair[] }[] = [];
       const lower = `${prefix}::${docKey}::`;
-      await new Promise<void>(resolve => {
+      try {
         const range = IDBKeyRange.bound(lower, lower + '\uffff');
-        const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor(range);
+        const req = store.openCursor(range);
         req.onsuccess = () => {
           const cur = req.result;
-          if (!cur) return resolve();
+          if (!cur) return resolve(list);
           const tail = String(cur.key).slice(lower.length);
           if (/^\d+$/.test(tail)) {
             const page = parseInt(tail, 10);
             const pairs: LayoutPair[] | undefined = (cur.value as any)?.pairs;
-            if (!out[page] && Array.isArray(pairs) && pairs.length) out[page] = pairs;
+            if (Array.isArray(pairs) && pairs.length) list.push({ page, pairs });
           }
           cur.continue();
         };
-        req.onerror = () => resolve();
-      });
+        req.onerror = () => resolve(list);
+      } catch {
+        resolve(list);
+      }
+    })));
+    for (const list of hits) {
+      for (const item of list) {
+        if (!out[item.page]) out[item.page] = item.pairs;
+      }
     }
   } catch { /* ignore */ }
   return out;

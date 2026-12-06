@@ -2,7 +2,7 @@ import admin from "firebase-admin";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
 /**
- * Trạng thái kho key hệ thống (ShopAIKey Pool) cho người dùng đã đăng nhập.
+ * Trạng thái kho key hệ thống (đa nhà cung cấp) cho người dùng đã đăng nhập.
  * Người dùng thường không đọc được collection systemShopAiKeys (chỉ admin) → hỏi máy chủ.
  * Chỉ trả về SỐ key đang bật, không bao giờ trả về mã key.
  */

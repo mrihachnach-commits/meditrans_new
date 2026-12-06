@@ -4,6 +4,7 @@ import { TranslationService, TranslationOptions } from "./translationService";
 import { cleanLatex } from "../utils/textFormatting";
 import { auth } from "../firebase";
 import { glossaryPrompt, glossaryCompact, VI_MEDICAL_STYLE, VI_MEDICAL_STYLE_SHORT } from "./medicalGlossary";
+import { providerExtraHeaders, providerDisplayName, normalizeApiBaseUrl } from "./providers";
 import { recordAiCall, pageOfSignal } from "./aiTelemetry";
 
 /** Chờ có thể huỷ: bấm Dừng là thoát ngay, không phải đợi hết thời gian chờ thử lại (tới 8 giây). */
@@ -27,10 +28,14 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
  *  - Lỗi 5xx / rớt mạng / server bận ghi sổ (reason "busy"): chỉ tạm dừng ngắn, KHÔNG hạ mức.
  *  - Độ trễ tăng mạnh (thời gian trả lời / token ra > 1,8 lần mức tốt nhất gần đây) → đứng yên, không tăng tiếp.
  */
+const MIN_PROXY_CONCURRENT = 1;
+const MAX_PROXY_CONCURRENT = 200;
+
 class ProxyGate {
   private active = 0;
   private waiters: (() => void)[] = [];
-  private limit = 3;
+  /** 0 = chưa khởi tạo, dùng thẳng `this.cap` ngay từ yêu cầu đầu tiên. */
+  private limit = 0;
   private pauseUntil = 0;
   private lastStart = 0;
   private okStreak = 0;
@@ -43,46 +48,72 @@ class ProxyGate {
   /** Sau một lần 429: thời điểm còn phải tăng chậm (mỗi nấc cách nhau 20 giây). */
   private slowRampUntil = 0;
   private lastRaise = 0;
-  /** Giới hạn đồng thời server báo (0 = chưa biết). */
+  /** Giới hạn đồng thời server báo cho key hệ thống (0 = chưa biết / không áp dụng). */
   private serverMax = 0;
   /** Độ trễ (ms / token ra): mức tốt nhất (trôi chậm lên) và trung bình gần đây. */
   private latBest = 0;
   private latRecent = 0;
-  constructor(private readonly spacingMs = 150) {}
-  /** Ô trong Cài đặt (1–12), không đặt thì 0. */
+  constructor(private readonly baseSpacingMs = 150) {}
+  /** Ô trong Cài đặt (1–200), không đặt thì 0. */
   private get userMax(): number {
     try {
       const v = parseInt((typeof window !== 'undefined' && localStorage.getItem('mediTrans_proxyMaxConcurrent')) || '', 10);
-      if (v >= 1 && v <= 12) return v;
+      if (v >= MIN_PROXY_CONCURRENT && v <= MAX_PROXY_CONCURRENT) return v;
     } catch { /* ignore */ }
     return 0;
   }
-  /** Trần số yêu cầu cùng lúc: key hệ thống = min(Cài đặt, server báo); key riêng = Cài đặt; mặc định 6. */
+  /** Trần số yêu cầu cùng lúc: theo Cài đặt (mặc định 6), nhưng nếu có giới hạn key hệ thống từ server thì không vượt quá server. */
   get max(): number {
-    const user = this.userMax;
-    if (this.serverMax) return user ? Math.min(user, this.serverMax) : this.serverMax; // key hệ thống: không vượt server
-    return user || 6; // key ShopAIKey riêng: theo Cài đặt, mặc định 6
+    const target = this.userMax || 6;
+    return this.serverMax ? Math.min(target, this.serverMax) : target;
   }
   private get cap(): number {
     if (Date.now() > this.holdUntil) this.holdCap = Infinity;
     return Math.min(this.max, this.holdCap);
   }
-  get current(): number { return Math.max(1, Math.min(this.limit, this.cap)); }
+  get current(): number {
+    const cap = this.cap;
+    const eff = this.limit > 0 ? this.limit : cap;
+    return Math.max(1, Math.min(eff, cap));
+  }
+  private spacingFor(lim: number, now: number): number {
+    if (this.overloads > 0 || now < this.slowRampUntil) return this.baseSpacingMs;
+    if (lim >= 25) return 20;
+    if (lim >= 12) return 40;
+    if (lim >= 7) return 75;
+    return this.baseSpacingMs;
+  }
   private wakeAll() { const w = this.waiters; this.waiters = []; w.forEach(f => f()); }
+  /** Áp dụng ngay mức đồng thời người dùng vừa chỉnh tay trong Cài đặt. */
+  applyUserMax() {
+    this.holdCap = Infinity;
+    this.holdUntil = 0;
+    this.overloads = 0;
+    this.slowRampUntil = 0;
+    this.okStreak = 0;
+    this.limit = this.cap;
+    this.wakeAll();
+  }
   /** Xin một chỗ gửi; trả về epoch lúc gửi (đưa lại cho onOverload). */
-  async acquire(signal?: AbortSignal): Promise<number> {
+  async acquire(signal?: AbortSignal, isSystemProxy = false): Promise<number> {
+    if (!isSystemProxy && this.serverMax !== 0) {
+      this.serverMax = 0;
+      this.wakeAll();
+    }
+    if (this.limit <= 0) this.limit = this.cap;
     for (;;) {
       if (signal?.aborted) throw new Error('Translation aborted');
       const now = Date.now();
       const lim = this.current;
-      const wait = Math.max(this.pauseUntil - now, this.active < lim ? this.lastStart + this.spacingMs - now : 0);
+      const spacing = this.spacingFor(lim, now);
+      const wait = Math.max(this.pauseUntil - now, this.active < lim ? this.lastStart + spacing - now : 0);
       if (this.active < lim && wait <= 0) {
         this.active++;
         this.lastStart = now;
         return this.epoch;
       }
       if (this.active < lim || this.pauseUntil > now) {
-        await sleepAbortable(Math.max(20, wait), signal);
+        await sleepAbortable(Math.max(15, wait), signal);
         continue;
       }
       await new Promise<void>((resolve, reject) => {
@@ -101,11 +132,12 @@ class ProxyGate {
   /** Đọc header giới hạn của server (key hệ thống). */
   noteHeaders(res: Response) {
     const v = parseInt(res.headers.get('x-ai-concurrency-limit') || '', 10);
-    if (v >= 1 && v <= 50 && v !== this.serverMax) { this.serverMax = v; this.wakeAll(); }
+    if (v >= 1 && v <= MAX_PROXY_CONCURRENT && v !== this.serverMax) { this.serverMax = v; this.wakeAll(); }
   }
-  /** Trả lời tốt → cập nhật độ trễ, tăng dần số yêu cầu cùng lúc (tới trần). */
+  /** Trả lời tốt → cập nhật độ trễ, tăng dần số yêu cầu cùng lúc (tới trần nếu từng bị 429). */
   onSuccess(ms = 0, outTokens = 0) {
     this.overloads = 0;
+    if (this.limit <= 0) this.limit = this.cap;
     if (ms > 0 && outTokens >= 20) {
       const per = ms / outTokens;
       this.latRecent = this.latRecent ? this.latRecent * 0.7 + per * 0.3 : per;
@@ -147,9 +179,12 @@ const proxyGate = new ProxyGate();
 export function getProxyMaxConcurrent(): number { return proxyGate.max; }
 /** Số yêu cầu proxy đang được phép chạy cùng lúc (tự điều chỉnh theo tình trạng proxy). */
 export function getProxyCurrentConcurrent(): number { return proxyGate.current; }
-/** Đặt trần số yêu cầu đồng thời qua proxy (Cài đặt). */
+/** Đặt trần số yêu cầu đồng thời qua proxy (Cài đặt) và áp dụng ngay. */
 export function setProxyMaxConcurrent(n: number) {
-  try { localStorage.setItem('mediTrans_proxyMaxConcurrent', String(Math.max(1, Math.min(12, Math.round(n))))); } catch { /* ignore */ }
+  if (!Number.isFinite(n)) return;
+  const clamped = Math.max(MIN_PROXY_CONCURRENT, Math.min(MAX_PROXY_CONCURRENT, Math.round(n)));
+  try { localStorage.setItem('mediTrans_proxyMaxConcurrent', String(clamped)); } catch { /* ignore */ }
+  proxyGate.applyUserMax();
 }
 
 /** Phản hồi proxy có phải do quá tải / giới hạn tốc độ không. */
@@ -383,9 +418,9 @@ export class GeminiService implements TranslationService {
     if (!key) return false;
     const clean = key.trim();
     if (clean === 'system_proxy') return true;
-    // Key Google (AIzaSy…) LUÔN gọi thẳng Google, kể cả khi lỡ gắn nhãn ShopAIKey
+    // Key Google (AIzaSy…) LUÔN gọi thẳng Google, kể cả khi lỡ gắn nhãn Proxy
     if (clean.startsWith('AIzaSy')) return false;
-    // v8.5: web chỉ dùng ShopAIKey → mọi key không phải AIzaSy… đều gọi qua ShopAIKey (không phụ thuộc tiền tố sk-)
+    // Mọi key không phải AIzaSy… (key hệ thống hoặc key nhà cung cấp tương thích OpenAI) đều gọi qua Proxy
     return true;
   }
 
@@ -398,25 +433,25 @@ export class GeminiService implements TranslationService {
     return msg.slice(0, 200);
   }
 
-  /** Phân loại lỗi ShopAIKey: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
+  /** Phân loại lỗi key hệ thống / Proxy: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
   public static classifyProxyError(msg: string): { kind: 'key' | 'quota' | 'model' | 'level' | 'other'; text: string } {
     const m = String(msg || '');
     const code = Number((m.match(/\((\d{3})\)/) || [])[1] || 0);
     if (/Level 2|bị khóa|đăng nhập/i.test(m)) return { kind: 'level', text: m.slice(0, 200) };
     if (/Token xác thực|Thiếu token/i.test(m)) return { kind: 'level', text: 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại.' };
     if (/chưa có API Key khả dụng/i.test(m)) { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
-    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key ShopAIKey nào đang bật (Quản trị viên cần thêm/bật key).' };
-    if (/bị ShopAIKey từ chối/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị ShopAIKey từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
+    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key nào đang bật (Quản trị viên cần thêm/bật key).' };
+    if (/bị (ShopAIKey|nhà cung cấp) từ chối/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị nhà cung cấp từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
     if (/Firebase Admin|Service Account/i.test(m)) return { kind: 'other', text: 'Máy chủ chưa cấu hình Firebase Admin — key hệ thống chưa chạy được.' };
     if (code === 401 || code === 403 || /invalid.{0,20}(api.?key|token)|incorrect api key|unauthori[sz]ed|api key.{0,20}(invalid|disabled|expired)/i.test(m))
-      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn trên ShopAIKey (${code || 'từ chối'}).` };
+      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn (${code || 'từ chối'}).` };
     if (code === 402 || /insufficient|quota|balance|credit|số dư/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức trên ShopAIKey.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức.' };
     if (code === 429 || code >= 500 || /bận|quá tải|overload|rate.?limit/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng ShopAIKey đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng nhà cung cấp AI đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
     if (code === 404 || /model.{0,40}(not.?found|not exist|unavailable|không có)|PROXY_MODEL_UNAVAILABLE/i.test(m))
       return { kind: 'model', text: `Key hợp lệ nhưng model dịch không dùng được với key này (${m.slice(0, 120)}).` };
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được ShopAIKey (lỗi mạng hoặc sai Base URL).' };
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được tới nhà cung cấp AI (lỗi mạng hoặc sai Base URL).' };
     return { kind: 'other', text: m.slice(0, 200) || 'Lỗi không xác định' };
   }
 
@@ -435,15 +470,17 @@ export class GeminiService implements TranslationService {
   }
   /** Cách chia trang dịch thường thành các phần chạy song song. */
   public parallelPlan(engine?: string): { minChars: number; maxParts: number; targetChars: number } {
+    const cap = Math.max(1, getProxyMaxConcurrent());
     return this.isFastProxyModel(engine)
-      ? { minChars: 2200, maxParts: 4, targetChars: 1600 }
-      : { minChars: 5000, maxParts: 2, targetChars: 3500 };
+      ? { minChars: 2200, maxParts: Math.min(6, Math.max(3, Math.min(cap, 6))), targetChars: 1600 }
+      : { minChars: 5000, maxParts: Math.min(4, Math.max(2, Math.min(cap, 4))), targetChars: 3500 };
   }
   /** Cách chia khối chữ (giữ định dạng) thành các phần gửi song song trong một trang. */
   public layoutChunkPlan(): { chars: number; blocks: number; parallel: number } {
+    const cap = Math.max(1, getProxyMaxConcurrent());
     return this.isFastProxyModel(GeminiService.LAYOUT_MODEL)
-      ? { chars: 2000, blocks: 25, parallel: 4 }
-      : { chars: 3500, blocks: 40, parallel: 3 };
+      ? { chars: 2000, blocks: 25, parallel: Math.min(cap, 8) }
+      : { chars: 3500, blocks: 40, parallel: Math.min(cap, 6) };
   }
 
   /** Có key nào đi qua proxy (ShopAIKey / key hệ thống) không → dịch hàng loạt phải giới hạn số luồng. */
@@ -457,8 +494,8 @@ export class GeminiService implements TranslationService {
 
   private getMIN_REQUEST_INTERVAL(key: string): number {
     if (this.isCurrentKeyProxy(key)) {
-      // Stagger spacing for proxy multithreading
-      return this.apiKeys.length > 1 ? 100 : 200;
+      // ProxyGate đã điều tiết khoảng cách và số luồng đồng thời cho mọi yêu cầu proxy
+      return 0;
     }
     return this.apiKeys.length > 5 ? 400 : 700;
   }
@@ -497,7 +534,7 @@ export class GeminiService implements TranslationService {
     try {
       const isProxy = this.isCurrentKeyProxy(key);
       // Ghi đúng model THỰC SỰ được gửi (trước đây in tên engine lưu trong máy, vd. "gemini-flash-lite-latest", gây hiểu nhầm)
-      dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'ShopAIKey/Proxy' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+      dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy/Key hệ thống' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
       if (isProxy) {
         return { ai: null, key };
       }
@@ -546,10 +583,10 @@ export class GeminiService implements TranslationService {
     return true;
   }
 
-  /* ---------------- ShopAIKey / proxy: chọn model ---------------- */
+  /* ---------------- Key hệ thống / proxy: chọn model ---------------- */
 
   /**
-   * v8.0 — model cho ShopAIKey / key hệ thống, chọn theo CHỨC NĂNG (không theo tên engine cũ lưu trong máy):
+   * v8.0 — model cho key hệ thống / Proxy (đa nhà cung cấp), chọn theo CHỨC NĂNG (không theo tên engine cũ lưu trong máy):
    *  - Dịch thường + dịch giữ định dạng: gpt-4.1-mini
    *  - OCR (đọc ảnh trang scan / chữ trong hình / nhận diện cột): gemini-3.1-flash-lite
    * Ô "Model Proxy" trong Cài đặt: ô Dịch thường ghi đè cho dịch thường, ô Chuyên sâu ghi đè cho chuyên sâu.
@@ -563,7 +600,7 @@ export class GeminiService implements TranslationService {
   /** Model chọn được cho dịch giữ định dạng / OCR (phải nằm trong danh sách cho phép của api/ai/chat.ts). */
   /** v10.8: model mặc định của dịch giữ định dạng (người dùng nhập được model khác trong Cài đặt). */
   public static readonly PROXY_LAYOUT_MODEL = 'gpt-4.1-nano';
-  public static readonly PROXY_MODEL_CHOICES = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-6-luna', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gpt-4o-mini', 'gpt-4.1'];
+  public static readonly PROXY_MODEL_CHOICES = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-6-luna', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gpt-4o-mini', 'gpt-4.1', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash-lite', 'anthropic/claude-sonnet-4.5', 'claude-sonnet-5-5', 'gemini-3-8-flash', 'deepseek-v4-1-flash-1017', 'kimi-k2-5', 'deepseek-chat', 'llama-3.3-70b-versatile'];
   public static currentOcrModel(): string {
     const v = (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_proxyModelOcr') : null)?.trim() || '';
     return /^[\w.\-:/]{2,80}$/.test(v) ? v : GeminiService.PROXY_OCR_MODEL; // v11.1: tự nhập tên model
@@ -684,7 +721,7 @@ export class GeminiService implements TranslationService {
     if (alive.length === 0) {
       const raw = String(error?.message || error || '');
       const code = GeminiService.shortGoogleError(raw);
-      throw new Error(`Key Google ...${key.slice(-4)} bị Google từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, dự án của key đã bật "Generative Language API", hoặc dùng key khác / ShopAIKey.`);
+      throw new Error(`Key Google ...${key.slice(-4)} bị Google từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, dự án của key đã bật "Generative Language API", hoặc dùng key hệ thống / key Proxy khác.`);
     }
     console.warn(`[MediTrans] Key ...${key.slice(-4)} bị Google từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
   }
@@ -725,12 +762,9 @@ export class GeminiService implements TranslationService {
   }
 
   private getProxyBaseUrl(): string {
-    const baseUrl = (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_customBaseUrl') : null) || 'https://api.shopaikey.com/v1';
-    let cleanBaseUrl = baseUrl.trim().replace(/\/+$/, '');
-    if (!cleanBaseUrl.endsWith('/chat/completions')) {
-      cleanBaseUrl = `${cleanBaseUrl}/chat/completions`;
-    }
-    return cleanBaseUrl;
+    const raw = (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_customBaseUrl') : null) || 'https://api.shopaikey.com/v1';
+    const clean = normalizeApiBaseUrl(raw) || 'https://api.shopaikey.com/v1';
+    return `${clean}/chat/completions`;
   }
 
   private async *callOpenAIStream(
@@ -778,7 +812,8 @@ export class GeminiService implements TranslationService {
     let requestUrl = cleanBaseUrl;
     let authHeaderValue = `Bearer ${key.trim()}`;
 
-    if (key.trim() === 'system_proxy') {
+    const isSystemProxy = key.trim() === 'system_proxy';
+    if (isSystemProxy) {
       requestUrl = '/api/ai/chat';
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -790,7 +825,7 @@ export class GeminiService implements TranslationService {
 
     dlog(`[MediTrans] Calling Stream (${requestUrl}) using model: ${mappedModel}`);
 
-    const sentEpoch = await proxyGate.acquire(signal);
+    const sentEpoch = await proxyGate.acquire(signal, isSystemProxy);
     const t0 = Date.now();
     const rec = (status: number | string, extra: Partial<{ tin: number; tout: number; treason: number; finish: string }> = {}) =>
       recordAiCall({ t: t0, page: pageOfSignal(signal), kind: callKind(model), model: mappedModel, status, ms: Date.now() - t0, ...extra });
@@ -807,7 +842,8 @@ export class GeminiService implements TranslationService {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": authHeaderValue
+          "Authorization": authHeaderValue,
+          ...providerExtraHeaders(cleanBaseUrl)
         },
         body: JSON.stringify(body),
         signal
@@ -816,12 +852,12 @@ export class GeminiService implements TranslationService {
       if (!signal?.aborted) { proxyGate.onServerError(); rec('mang'); } // lỗi mạng / proxy cắt kết nối
       throw e;
     }
-    proxyGate.noteHeaders(response);
+    if (isSystemProxy) proxyGate.noteHeaders(response);
 
     if (!response.ok) {
       const errText = await response.text();
       rec(response.status);
-      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
+      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] Key hệ thống"
       if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
       if (response.status === 403 && key.trim() === 'system_proxy') {
         throw new Error(GeminiService.systemProxyError(errText));
@@ -829,7 +865,7 @@ export class GeminiService implements TranslationService {
       if (response.status === 400 && GeminiService.negotiateReasoning(mappedModel, body.reasoning_effort, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (400): đổi mức suy nghĩ`);
         if (GeminiService.noteProxyModelError(mappedModel, response.status, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (${response.status}): ${errText.slice(0, 200)}`);
       gateOnHttpError(sentEpoch, response, errText);
-      throw new Error(`ShopAIKey/Proxy Error (${response.status}): ${errText}`);
+      throw new Error(`${providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
     }
     streamOk = true;
 
@@ -944,7 +980,8 @@ export class GeminiService implements TranslationService {
     let requestUrl = cleanBaseUrl;
     let authHeaderValue = `Bearer ${key.trim()}`;
 
-    if (key.trim() === 'system_proxy') {
+    const isSystemProxy = key.trim() === 'system_proxy';
+    if (isSystemProxy) {
       requestUrl = '/api/ai/chat';
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -956,7 +993,7 @@ export class GeminiService implements TranslationService {
 
     dlog(`[MediTrans] Calling Non-Stream (${requestUrl}) using model: ${mappedModel}`);
 
-    const sentEpoch = await proxyGate.acquire(signal);
+    const sentEpoch = await proxyGate.acquire(signal, isSystemProxy);
     const t0 = Date.now();
     const rec = (status: number | string, extra: Partial<{ tin: number; tout: number; treason: number; finish: string }> = {}) =>
       recordAiCall({ t: t0, page: pageOfSignal(signal), kind: callKind(model), model: mappedModel, status, ms: Date.now() - t0, ...extra });
@@ -968,7 +1005,8 @@ export class GeminiService implements TranslationService {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": authHeaderValue
+            "Authorization": authHeaderValue,
+          ...providerExtraHeaders(cleanBaseUrl)
           },
           body: JSON.stringify(body),
           signal
@@ -977,15 +1015,15 @@ export class GeminiService implements TranslationService {
         if (!signal?.aborted) { proxyGate.onServerError(); rec('mang'); } // lỗi mạng / proxy cắt kết nối
         throw e;
       }
-      proxyGate.noteHeaders(response);
+      if (isSystemProxy) proxyGate.noteHeaders(response);
 
       if (!response.ok) {
         const errText = await response.text();
         rec(response.status);
-        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
+        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] Key hệ thống"
         if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
         if (response.status === 403 && key.trim() === 'system_proxy') {
-          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key ShopAIKey bị từ chối) thay vì luôn báo "chưa đủ Level"
+          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key hệ thống bị từ chối) thay vì luôn báo "chưa đủ Level"
           throw new Error(GeminiService.systemProxyError(errText));
         }
         if (response.status === 400 && GeminiService.negotiateReasoning(mappedModel, body.reasoning_effort, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (400): đổi mức suy nghĩ`);
@@ -997,7 +1035,7 @@ export class GeminiService implements TranslationService {
         }
         if (GeminiService.noteProxyModelError(mappedModel, response.status, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (${response.status}): ${errText.slice(0, 200)}`);
         gateOnHttpError(sentEpoch, response, errText);
-        throw new Error(`ShopAIKey/Proxy Error (${response.status}): ${errText}`);
+        throw new Error(`${providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
       }
       data = await response.json();
       const u = data?.usage;
@@ -1075,20 +1113,20 @@ export class GeminiService implements TranslationService {
     if (!key || !key.trim()) return { success: false, error: "API Key trống" };
     const cleanKey = key.trim();
     if (cleanKey.startsWith('AIzaSy')) {
-      return { success: false, error: 'Đây là key Google Gemini — web chỉ còn dùng key ShopAIKey. Hãy xoá key này và thêm key ShopAIKey.', errorKind: 'key' };
+      return { success: false, error: 'Đây là key Google Gemini trực tiếp — hãy xoá key này và dùng key hệ thống hoặc key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…).', errorKind: 'key' };
     }
     const isSystem = cleanKey === 'system_proxy' || cleanKey.startsWith('system_');
     const startTime = Date.now();
     const prompt = `Dịch câu sau sang tiếng Việt ngắn gọn: "${sampleText}"`;
     const systemInstruction = "Bạn là dịch giả y khoa. Dịch chính xác và ngắn gọn.";
-    // v8.5: dịch thử THẬT qua ShopAIKey (kể cả key hệ thống — trước đây key hệ thống luôn báo "sẵn sàng" mà không thử)
+    // Dịch thử THẬT qua Proxy / key hệ thống
     const k = isSystem ? 'system_proxy' : cleanKey;
     const model = this.mapModelForOpenAI(this.modelName);
     let lastMsg = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const text = await this.callOpenAINonStream(k, this.modelName, systemInstruction, prompt, "", undefined, 256);
-        if (!text || !text.trim()) { lastMsg = 'ShopAIKey trả về nội dung trống'; continue; }
+        if (!text || !text.trim()) { lastMsg = 'Key hệ thống / Proxy trả về nội dung trống'; continue; }
         GeminiService.lastSuccessfulKey = k;
         return { success: true, resultText: text.trim(), latencyMs: Date.now() - startTime, model: this.mapModelForOpenAI(this.modelName) };
       } catch (err: any) {
@@ -1164,7 +1202,7 @@ export class GeminiService implements TranslationService {
    * prompt cũ (~7.700 ký tự, lặp 2 lần) tốn ~3.000+ token/trang — nhiều hơn cả ảnh trang.
    * Giữ nguyên mọi quy tắc trình bày; đầu ra vẫn 100% tiếng Việt.
    */
-  public static buildPagePrompt(pageNumber: number, sourceText?: string): { systemInstruction: string; prompt: string } {
+  public static buildPagePrompt(pageNumber: number, sourceText?: string, contextTail?: string): { systemInstruction: string; prompt: string } {
     let systemInstruction = `You are an expert English→Vietnamese medical translator. Translate the page image into Vietnamese Markdown.
 Rules:
 1. Translate EVERYTHING into Vietnamese: page title, section headings, subheadings, list items, paragraphs, table cells, captions, in-figure labels (Figure n → **Hình n**, Table n → **Bảng n**). Never leave an English heading or sentence untranslated; keep only abbreviations, drug/gene names, numbers and units as written (CT, MRI, TDLU, BI-RADS, mg).
@@ -1182,6 +1220,7 @@ Example of the expected shape:
     // v11.4: văn phong y khoa + thuật ngữ bắt buộc. Trước đây chế độ đọc ảnh KHÔNG gửi bảng thuật ngữ; nay so khớp trên
     // lớp chữ của trang (App đã có sẵn, không tốn thêm gì). Trang scan không có lớp chữ → chỉ có hướng dẫn văn phong.
     systemInstruction += '\n' + VI_MEDICAL_STYLE + (sourceText ? glossaryPrompt(sourceText) : '');
+    if (contextTail?.trim()) systemInstruction += '\nContinuity context \u2014 ending of the previous page (reference only; do NOT translate or repeat it):\n' + contextTail.slice(-700);
     return { systemInstruction, prompt: `Page ${pageNumber}. Translate the whole page.` };
   }
 
@@ -1196,7 +1235,7 @@ Example of the expected shape:
       throw new Error("Translation aborted");
     }
 
-    const { systemInstruction, prompt } = GeminiService.buildPagePrompt(pageNumber, options.textContent);
+    const { systemInstruction, prompt } = GeminiService.buildPagePrompt(pageNumber, options.textContent, options.contextTail);
 
     const MAX_RETRIES = 6;
     let retryCount = 0;
@@ -1218,7 +1257,7 @@ Example of the expected shape:
       // và tốn gấp đôi token); báo lỗi để người dùng bấm dịch lại.
       let streamed = false;
 
-      // Handle ShopAIKey / OpenAI Proxy Key
+      // Handle Proxy / System Key
       if (isProxy) {
         try {
           let fullText = "";
@@ -1242,7 +1281,7 @@ Example of the expected shape:
             }
           }
           
-          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via ShopAIKey/Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Proxy/Key hệ thống in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
           return;
         } catch (error: any) {
           if (signal?.aborted || error.message === "Translation aborted") {
@@ -1381,7 +1420,7 @@ Example of the expected shape:
         throw new Error("Không tìm thấy API Key khả dụng.");
       }
 
-      const { systemInstruction, prompt } = GeminiService.buildPagePrompt(pageNumber, options.textContent);
+      const { systemInstruction, prompt } = GeminiService.buildPagePrompt(pageNumber, options.textContent, options.contextTail);
 
       const isProxy = this.isCurrentKeyProxy(key);
 
@@ -1560,7 +1599,7 @@ Example of the expected shape:
    * Dịch thường theo lớp chữ: nhận Markdown đã dựng sẵn từ lớp chữ PDF (cấu trúc chuẩn), chỉ dịch chữ.
    * Không gửi ảnh → nhanh hơn, ít token hơn, không lỗi đọc nhầm chữ.
    */
-  async *translateMarkdownPageStream(markdown: string, pageNumber: number, signal?: AbortSignal, model?: string): AsyncGenerator<string> {
+  async *translateMarkdownPageStream(markdown: string, pageNumber: number, signal?: AbortSignal, model?: string, contextTail?: string): AsyncGenerator<string> {
     const requestModel = model || this.modelName;
     let systemInstruction = `You are an expert English→Vietnamese medical translator. The user sends one page of a medical document as Markdown extracted from the PDF text layer; its structure is already correct.
 Rules:
@@ -1568,6 +1607,7 @@ Rules:
 2. Keep the Markdown EXACTLY: same headings (#), list markers and indentation, **bold**/*italic* markers, line breaks, blank lines and order. Do not merge, split, add or drop lines. ALL-CAPS headings stay ALL-CAPS.
 3. Output only the translated Markdown — no preamble, notes or code fences. Symbols as plain Unicode, never LaTeX.`;
     const prompt = markdown;
+    if (contextTail?.trim()) systemInstruction += '\nContinuity context \u2014 ending of the previous page (reference only; do NOT translate or repeat it):\n' + contextTail.slice(-700);
     systemInstruction += '\n' + VI_MEDICAL_STYLE; // v11.4
     systemInstruction += glossaryPrompt(markdown); // v9.4: thuật ngữ bắt buộc (chỉ những từ có trong trang)
     const MAX_RETRIES = 5;

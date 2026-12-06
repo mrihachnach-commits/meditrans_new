@@ -1,6 +1,8 @@
 export interface TranslationOptions {
   imageBuffer: string;
   textContent?: string;
+  /** Đoạn cuối trang trước để nối mạch câu khi dịch từng trang. */
+  contextTail?: string;
   pageNumber: number;
   signal?: AbortSignal;
   part?: 'top' | 'bottom' | 'full';

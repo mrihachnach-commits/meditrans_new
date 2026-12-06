@@ -37,6 +37,7 @@ import { isFirestoreQuotaBlocked } from '../services/firestoreQuota';
 import { checkNumeric, describeNumericIssue } from '../services/numericQa';
 import { aiTelemetryCsv, clearAiTelemetry, onAiTelemetry, summarizeAiTelemetry } from '../services/aiTelemetry';
 import { usePinchZoom, PINCH_TOUCH_CLASS } from '../hooks/usePinchZoom';
+import { getProxyMaxConcurrent } from '../services/geminiService';
 
 interface LayoutTranslatePanelProps {
   pdfDoc: PDFDocumentProxy;
@@ -356,8 +357,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     // Key Google riêng: 3 trang khi có ≥3 key, còn lại 2.
     const keys: string[] = (translator as any).apiKeys || [];
     const viaProxy = !!(translator as any).usesProxy?.();
-    const fast = !!(translator as any).isFastProxyModel?.('__layout_fixed__');
-    const concurrency = todo.length <= 1 ? 1 : viaProxy ? (fast ? 4 : 3) : (keys.length >= 3 ? 3 : 2);
+    const maxProxy = Math.max(1, getProxyMaxConcurrent());
+    const concurrency = todo.length <= 1 ? 1 : viaProxy ? Math.min(todo.length, maxProxy, 32) : (keys.length >= 3 ? 3 : 2);
     const queue = [...todo];
     let ok = 0;
     let finished = 0;
@@ -1044,7 +1045,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               <Download className="w-3.5 h-3.5" /><span>Xuất CSV</span>
             </button>
           </div>
-          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Chỉ tính lượt gọi qua ShopAIKey / key hệ thống.</div>
+          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Chỉ tính lượt gọi qua key hệ thống / Proxy.</div>
         </div>
       )}
 

@@ -28,15 +28,38 @@ const stripTags = (t: string) => t.replace(/<\/?\d+>/g, '').replace(/&lt;/g, '<'
 const NUM_RE = /\d+(?:[.,]\d+)*/g;
 const ORDINAL_RE = /\b\d+(?:st|nd|rd|th)\b/gi;
 
-function numberTokens(t: string, ordinalsOk: boolean): { canon: string[]; split: string[]; raw: string[] } {
+/**
+ * Giá trị số chuẩn hoá theo quy ước dấu của từng ngôn ngữ:
+ * Anh "1,000" = 1000, "1.5" = 1.5; Việt "1.000" = 1000, "1,5" = 1.5.
+ * Nhờ vậy lỗi dịch chuyển dấu thập phân (1.5 -> 15, 0.05 -> 0,5) đều bị phát hiện,
+ * thay vì bị bỏ qua như cách bỏ mọi dấu phân cách trước đây.
+ */
+export function numericValue(raw: string, locale: 'en' | 'vi' = 'en'): string {
+  const t = raw.replace(/[^\d.,]/g, '');
+  if (!t) return '';
+  let intPart = '', fracPart = '';
+  if (locale === 'en') {
+    const s = t.replace(/,/g, '');
+    const [i, ...rest] = s.split('.');
+    intPart = i; fracPart = rest.join('');
+  } else {
+    const s = t.replace(/\./g, '');
+    const [i, ...rest] = s.split(',');
+    intPart = i; fracPart = rest.join('');
+  }
+  intPart = intPart.replace(/^0+(?=\d)/, '');
+  fracPart = fracPart.replace(/0+$/, '');
+  return fracPart ? `${intPart}.${fracPart}` : intPart;
+}
+
+function numberTokens(t: string, ordinalsOk: boolean, locale: 'en' | 'vi' = 'en'): { canon: string[]; split: string[]; raw: string[] } {
   let s = t;
   if (ordinalsOk) s = s.replace(ORDINAL_RE, ' ');
   const raw = s.match(NUM_RE) || [];
-  const norm = (d: string) => d; // giữ số 0 đầu: 0.05 ≠ 0,5
   return {
     raw,
-    canon: raw.map(n => norm(n.replace(/[.,]/g, ''))),
-    split: raw.flatMap(n => n.split(/[.,]/).map(norm)),
+    canon: raw.map(n => numericValue(n, locale)),
+    split: raw.flatMap(n => n.split(/[.,]/)),
   };
 }
 
@@ -118,13 +141,13 @@ const UNIT_ALT = [...UNIT_LIST].sort((a, b) => b.length - a.length).map(u => u.r
 const QTY_RE = new RegExp('([≤≥<>±])?\\s*(\\d+(?:(?:[.,]|[ \\u00a0\\u202f](?=\\d{3}(?!\\d)))\\d+)*)(?:\\s?(%|(?:' + UNIT_ALT + ')(?=$|[^\\p{L}])))?', 'giu');
 /** Đại lượng có dấu so sánh hoặc đơn vị đi kèm — khoá "dấu|số|đơn vị". Số trần không xét ở đây. */
 interface Qty { key: string; cmp: string; core: string; shown: string }
-function quantityTokens(t: string): Qty[] {
+function quantityTokens(t: string, locale: 'en' | 'vi' = 'en'): Qty[] {
   const out: Qty[] = [];
   for (const m of t.matchAll(QTY_RE)) {
     const cmp = m[1] || '';
     const unit = m[3] ? (UNIT_ALIASES[m[3].toLowerCase()] || m[3].toLowerCase()) : '';
     if (!cmp && !unit) continue;
-    const core = `${m[2].replace(/[.,\s\u00a0\u202f]/g, '')}|${unit}`;
+    const core = `${numericValue(m[2], locale)}|${unit}`;
     out.push({ key: `${cmp}|${core}`, cmp, core, shown: m[0].trim() });
   }
   return out;
@@ -145,8 +168,8 @@ export function checkNumeric(source: string, translation: string): NumericIssue 
   if (!dst.trim()) return null; // chưa dịch — việc của bước "dịch bù"
 
   // Số
-  const a = numberTokens(src, true);
-  const b = numberTokens(dst, false);
+  const a = numberTokens(src, true, 'en');
+  const b = numberTokens(dst, false, 'vi');
   let numbers: string[] = [];
   const missCanon = missingFrom(a.canon, b.canon);
   if (missCanon.length) {
@@ -156,7 +179,7 @@ export function checkNumeric(source: string, translation: string): NumericIssue 
       const shown: string[] = [];
       const pool = [...missCanon];
       for (const r of a.raw) {
-        const c = r.replace(/[.,]/g, '');
+        const c = numericValue(r, 'en');
         const k = pool.indexOf(c);
         if (k >= 0) { shown.push(r); pool.splice(k, 1); }
       }
@@ -176,8 +199,8 @@ export function checkNumeric(source: string, translation: string): NumericIssue 
   }
 
   // Đại lượng: số phải còn gắn đúng dấu so sánh đứng trước và đơn vị đứng sau (5 mg và 10 mL không được đổi chỗ thành 10 mg, 5 mL)
-  const sq = quantityTokens(src);
-  const dq = quantityTokens(dst);
+  const sq = quantityTokens(src, 'en');
+  const dq = quantityTokens(dst, 'vi');
   // Bản gốc không có dấu mà bản dịch có ("larger than 1.5 cm" → "lớn hơn 1,5 cm") vẫn khớp
   const pool = [...dq];
   const missQ: Qty[] = [];
@@ -197,7 +220,7 @@ export function checkNumeric(source: string, translation: string): NumericIssue 
 
   // Số đã báo ở "đại lượng" thì không nhắc lại ở "số"
   const qNums = new Set(missQ.map(q => q.core.split('|')[0]));
-  numbers = numbers.filter(n => !qNums.has(n.replace(/[.,]/g, '')));
+  numbers = numbers.filter(n => !qNums.has(numericValue(n, 'en')));
   if (!numbers.length && !symbols.length && !units.length && !quantities.length) return null;
   return { numbers, symbols, units, quantities };
 }

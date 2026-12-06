@@ -215,7 +215,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 cursor-pointer"
             >
               <option value={1}>Level 1 (Thường / Free)</option>
-              <option value={2}>Level 2 (VIP / ShopAIkey)</option>
+              <option value={2}>Level 2 (VIP / Key hệ thống)</option>
               <option value={3}>Level 3 (Pro / Admin)</option>
             </select>
           </div>
@@ -458,7 +458,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                               Free: {keyCounts.freeCount}
                             </span>
                             <span className="text-[10px] px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md font-bold">
-                              ShopAI: {keyCounts.shopAiCount}
+                              Proxy/HT: {keyCounts.shopAiCount}
                             </span>
                           </div>
 

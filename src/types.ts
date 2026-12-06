@@ -15,6 +15,8 @@ export interface ApiKeyItem {
   name: string;
   value: string;
   engine: string;
+  provider?: string;
+  baseUrl?: string;
   ownerId: string;
   sharedWith?: string[];
   status?: 'active' | 'error';
@@ -27,6 +29,8 @@ export interface SystemShopAiKey {
   name: string;
   value: string;
   engine: string;
+  provider?: string;
+  baseUrl?: string;
   isActive: boolean;
   createdAt?: any;
   lastTestedAt?: any;

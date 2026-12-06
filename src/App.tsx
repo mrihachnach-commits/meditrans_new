@@ -18,6 +18,8 @@ import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveT
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
+import { checkNumeric, describeNumericIssue } from './services/numericQa';
+import { AI_PROVIDERS, providerDisplayName } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { LayoutTranslatePanel } from './components/LayoutTranslatePanel';
@@ -234,7 +236,7 @@ function formatErrorMessage(error: any): string {
   const message = error.message || String(error);
   
   if (message.includes('403') || message.toLowerCase().includes('permission_denied') || message.toLowerCase().includes('denied access')) {
-    return 'Lỗi 403: API Key bị ShopAIKey từ chối (key sai, bị khoá hoặc hết hạn). Vui lòng kiểm tra lại Key trong Kho API Key.';
+    return 'Lỗi 403: API Key bị từ chối (key sai, bị khoá hoặc hết hạn). Vui lòng kiểm tra lại Key hệ thống hoặc Key trong Kho API Key.';
   }
   
   if (message.includes('429') || message.toLowerCase().includes('quota') || message.toLowerCase().includes('resource_exhausted')) {
@@ -534,6 +536,12 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showApiSettings, setShowApiSettings] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
+  const [proxyMaxConcurrentInput, setProxyMaxConcurrentInput] = useState<string>(() => String(getProxyMaxConcurrent()));
+  useEffect(() => {
+    if (showProxyModal) {
+      setProxyMaxConcurrentInput(String(getProxyMaxConcurrent()));
+    }
+  }, [showProxyModal]);
   // v8.5: web chỉ dùng key ShopAIKey → luôn dùng nhóm "shopaikey" (cài đặt nhóm cũ 'all'/'gemini' được chuyển tự động)
   const [activeKeyFolder, setActiveKeyFolder] = useState<'all' | 'gemini' | 'shopaikey'>('shopaikey');
 
@@ -665,7 +673,7 @@ export default function App() {
           ) : <span className="italic text-slate-400">chưa có lượt dịch nào trong phiên này</span>}
         </p>
         <p className="text-slate-500">
-          {usable.length} key ShopAIKey khả dụng{errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.
+          {usable.length} key khả dụng (key hệ thống / key cá nhân){errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.
         </p>
         {sysOff && (
           <p className="text-slate-500">⏸ Key hệ thống đang được quản trị viên tạm tắt — không dùng để dịch.</p>
@@ -773,11 +781,13 @@ export default function App() {
   const glossaryDocKey = String((pdfDoc as any)?.fingerprints?.[0] || currentFileName || '');
   const [docGlossaryText, setDocGlossaryTextState] = useState('');
   const [docGlossaryBusy, setDocGlossaryBusy] = useState<string | null>(null);
+  const [docGlossaryPending, setDocGlossaryPending] = useState('');
   const [autoDocGlossary, setAutoDocGlossary] = useState<boolean>(() => localStorage.getItem('mediTrans_autoDocGlossary') !== 'false');
   const [viToneStyle, setViToneStyleState] = useState<ViToneStyle>(() => getViToneStyle());
   useEffect(() => {
     setActiveGlossaryDoc(glossaryDocKey);
     setDocGlossaryTextState(getDocGlossaryText(glossaryDocKey));
+    setDocGlossaryPending(glossaryDocKey ? (localStorage.getItem('mediTrans_docGlossaryPending_' + glossaryDocKey) || '') : '');
   }, [glossaryDocKey]);
   const docGlossaryRunRef = useRef<Promise<void> | null>(null);
   /**
@@ -790,17 +800,43 @@ export default function App() {
     if (docGlossaryRunRef.current) return docGlossaryRunRef.current;
     const run = (async () => {
       try {
+        const totalPages = pdfDoc.numPages;
+        // Chạy nền (force=false): lấy mẫu tối đa 60 trang phân bố đều thay vì quét tuần tự cả sách hàng trăm trang.
+        const pageNums: number[] = [];
+        if (force || totalPages <= 60) {
+          for (let p = 1; p <= totalPages; p++) pageNums.push(p);
+        } else {
+          const step = (totalPages - 1) / 59;
+          const picked = new Set<number>();
+          for (let i = 0; i < 60; i++) picked.add(Math.min(totalPages, Math.max(1, Math.round(1 + i * step))));
+          pageNums.push(...picked);
+        }
         const pages: string[] = [];
         let chars = 0;
-        for (let p = 1; p <= pdfDoc.numPages; p++) {
-          if (p % 20 === 1) setDocGlossaryBusy(`Đọc lớp chữ trang ${p}/${pdfDoc.numPages}…`);
-          try {
-            const page = await pdfDoc.getPage(p);
-            const tc = await page.getTextContent();
-            const t = (tc.items as any[]).map(it => (it.str || '') + (it.hasEOL ? '\n' : ' ')).join('');
-            pages.push(t); chars += t.length;
-            page.cleanup();
-          } catch { pages.push(''); }
+        const BATCH = 8;
+        for (let i = 0; i < pageNums.length; i += BATCH) {
+          const chunk = pageNums.slice(i, i + BATCH);
+          if (i === 0 || i % 32 === 0) setDocGlossaryBusy(`Đọc lớp chữ ${Math.min(i + chunk.length, pageNums.length)}/${pageNums.length} trang…`);
+          const chunkTexts = await Promise.all(chunk.map(async (p) => {
+            try {
+              const page = await pdfDoc.getPage(p);
+              try {
+                const tc = await page.getTextContent();
+                return (tc.items as any[]).map(it => (it.str || '') + (it.hasEOL ? '\n' : ' ')).join('');
+              } finally {
+                page.cleanup();
+              }
+            } catch {
+              return '';
+            }
+          }));
+          for (const t of chunkTexts) {
+            pages.push(t);
+            chars += t.length;
+          }
+          // Tài liệu scan chạy nền → thoát sớm sau 16 trang mẫu không có chữ
+          if (!force && i + BATCH >= 16 && chars < 250) return;
+          await new Promise(r => setTimeout(r, 0));
         }
         if (chars < 3000) {
           if (force) showToast('Tài liệu gần như không có lớp chữ (sách scan) nên chưa lập được bảng thuật ngữ tự động. Bạn có thể nhập tay.', 'info');
@@ -818,9 +854,19 @@ export default function App() {
         const lines = res.filter((r: any) => !have.has(r.en.toLowerCase())).map((r: any) => `${r.en} = ${r.vi}`);
         const head = prev.trim() ? prev.trim() : `# Thuật ngữ riêng của "${currentFileName || 'tài liệu'}" — AI lập ${new Date().toLocaleDateString('vi-VN')} từ ${cands.length} cụm lặp lại. Sửa / xoá dòng sai rồi bấm Lưu. Bảng chung luôn được ưu tiên.`;
         const text = lines.length ? `${head}\n${lines.join('\n')}` : head;
-        setDocGlossaryText(glossaryDocKey, text);
-        setDocGlossaryTextState(text);
-        showToast(`Đã lập bảng thuật ngữ cho tài liệu: ${lines.length} thuật ngữ. Xem / sửa trong Cài đặt → Bảng thuật ngữ.`, 'success');
+        if (force) {
+          // Người dùng bấm nút lập trong Cài đặt -> áp dụng ngay (đã chủ động)
+          setDocGlossaryText(glossaryDocKey, text);
+          setDocGlossaryTextState(text);
+          setDocGlossaryPending('');
+          try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ }
+          showToast(`Đã lập bảng thuật ngữ cho tài liệu: ${lines.length} thuật ngữ. Xem / sửa trong Cài đặt → Bảng thuật ngữ.`, 'success');
+        } else {
+          // Tự lập khi dịch toàn bộ -> chỉ lưu dự thảo, chờ người dùng duyệt trong Cài đặt trước khi áp dụng
+          try { localStorage.setItem('mediTrans_docGlossaryPending_' + glossaryDocKey, text); } catch { /* ignore */ }
+          setDocGlossaryPending(text);
+          showToast(`Đã lập dự thảo bảng thuật ngữ (${lines.length} thuật ngữ). Mở Cài đặt \u2192 Bảng thuật ngữ để xem và bấm Duyệt trước khi dùng cho bản dịch.`, 'info');
+        }
       } catch (e: any) {
         console.warn('[MediTrans] Lập bảng thuật ngữ tài liệu thất bại:', e);
         if (force) showToast(`Chưa lập được bảng thuật ngữ: ${e?.message || e}`, 'error');
@@ -832,11 +878,11 @@ export default function App() {
     docGlossaryRunRef.current = run;
     return run;
   }, [pdfDoc, glossaryDocKey, currentFileName, selectedEngine, showToast]);
-  /** Trước khi dịch toàn bộ: tự lập bảng thuật ngữ tài liệu (nếu bật và chưa có). Tối đa 3 phút, lỗi thì vẫn dịch. */
-  const ensureDocGlossary = useCallback(async () => {
-    if (!autoDocGlossary) return;
-    await Promise.race([buildDocGlossary(false), new Promise(r => setTimeout(r, 180000))]);
-  }, [autoDocGlossary, buildDocGlossary]);
+  /** Khởi chạy lập bảng thuật ngữ tài liệu ở chế độ nền (không chặn khởi động dịch toàn bộ). */
+  const ensureDocGlossary = useCallback(() => {
+    if (!autoDocGlossary || docGlossarySize(glossaryDocKey) > 0 || docGlossaryPending.trim()) return;
+    void buildDocGlossary(false);
+  }, [autoDocGlossary, buildDocGlossary, glossaryDocKey, docGlossaryPending]);
   useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
 
   // Test Firebase connection
@@ -1285,7 +1331,7 @@ export default function App() {
         const off = systemPool.state === 'off';
         combined.push({
           id: 'system_proxy',
-          name: off ? '[Hệ thống] ShopAIKey (đã tắt)' : '[Hệ thống] ShopAIKey',
+          name: off ? '[Hệ thống] Key hệ thống (đã tắt)' : '[Hệ thống] Key hệ thống',
           value: 'system_proxy',
           engine: 'shopaikey',
           ownerId: 'system',
@@ -1326,20 +1372,14 @@ export default function App() {
 
   const toggleAutoTranslate = useCallback(() => {
     if (!autoTranslate) {
-      const folderLabel = activeKeyFolder === 'gemini' 
-        ? 'Google Gemini' 
-        : activeKeyFolder === 'shopaikey' 
-        ? 'ShopAIKey / Proxy' 
-        : 'Tất cả';
-
       if (!hasValidKeysForFolder(activeKeyFolder)) {
-        showToast(`Chưa có key ShopAIKey khả dụng. Vui lòng thêm key trong Kho API Key hoặc liên hệ Quản trị viên.`, 'error');
+        showToast(`Chưa có key hệ thống hoặc API Key khả dụng. Vui lòng thêm key trong Kho API Key hoặc liên hệ Quản trị viên.`, 'error');
         if (userRole === 'admin') {
           setShowApiSettings(true);
         }
         return;
       }
-      showToast(`Đã bật Tự Động Dịch (key ShopAIKey)`, 'success');
+      showToast(`Đã bật Tự Động Dịch (key hệ thống)`, 'success');
     }
     setAutoTranslate(prev => !prev);
   }, [autoTranslate, activeKeyFolder, hasValidKeysForFolder]);
@@ -1955,11 +1995,11 @@ export default function App() {
     }
 
     if (newKey.value.trim().startsWith('AIzaSy')) {
-      showToast("Web chỉ còn dùng key ShopAIKey. Key Google Gemini (AIzaSy…) không được hỗ trợ nữa.", "error");
+      showToast("Key Google Gemini trực tiếp (AIzaSy…) không được hỗ trợ; hãy dùng key hệ thống hoặc key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…).", "error");
       return;
     }
     if (/\s/.test(newKey.value.trim()) || newKey.value.trim().length < 16) {
-      showToast("API Key ShopAIKey không hợp lệ (quá ngắn hoặc có khoảng trắng).", "error");
+      showToast("API Key không hợp lệ (quá ngắn hoặc có khoảng trắng).", "error");
       return;
     }
     if (userKeys.some(k => k.ownerId === user.uid && (k.value || '').trim() === newKey.value.trim())) {
@@ -1968,9 +2008,9 @@ export default function App() {
     }
     const isShopKey = true;
 
-    // Level 1: không được dùng ShopAIKey (giữ nguyên quy định cũ)
+    // Level 1: không được dùng key hệ thống / Proxy
     if (effectiveUserLevel <= 1) {
-      showToast("Tài khoản Level 1 không được phép thêm hoặc sử dụng ShopAIKey. Vui lòng nâng cấp lên Level 2.", "error");
+      showToast("Tài khoản Level 1 không được phép thêm hoặc sử dụng Key hệ thống / Proxy. Vui lòng nâng cấp lên Level 2.", "error");
       return;
     }
 
@@ -1978,7 +2018,7 @@ export default function App() {
       const keyData = {
         ownerId: user.uid,
         ownerEmail: user.email,
-        name: newKey.name.trim() || (isShopKey ? 'ShopAIKey' : 'Gemini Key'),
+        name: newKey.name.trim() || 'API Key',
         engine: isShopKey ? 'shopaikey' : 'gemini',
         value: newKey.value.trim(),
         status: 'active',
@@ -3353,6 +3393,9 @@ export default function App() {
 
     // 0. Ưu tiên lớp chữ: dựng Markdown chuẩn cấu trúc từ PDF rồi chỉ dịch chữ (nhanh, ít token, không lỗi đọc ảnh)
     const svc: any = translationService.current;
+    // Ngữ cảnh nối câu: đoạn cuối trang trước (lớp chữ đã trích trên máy, không tốn token mới)
+    const prevPageText: any = (pageCacheRef.current.get(targetPage - 1) as any)?.textContent;
+    const prevTail: string = prevPageText?.items ? (prevPageText.items as any[]).map((it: any) => it.str || '').filter(Boolean).join(' ').slice(-700) : '';
     if (textFirstRef.current && typeof svc.translateMarkdownPageStream === 'function') {
       let started = false;
       try {
@@ -3388,7 +3431,7 @@ export default function App() {
           };
           await Promise.all(parts.map(async (part, i) => {
             if (plan[i].pass) return;
-            for await (const chunk of svc.translateMarkdownPageStream(part, targetPage, signal, engine || selectedEngine)) {
+            for await (const chunk of svc.translateMarkdownPageStream(part, targetPage, signal, engine || selectedEngine, prevTail)) {
               if (signal.aborted) break;
               started = true;
               results[i] += chunk;
@@ -3403,7 +3446,10 @@ export default function App() {
             // Bảo đảm 100% tiếng Việt: dòng AI bỏ sót tiếng Anh → dịch bù riêng các dòng đó
             fullContent = await fixUntranslatedLines(fullContent, svc, signal);
             if (signal.aborted) return null;
-            return finalizeVietnamesePage(md.markdown, fullContent); // v11.4: thuật ngữ tiếng Anh còn sót + thống nhất dấu thanh
+            const finalized = finalizeVietnamesePage(md.markdown, fullContent); // v11.4: thuật ngữ tiếng Anh còn sót + thống nhất dấu thanh
+            const numIssue = checkNumeric(md.markdown, finalized);
+            if (numIssue) showToast(`\u26a0\ufe0f Trang ${targetPage}: đối chiếu số liệu phát hiện ${describeNumericIssue(numIssue)}. Hãy soát lại trang này trước khi dùng.`, 'error');
+            return finalized;
           }
         } else {
           dlog(`[MediTrans] Trang ${targetPage}: dùng ảnh (${md.reason}).`);
@@ -3466,6 +3512,7 @@ export default function App() {
       const stream = translationService.current.translateMedicalPageStream({ 
         imageBuffer, 
         textContent: textContentStr,
+        contextTail: prevTail,
         pageNumber: targetPage, 
         signal,
         model: engine || selectedEngine
@@ -3489,7 +3536,10 @@ export default function App() {
       if (fullContent.trim()) {
         fullContent = await fixUntranslatedLines(fullContent, svc, signal); // dòng sót tiếng Anh → dịch bù
         if (signal.aborted) return null;
-        fullContent = finalizeVietnamesePage(textContentStr, fullContent); // v11.4
+        const finalizedImg = finalizeVietnamesePage(textContentStr, fullContent); // v11.4
+        const numIssueImg = checkNumeric(textContentStr, finalizedImg);
+        if (numIssueImg) showToast(`\u26a0\ufe0f Trang ${targetPage}: đối chiếu số liệu phát hiện ${describeNumericIssue(numIssueImg)}. Hãy soát lại trang này trước khi dùng.`, 'error');
+        fullContent = finalizedImg;
       }
       return fullContent;
 
@@ -3528,12 +3578,7 @@ export default function App() {
 
     try {
       if (!hasValidKeysForFolder(activeKeyFolder)) {
-        const folderLabel = activeKeyFolder === 'gemini' 
-          ? 'Google Gemini' 
-          : activeKeyFolder === 'shopaikey' 
-          ? 'ShopAIKey / Proxy' 
-          : 'Tất cả';
-        showToast(`Chưa có key ShopAIKey khả dụng. Vui lòng thêm key trong Kho API Key.`, "error");
+        showToast(`Chưa có key hệ thống hoặc API Key khả dụng. Vui lòng thêm key trong Kho API Key.`, "error");
         setShowApiSettings(true);
         setIsTranslating(false);
         setActiveTranslation(null);
@@ -3670,7 +3715,7 @@ export default function App() {
       // We allow space for the current page + the lookahead pool.
       // Proxy (ShopAIKey / key hệ thống): dịch trước tối đa 2 trang để không dồn yêu cầu gây quá tải
       const svcKeys: number = ((translationService.current as any)?.apiKeys || []).length || 1;
-      const MAX_CONCURRENT_PRE_TRANSLATION = (translationService.current as any)?.usesProxy?.() ? 3 : Math.min(5, 1 + svcKeys);
+      const MAX_CONCURRENT_PRE_TRANSLATION = (translationService.current as any)?.usesProxy?.() ? Math.min(8, Math.max(2, getProxyMaxConcurrent())) : Math.min(5, 1 + svcKeys);
       const currentConcurrency = translatingPagesRef.current.size;
       const spaceLeft = MAX_CONCURRENT_PRE_TRANSLATION - currentConcurrency;
 
@@ -3696,12 +3741,7 @@ export default function App() {
     if (!pdfDoc || numPages <= 0) return;
 
     if (!hasValidKeysForFolder(activeKeyFolder)) {
-      const folderLabel = activeKeyFolder === 'gemini' 
-        ? 'Google Gemini' 
-        : activeKeyFolder === 'shopaikey' 
-        ? 'ShopAIKey / Proxy' 
-        : 'Tất cả';
-      showToast(`Chưa có key ShopAIKey khả dụng. Vui lòng thêm Key trước khi dịch toàn bộ.`, 'error');
+      showToast(`Chưa có key hệ thống hoặc API Key khả dụng. Vui lòng thêm Key trước khi dịch toàn bộ.`, 'error');
       setShowApiSettings(true);
       return;
     }
@@ -3757,13 +3797,9 @@ export default function App() {
       concurrentLimit = Math.min(8, Math.max(2, googleKeys * 2));
     }
     
-    // ShopAIKey / key hệ thống: mọi yêu cầu đi qua bộ điều tiết chung (mặc định 2 yêu cầu cùng lúc, tự lùi khi
-    // proxy báo quá tải). Chạy nhiều trang hơn số đó chỉ làm trang phải chờ và tốn CPU chụp ảnh trang → giới hạn
-    // số trang = số yêu cầu tối đa + 1 (1 trang chuẩn bị sẵn trong lúc chờ).
+    // ShopAIKey / key hệ thống: mọi yêu cầu đi qua bộ điều tiết ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
     if ((translationService.current as any)?.usesProxy?.()) {
-      // 4 trang: mỗi trang dài tách 2–3 phần → đủ việc cho bộ điều tiết (tối đa 6 yêu cầu, tự giảm khi quá tải)
-      // v8.4: số trang song song theo trần yêu cầu đồng thời (mặc định 8 → 6 trang); bộ điều tiết tự hạ khi bị 429
-      concurrentLimit = Math.min(8, Math.max(3, Math.ceil(getProxyMaxConcurrent() * 0.75)));
+      concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     }
     dlog(`[MediTrans] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Folder: ${activeKeyFolder})...`);
 
@@ -3777,9 +3813,9 @@ export default function App() {
     const processPage = async (pageNum: number, batchIdx: number) => {
         if (signal.aborted) return;
         
-        // Stagger parallel launch slightly (150ms per thread) to prevent burst 429 errors on proxies
+        // Giãn nhẹ khi khởi chạy đồng loạt; ProxyGate đảm nhiệm phân nhịp gửi yêu cầu thực tế
         if (batchIdx > 0) {
-          await new Promise(r => setTimeout(r, batchIdx * 150));
+          await new Promise(r => setTimeout(r, Math.min(batchIdx * 20, 400)));
         }
         if (signal.aborted) return;
 
@@ -3972,7 +4008,7 @@ export default function App() {
         if (proxyManual && proxyManual.trim()) {
           allKeys.push(proxyManual.trim());
           primaryKey = proxyManual.trim();
-          selectedVaultKeyName = "Manual ShopAIKey";
+          selectedVaultKeyName = "Key Proxy thủ công";
         }
       }
       
@@ -4065,12 +4101,7 @@ export default function App() {
 
     if (!hasValidKeysForFolder(activeKeyFolder)) {
       setAutoTranslate(false);
-      const folderLabel = activeKeyFolder === 'gemini' 
-        ? 'Google Gemini' 
-        : activeKeyFolder === 'shopaikey' 
-        ? 'ShopAIKey / Proxy' 
-        : 'Tất cả';
-      showToast(`Tự động dịch đã tạm dừng: Nhóm key '${folderLabel}' chưa có API Key khả dụng.`, 'info');
+      showToast(`Tự động dịch đã tạm dừng: Chưa có key hệ thống hoặc API Key khả dụng.`, 'info');
       setShowApiSettings(true);
       return;
     }
@@ -4464,6 +4495,8 @@ export default function App() {
           </div>
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
+            <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo bằng hệ thống bạn cấu hình (ShopAIKey, OpenRouter, Coarena...); tài liệu y khoa cần người có chuyên môn soát lại trước khi sử dụng lâm sàng.</p>
+            <p className="text-[10px] mb-3"><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-bold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">\u00b7</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-bold">Chính sách riêng tư</a></p>
             <p className="text-[10px] text-slate-300 font-black uppercase tracking-[0.3em]">
               Copyright © Dr. Hoang Hiep
             </p>
@@ -6096,7 +6129,7 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                         <Folder className="w-3.5 h-3.5 text-indigo-500" />
-                        Key ShopAIKey dùng để dịch:
+                        Key hệ thống / API Key dùng để dịch:
                       </span>
                       {hasValidKeysForFolder(activeKeyFolder) ? (
                         <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full flex items-center gap-1">
@@ -6111,12 +6144,11 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* v8.5: chỉ dùng ShopAIKey → bỏ chọn nhóm Gemini/Tất cả; hiển thị key đang dùng */}
                     {renderActiveKeyInfo()}
 
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
-                        ⚠ Chưa có key ShopAIKey. Cuộn xuống Kho API Key để thêm key{effectiveUserLevel >= 2 ? '' : ' (cần tài khoản Level 2)'}.
+                        ⚠ Chưa có key hệ thống hoặc API Key. Cuộn xuống Kho API Key để thêm key{effectiveUserLevel >= 2 ? '' : ' (cần tài khoản Level 2)'}.
                       </p>
                     )}
                   </div>
@@ -6219,6 +6251,24 @@ export default function App() {
                             >Xoá</button>
                             {docGlossaryBusy && <span className="text-[10px] text-emerald-700">{docGlossaryBusy}</span>}
                           </div>
+                          {docGlossaryPending.trim() && (
+                            <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg">
+                              <div className="text-[10px] font-bold text-amber-800">Bảng thuật ngữ AI đề xuất đang chờ duyệt \u2014 chưa áp dụng cho bản dịch:</div>
+                              <textarea value={docGlossaryPending} onChange={e => setDocGlossaryPending(e.target.value)} rows={6} spellCheck={false} className="mt-1.5 w-full px-2 py-1.5 bg-white border border-amber-200 rounded-lg text-[11px] font-mono leading-snug outline-none focus:ring-2 focus:ring-amber-400" />
+                              <div className="flex gap-2 mt-1.5">
+                                <button type="button" onClick={() => {
+                                  const prevT = (getDocGlossaryText(glossaryDocKey) || '').trim();
+                                  const merged = prevT ? `${prevT}\n${docGlossaryPending.trim()}` : docGlossaryPending.trim();
+                                  setDocGlossaryText(glossaryDocKey, merged);
+                                  setDocGlossaryTextState(merged);
+                                  setDocGlossaryPending('');
+                                  try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ }
+                                  showToast('Đã duyệt và áp dụng bảng thuật ngữ của tài liệu.', 'success');
+                                }} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold hover:bg-amber-700">Duyệt & dùng</button>
+                                <button type="button" onClick={() => { setDocGlossaryPending(''); try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ } showToast('Đã bỏ dự thảo thuật ngữ.', 'info'); }} className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-bold hover:bg-amber-50">Bỏ qua</button>
+                              </div>
+                            </div>
+                          )}
                           <label className="flex items-center gap-2 mt-2 text-[10px] text-slate-600 cursor-pointer select-none">
                             <input
                               type="checkbox"
@@ -6267,7 +6317,7 @@ export default function App() {
                         className="w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                       />
                       <p className="text-[9px] text-slate-400 italic">
-                        * Tự động dịch trước các trang tiếp theo bằng key ShopAIKey để trải nghiệm đọc mượt mà hơn.
+                        * Tự động dịch trước các trang tiếp theo bằng key hệ thống hoặc API Key đã cấu hình để trải nghiệm đọc mượt mà hơn.
                       </p>
                     </div>
                   )}
@@ -6292,10 +6342,10 @@ export default function App() {
                         </div>
                         <div className="flex flex-col gap-2">
                           <button
-                            onClick={async () => {
+                            onClick={() => {
                               setShowBulkConfirm(false);
-                              await ensureDocGlossary(); // v11.4
                               startBulkTranslation(selectedEngine);
+                              ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
                             className="w-full py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-bold uppercase hover:bg-indigo-100 border border-indigo-100 shadow-sm transition-all active:scale-95 flex items-center justify-center gap-2"
                           >
@@ -6303,10 +6353,10 @@ export default function App() {
                             Dịch toàn bộ (Cơ bản)
                           </button>
                           <button
-                            onClick={async () => {
+                            onClick={() => {
                               setShowBulkConfirm(false);
-                              await ensureDocGlossary(); // v11.4
                               startBulkTranslation('gemini-3.6-flash');
+                              ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
                             className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-bold uppercase hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition-all active:scale-95 flex items-center justify-center gap-2"
                           >
@@ -6314,14 +6364,14 @@ export default function App() {
                             Dịch chuyên sâu (Gemini 3.1 Flash-Lite)
                           </button>
                           <button
-                            onClick={async () => {
+                            onClick={() => {
                               setShowBulkConfirm(false);
-                              await ensureDocGlossary(); // v11.4
                               setShowSettings(false);
                               setTranslationPanelMode('layout');
                               setShowTranslationPanel(true);
                               if (mobileViewMode === 'pdf') setMobileViewMode('split');
                               setLayoutBulkRequest({ id: Date.now(), docKey: layoutDocKey, pages: Array.from({ length: numPages }, (_, i) => i + 1) });
+                              ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
                             className="w-full py-3 bg-emerald-600 text-white rounded-xl text-xs font-bold uppercase hover:bg-emerald-700 shadow-lg shadow-emerald-100 transition-all active:scale-95 flex items-center justify-center gap-2"
                             title="Dịch toàn bộ tài liệu, giữ nguyên bố cục trang gốc (xuất PDF dạng ảnh)"
@@ -6476,8 +6526,8 @@ export default function App() {
                         <Globe className="w-5 h-5" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-slate-800">Cấu hình Proxy Engine (ShopAIKey)</h4>
-                        <p className="text-[11px] text-slate-500 leading-tight">Tuỳ chỉnh Base URL & Model cho API Key `sk-...`</p>
+                        <h4 className="text-xs font-bold text-slate-800">Cấu hình Proxy Engine ({providerDisplayName(customBaseUrl)})</h4>
+                        <p className="text-[11px] text-slate-500 leading-tight">Hỗ trợ đa nhà cung cấp (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq…) · Tuỳ chỉnh Model &amp; số luồng</p>
                       </div>
                     </div>
                     <button 
@@ -6493,7 +6543,7 @@ export default function App() {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest">
-                      API Keys cho Gemini AI / ShopAIKey
+                      Key Hệ Thống &amp; API Keys Proxy (Đa nhà cung cấp)
                     </label>
                     {currentKeyRef.current?.split(',').length! > 1 && (
                       <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 animate-pulse">
@@ -6563,7 +6613,7 @@ export default function App() {
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
                           <span>
-                            <strong>Web chỉ dùng key ShopAIKey.</strong> Bấm vào một key để đặt làm key ưu tiên; các key còn lại tự luân phiên khi key ưu tiên hết lượt.
+                            <strong>Hỗ trợ Key hệ thống &amp; đa nhà cung cấp (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq…).</strong> Bấm vào một key để đặt làm key ưu tiên; các key còn lại tự luân phiên khi key ưu tiên hết lượt.
                           </span>
                         </div>
                         {userKeys.filter(k => matchesKeyFolder(k, activeKeyFolder) && k.status === 'error').length > 0 && (
@@ -6588,7 +6638,7 @@ export default function App() {
                           <div className="mb-3">
                             <input 
                               type="text"
-                              placeholder="Tên gợi nhớ (VD: Key ShopAIKey 1)"
+                              placeholder="Tên gợi nhớ (VD: Key hệ thống / OpenRouter / ShopAIKey)"
                               value={newKey.name}
                               onChange={(e) => setNewKey(prev => ({ ...prev, name: e.target.value }))}
                               className="w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -6597,7 +6647,7 @@ export default function App() {
                           <div className="relative">
                             <input 
                               type={showApiKeys ? "text" : "password"}
-                              placeholder="Dán API Key ShopAIKey (sk-...)"
+                              placeholder="Dán API Key (sk-... / key nhà cung cấp tương thích OpenAI)"
                               value={newKey.value}
                               onChange={(e) => {
                                 const val = e.target.value;
@@ -6615,7 +6665,7 @@ export default function App() {
                           </div>
                           {newKey.value.trim().startsWith('AIzaSy') && (
                             <p className="text-[10px] text-rose-600 font-bold mb-3 flex items-center gap-1">
-                              ⚠ Đây là key Google Gemini — web chỉ còn dùng key ShopAIKey.
+                              ⚠ Đây là key Google Gemini trực tiếp — hãy dùng key hệ thống hoặc key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…).
                             </p>
                           )}
                           <div className="flex justify-between items-center gap-2">
@@ -6681,7 +6731,7 @@ export default function App() {
                       <div className="max-h-[300px] overflow-y-auto pr-2 space-y-2 no-scrollbar">
                         {userKeys.length === 0 ? (
                           <p className="text-[11px] text-slate-400 text-center py-6 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-                            Chưa có key ShopAIKey nào trong kho.
+                            Chưa có key hệ thống hoặc API Key nào trong kho.
                           </p>
                         ) : (
                           [...userKeys].sort((a, b) => Number(!isKeyShopAIKey(a)) - Number(!isKeyShopAIKey(b))).map((key) => (
@@ -6703,7 +6753,7 @@ export default function App() {
                                     <span className="text-xs font-bold text-slate-700">{key.name}</span>
                                     {isKeyShopAIKey(key) ? (
                                       <span className="text-[8px] bg-sky-100 text-sky-700 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                                        <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'ShopAIKey'}
+                                        <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Key hệ thống' : providerDisplayName(customBaseUrl)}
                                       </span>
                                     ) : (
                                       <span className="text-[8px] bg-slate-200 text-slate-600 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini không còn được dùng — hãy xoá">
@@ -6712,7 +6762,7 @@ export default function App() {
                                     )}
                                     {isKeyShopAIKey(key) && (
                                       key.disabled ? (
-                                        <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ key trong ShopAIKey Pool">
+                                        <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ key trong Kho Key Hệ Thống">
                                           Đã tắt
                                         </span>
                                       ) : keyTestResults[key.id] ? (
@@ -6867,16 +6917,16 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col z-10"
+              className="relative bg-white w-full max-w-md max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col z-10"
             >
-              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="bg-sky-500 text-white p-2.5 rounded-2xl shadow-md shadow-sky-200">
                     <Globe className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-slate-800">Cấu hình Proxy Engine (ShopAIKey)</h3>
-                    <p className="text-[10px] text-slate-400">Thiết lập dành cho các API Key dạng `sk-...`</p>
+                    <h3 className="text-base font-bold text-slate-800">Cấu hình Proxy Engine</h3>
+                    <p className="text-[10px] text-slate-400">Hỗ trợ đa nhà cung cấp (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek…) &amp; Key hệ thống</p>
                   </div>
                 </div>
                 <button aria-label="Đóng" 
@@ -6887,11 +6937,16 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="p-6 space-y-5">
+              <div className="p-6 space-y-5 overflow-y-auto flex-1">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    1. API Base URL (Máy chủ API Proxy):
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      1. API Base URL (Nhà cung cấp Proxy):
+                    </label>
+                    <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">
+                      {providerDisplayName(customBaseUrl)}
+                    </span>
+                  </div>
                   <input 
                     type="text"
                     value={customBaseUrl}
@@ -6902,28 +6957,39 @@ export default function App() {
                     placeholder="https://api.shopaikey.com/v1"
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 outline-none text-slate-800"
                   />
-                  <div className="flex gap-2 pt-0.5">
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
                     <button 
                       type="button"
                       onClick={() => {
                         setCustomBaseUrl('https://api.shopaikey.com/v1');
                         localStorage.setItem('mediTrans_customBaseUrl', 'https://api.shopaikey.com/v1');
+                        localStorage.setItem('mediTrans_providerId', 'shopaikey');
                       }}
-                      className="px-3 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-bold transition-colors"
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${customBaseUrl.includes('shopaikey.com') ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'}`}
                     >
-                      Mặc định ShopAIKey
+                      ShopAIKey (Mặc định)
                     </button>
                     <button 
                       type="button"
                       onClick={() => {
                         setCustomBaseUrl('https://api.openai.com/v1');
                         localStorage.setItem('mediTrans_customBaseUrl', 'https://api.openai.com/v1');
+                        localStorage.setItem('mediTrans_providerId', 'openai');
                       }}
-                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold transition-colors"
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${customBaseUrl.includes('api.openai.com') ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'}`}
                     >
                       OpenAI Official
                     </button>
+                    {AI_PROVIDERS.filter(p => !['shopaikey', 'openai', 'custom'].includes(p.id)).map(p => {
+                      const active = customBaseUrl.trim().replace(/\/+$/, '') === p.baseUrl;
+                      return (
+                        <button key={p.id} type="button" onClick={() => { setCustomBaseUrl(p.baseUrl); localStorage.setItem('mediTrans_customBaseUrl', p.baseUrl); localStorage.setItem('mediTrans_providerId', p.id); }} className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${active ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'}`}>
+                          {p.name}
+                        </button>
+                      );
+                    })}
                   </div>
+                  <p className="text-[10px] text-slate-400 leading-snug">OpenRouter: gõ tên model dạng <span className="font-mono">vendor/model</span> (vd. openai/gpt-4.1-mini, google/gemini-2.5-flash-lite, anthropic/claude-sonnet-4.5). Coarena: gpt-6-luna, claude-sonnet-5-5, gemini-3-8-flash... (danh sách tại coarena.ai/docs). Hoặc nhập bất kỳ Base URL tương thích OpenAI nào ở ô trên (DeepSeek, Groq, Together, Cohere, Mistral, proxy riêng...). Key của nhà cung cấp đã chọn nhập ở mục API Key như bình thường.</p>
                 </div>
 
                 {/* 2. Model Proxy - Dịch Thường (Cơ bản) */}
@@ -7075,23 +7141,64 @@ export default function App() {
                   <p className="text-[10px] text-slate-400 leading-tight">Đọc trang scan / chữ trong hình kèm toạ độ khung chữ. Gõ tên model bất kỳ mà proxy hỗ trợ, hoặc để trống để dùng gemini-3.1-flash-lite. Model Gemini cho toạ độ chính xác nhất; model có suy nghĩ được tự tắt suy nghĩ. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
                 </div>
 
-                {/* 4. Số luồng đồng thời (ShopAIKey / key hệ thống) */}
+                {/* 4. Số luồng đồng thời (Proxy / key hệ thống) */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <label htmlFor="proxy-max-concurrent-input" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
                       4. Số yêu cầu đồng thời tối đa:
                     </label>
-                    <select
-                      defaultValue={String(getProxyMaxConcurrent())}
-                      onChange={(e) => { setProxyMaxConcurrent(parseInt(e.target.value, 10)); showToast(`Đã đặt tối đa ${e.target.value} yêu cầu đồng thời.`, 'success'); }}
-                      className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-bold outline-none cursor-pointer"
-                    >
-                      {[2, 3, 4, 6, 8, 10, 12].map(n => <option key={n} value={n}>{n}{n === 6 ? ' (mặc định)' : ''}</option>)}
-                    </select>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="proxy-max-concurrent-input"
+                        type="number"
+                        min={1}
+                        max={200}
+                        step={1}
+                        value={proxyMaxConcurrentInput}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setProxyMaxConcurrentInput(raw);
+                          const n = parseInt(raw, 10);
+                          if (Number.isFinite(n) && n >= 1) {
+                            setProxyMaxConcurrent(n);
+                          }
+                        }}
+                        onBlur={() => {
+                          const n = parseInt(proxyMaxConcurrentInput, 10);
+                          const next = Number.isFinite(n) && n >= 1 ? Math.min(200, n) : getProxyMaxConcurrent();
+                          setProxyMaxConcurrent(next);
+                          const effective = getProxyMaxConcurrent();
+                          setProxyMaxConcurrentInput(String(effective));
+                          showToast(`Đã đặt tối đa ${effective} yêu cầu đồng thời.`, 'success');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                        }}
+                        className="w-24 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-center text-slate-800 font-bold focus:ring-2 focus:ring-sky-500 outline-none"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-400">luồng</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[6, 12, 20, 32, 50].map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => {
+                          setProxyMaxConcurrent(n);
+                          const effective = getProxyMaxConcurrent();
+                          setProxyMaxConcurrentInput(String(effective));
+                          showToast(`Đã đặt tối đa ${effective} yêu cầu đồng thời.`, 'success');
+                        }}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${Number(proxyMaxConcurrentInput) === n ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                      >
+                        {n}{n === 6 ? ' (mặc định)' : ''}
+                      </button>
+                    ))}
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Trần số yêu cầu gửi ShopAIKey cùng lúc (dịch nhiều đoạn/nhiều trang song song). Web tự tăng dần tới mức này; bị 429 thì giảm còn khoảng 70% trong 2,5 phút rồi tăng dần lại. Key hệ thống không vượt quá giới hạn máy chủ báo (mặc định 6).
+                    Nhập tay từ 1–200 yêu cầu gửi Proxy cùng lúc (dịch nhiều đoạn/nhiều trang song song). Chạy ngay theo mức đã đặt; nếu gặp 429 thì tự giảm còn khoảng 70% rồi phục hồi dần.
                   </p>
                 </div>
               </div>
@@ -7099,7 +7206,13 @@ export default function App() {
               <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
                 <button 
                   type="button"
-                  onClick={() => setShowProxyModal(false)}
+                  onClick={() => {
+                    const n = parseInt(proxyMaxConcurrentInput, 10);
+                    if (Number.isFinite(n) && n >= 1) {
+                      setProxyMaxConcurrent(n);
+                    }
+                    setShowProxyModal(false);
+                  }}
                   className="px-6 py-2.5 bg-sky-600 text-white font-bold text-xs rounded-xl hover:bg-sky-700 transition-all shadow-md shadow-sky-200"
                 >
                   Lưu & Đóng cửa sổ

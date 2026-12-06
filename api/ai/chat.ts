@@ -3,6 +3,7 @@ import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/fireba
 import { getEffectiveUserLevel } from "../../src/types";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota";
+import { resolveSystemKeyBaseUrl } from "../_providers";
 
 let roundRobinCounter = 0;
 
@@ -21,6 +22,8 @@ const ALLOWED_MODELS = new Set([
   "gemini-2.5-flash",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
+  "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", // Coarena
+  "gemini-3-8-flash", "deepseek-v4-1-flash-1017", "kimi-k2-5", "qwen3-8-2-4t-a95b", "glm-5-3-flash", "grok-4-7", // Coarena
   ...String(process.env.SYSTEM_AI_ALLOWED_MODELS || "")
     .split(",")
     .map(m => m.trim())
@@ -167,8 +170,10 @@ export default async function handler(req: any, res: any) {
   const cappedMaxTokens = Math.min(requestedTokens, MAX_OUTPUT_TOKENS);
   const safeTemperature = typeof temperature === 'number' && Number.isFinite(temperature) ? Math.min(Math.max(temperature, 0), 2) : 0.2;
 
-  const selectedModel = model && ALLOWED_MODELS.has(model) ? model : DEFAULT_MODEL;
-  if (model && !ALLOWED_MODELS.has(model)) {
+  // Chấp nhận cả model dạng vendor/model của OpenRouter (vd. openai/gpt-4.1-mini): so khớp phần cuối sau dấu '/'
+  const modelAllowed = typeof model === 'string' && (ALLOWED_MODELS.has(model) || ALLOWED_MODELS.has(model.split('/').pop() || ''));
+  const selectedModel = modelAllowed ? model : DEFAULT_MODEL;
+  if (model && !modelAllowed) {
     console.warn(`[api/ai/chat] Model "${model}" không nằm trong danh sách cho phép, dùng ${DEFAULT_MODEL}.`);
   }
 
@@ -200,9 +205,16 @@ export default async function handler(req: any, res: any) {
 
   // v10.4: xin hạn mức (nguyên tử qua Firestore): tần suất / số yêu cầu đồng thời / token trong ngày
   const est = estimateTokens(messages, cappedMaxTokens);
-  // v10.6: báo giới hạn đồng thời cho trình duyệt (bộ điều tiết phía máy đặt trần theo số này, không đoán 8)
-  res.setHeader?.("X-AI-Concurrency-Limit", String(AI_MAX_CONCURRENT));
-  const ticket = await acquireQuota(adminDb, uid, est.total, { unlimitedDaily: isPrimaryAdmin });
+  const isAdmin = isPrimaryAdmin || userProfile?.role === 'admin';
+  const effectiveMaxConcurrent = isAdmin ? Math.max(AI_MAX_CONCURRENT, 200) : AI_MAX_CONCURRENT;
+  const effectiveRatePerMin = isAdmin ? Math.max(120, 1200) : undefined;
+  // v10.6: báo giới hạn đồng thời cho trình duyệt (bộ điều tiết phía máy đặt trần theo số này)
+  res.setHeader?.("X-AI-Concurrency-Limit", String(effectiveMaxConcurrent));
+  const ticket = await acquireQuota(adminDb, uid, est.total, {
+    unlimitedDaily: isPrimaryAdmin,
+    maxConcurrent: effectiveMaxConcurrent,
+    ratePerMin: effectiveRatePerMin,
+  });
   if (isDenied(ticket)) {
     res.setHeader?.("Retry-After", String(ticket.retryAfter));
     return res.status(429).json({ error: ticket.error, reason: ticket.reason });
@@ -227,8 +239,18 @@ export default async function handler(req: any, res: any) {
   // Chưa gọi được nhà cung cấp → không tính token; luồng bắt đầu → coi như đã tốn phần vào cho tới khi biết số thật
   usage = { input: 0, output: 0 };
   // 5. Execute Upstream Request with Key Rotation
-  const baseUrl = (process.env.SYSTEM_AI_BASE_URL || "https://api.shopaikey.com/v1").replace(/\/+$/, "");
-  const targetUrl = `${baseUrl}/chat/completions`;
+  const defaultBaseUrl = (process.env.SYSTEM_AI_BASE_URL || "https://api.shopaikey.com/v1").replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  // Mỗi key hệ thống có thể thuộc nhà cung cấp khác nhau (ShopAIKey/OpenRouter/Coarena/OpenAI/DeepSeek/Groq/Together/custom):
+  // ưu tiên `baseUrl` hoặc preset theo `provider` trên tài liệu key; để trống thì dùng mặc định của máy chủ.
+  const resolveKeyBaseUrl = (keyObj: any): string => resolveSystemKeyBaseUrl(keyObj) || defaultBaseUrl;
+  const providerHeadersFor = (base: string): Record<string, string> => {
+    let host = '';
+    try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
+    if (host === 'openrouter.ai') {
+      return { 'HTTP-Referer': process.env.SYSTEM_AI_HTTP_REFERER || String((req as any).headers?.origin || 'https://medi-trans-ai.vercel.app'), 'X-Title': 'MediTrans AI' };
+    }
+    return {};
+  };
   const isStream = Boolean(stream);
 
   let lastErrorMsg = "";
@@ -247,12 +269,15 @@ export default async function handler(req: any, res: any) {
 
     const maskedKey = apiKey.length >= 4 ? `...${apiKey.slice(-4)}` : "...";
 
+    const keyBaseUrl = resolveKeyBaseUrl(keyObj);
+    const targetUrl = `${keyBaseUrl}/chat/completions`;
     try {
       const upstreamRes = await fetch(targetUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
+          'Authorization': `Bearer ${apiKey}`,
+          ...providerHeadersFor(keyBaseUrl)
         },
         body: JSON.stringify(requestPayload),
         signal: abortController.signal
@@ -356,7 +381,7 @@ export default async function handler(req: any, res: any) {
   if (lastErrorMsg) console.warn(`[api/ai/chat] All system keys failed: ${lastErrorMsg}`);
   return res.status(502).json({
     error: allRejected
-      ? "Tất cả API Key hệ thống bị ShopAIKey từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
+      ? "Tất cả API Key hệ thống bị nhà cung cấp từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
       : "Tất cả các API Key hệ thống hiện đang bận hoặc quá tải. Vui lòng thử lại sau."
     // v10.3: không trả chi tiết lỗi upstream (lastErrorMsg chỉ ghi log)
   });
