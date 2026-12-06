@@ -6,9 +6,23 @@ import { dlog } from '../utils/dlog';
  * listing Drive files (Picker API/custom browser), and fetching file content for PDF rendering.
  */
 
-import { GoogleAuthProvider, signInWithPopup, linkWithPopup, reauthenticateWithPopup } from 'firebase/auth';
-import { auth } from '../firebase';
+import { initializeApp, getApps } from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  initializeAuth,
+  getAuth,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
+  type Auth,
+} from 'firebase/auth';
+import { auth, firebaseConfig } from '../firebase';
 import { getFileBufferCache, saveFileBufferCache } from './storageService';
+
+const DRIVE_TOKEN_STORAGE_KEY = 'google_drive_oauth_token';
+const DRIVE_TOKEN_EXP_STORAGE_KEY = 'google_drive_oauth_token_exp';
+const DRIVE_HELPER_APP_NAME = 'drive-oauth-helper';
 
 // Cache token in memory
 let cachedToken: string | null = null;
@@ -16,6 +30,28 @@ let tokenExpiresAt: number = 0;
 
 // Cache MediTrans AI folder ID in RAM and localStorage
 let cachedMediTransFolderId: string | null = null;
+
+function getDriveHelperAuth(): Auth {
+  const existingApp = getApps().find((a) => a.name === DRIVE_HELPER_APP_NAME);
+  const helperApp = existingApp || initializeApp(firebaseConfig, DRIVE_HELPER_APP_NAME);
+  try {
+    return initializeAuth(helperApp, {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(helperApp);
+  }
+}
+
+export function clearGoogleOAuthToken() {
+  cachedToken = null;
+  tokenExpiresAt = 0;
+  try {
+    sessionStorage.removeItem(DRIVE_TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+  } catch {}
+}
 
 export function getUserFolderStorageKey(): string {
   const user = auth.currentUser;
@@ -30,17 +66,47 @@ export function clearCachedMediTransFolderId() {
     if (user) {
       localStorage.removeItem(`meditrans_folder_id_${user.uid}`);
     }
-  } catch (e) {}
+  } catch {}
+}
+
+function formatDriveAuthError(error: any): string {
+  const code = String(error?.code || '');
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Cửa sổ đăng nhập Google đã bị đóng trước khi hoàn tất. Vui lòng thử lại.';
+    case 'auth/popup-blocked':
+      return 'Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép popup cho trang web này rồi thử lại.';
+    case 'auth/unauthorized-domain':
+      return `Tên miền "${hostname}" chưa được thêm vào Authorized domains trên Firebase Console (Authentication → Settings → Authorized domains).`;
+    case 'auth/user-cancelled':
+      return 'Bạn chưa cấp quyền truy cập Google Drive cho ứng dụng.';
+    case 'auth/operation-not-allowed':
+      return 'Phương thức đăng nhập Google chưa được bật trong Firebase Authentication.';
+    case 'auth/network-request-failed':
+    case 'auth/internal-error':
+      return 'Không thể mở khung xác thực Google (vui lòng kiểm tra mạng, trình chặn quảng cáo hoặc thử tải lại trang).';
+    default:
+      return error?.message || 'Không thể lấy mã truy cập Google Drive.';
+  }
 }
 
 /**
  * Connect to Google Drive via Firebase GoogleAuthProvider popup.
- * Preserves the existing authenticated user session (UID) when obtaining Drive scope.
+ * When an active Firebase user session already exists, uses an isolated in-memory
+ * secondary Auth instance so any Google Drive account can be authorized without
+ * triggering provider-already-linked, credential-already-in-use, or user-mismatch,
+ * and without altering the signed-in user's UID or Firestore session.
  */
 export async function connectGoogleDrive(): Promise<string> {
   const provider = new GoogleAuthProvider();
   provider.addScope('https://www.googleapis.com/auth/drive.file');
   provider.addScope('https://www.googleapis.com/auth/drive.readonly');
+  provider.setCustomParameters({
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+  });
 
   const activeUser = auth.currentUser;
 
@@ -49,53 +115,31 @@ export async function connectGoogleDrive(): Promise<string> {
 
     if (activeUser) {
       dlog(`[GoogleDriveService] Obtaining Drive access token for active user: ${activeUser.email} (UID: ${activeUser.uid})`);
-      
-      // Try linking Google Provider to current user
-      try {
-        const result = await linkWithPopup(activeUser, provider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        token = credential?.accessToken;
-      } catch (linkError: any) {
-        console.warn('[GoogleDriveService] linkWithPopup note:', linkError?.code || linkError?.message);
-        
-        // Extract OAuth token if credential was already linked or in use
-        const credential = GoogleAuthProvider.credentialFromError(linkError);
-        if (credential?.accessToken) {
-          token = credential.accessToken;
-        } else {
-          // Try reauthenticating current user
-          try {
-            const reauthResult = await reauthenticateWithPopup(activeUser, provider);
-            const reauthCred = GoogleAuthProvider.credentialFromResult(reauthResult);
-            token = reauthCred?.accessToken;
-          } catch (reauthErr: any) {
-            console.warn('[GoogleDriveService] reauthenticateWithPopup note:', reauthErr?.code || reauthErr?.message);
-            const fallbackCred = GoogleAuthProvider.credentialFromError(reauthErr);
-            token = fallbackCred?.accessToken;
-          }
-        }
-      }
-    }
-
-    // Only if no active user session exists, fall back to signInWithPopup
-    if (!token && !activeUser) {
+      const helperAuth = getDriveHelperAuth();
+      const result = await signInWithPopup(helperAuth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      token = credential?.accessToken;
+      await signOut(helperAuth).catch(() => {});
+    } else {
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       token = credential?.accessToken;
     }
 
     if (!token) {
-      throw new Error("Không thể lấy mã truy cập Google Drive.");
+      throw new Error('Google chưa trả về mã truy cập Drive. Vui lòng tích chọn đầy đủ quyền Google Drive trong cửa sổ xác nhận rồi thử lại.');
     }
 
     setGoogleOAuthToken(token);
     return token;
   } catch (error: any) {
-    console.error('[GoogleDriveService] OAuth Popup error:', error);
-    if (error.code === 'auth/popup-closed-by-user') {
-      throw new Error("Cửa sổ đăng nhập Google đã bị đóng. Vui lòng thử lại.");
+    console.error('[GoogleDriveService] OAuth Popup error:', error?.code || '', error);
+    const credToken = GoogleAuthProvider.credentialFromError(error)?.accessToken;
+    if (credToken) {
+      setGoogleOAuthToken(credToken);
+      return credToken;
     }
-    throw new Error(error.message || 'Lỗi kết nối tài khoản Google.');
+    throw new Error(formatDriveAuthError(error));
   }
 }
 
@@ -112,13 +156,20 @@ export async function getGoogleOAuthToken(forceInteractive = false): Promise<str
     return cachedToken;
   }
 
-  // Check sessionStorage
-  const savedToken = sessionStorage.getItem('google_drive_oauth_token');
-  if (savedToken) {
-    cachedToken = savedToken;
-    tokenExpiresAt = Date.now() + 3600 * 1000;
-    return savedToken;
-  }
+  // Check sessionStorage with saved expiry
+  try {
+    const savedToken = sessionStorage.getItem(DRIVE_TOKEN_STORAGE_KEY);
+    const savedExpRaw = sessionStorage.getItem(DRIVE_TOKEN_EXP_STORAGE_KEY);
+    const savedExp = savedExpRaw ? Number(savedExpRaw) : 0;
+    if (savedToken && (!savedExp || Date.now() < savedExp - 60000)) {
+      cachedToken = savedToken;
+      tokenExpiresAt = savedExp || (Date.now() + 55 * 60 * 1000);
+      return savedToken;
+    }
+    if (savedToken && savedExp && Date.now() >= savedExp - 60000) {
+      clearGoogleOAuthToken();
+    }
+  } catch {}
 
   // Check AI Studio Platform helper if available
   if (typeof window !== 'undefined' && (window as any).aistudio?.getOAuthToken) {
@@ -142,8 +193,11 @@ export async function getGoogleOAuthToken(forceInteractive = false): Promise<str
 
 export function setGoogleOAuthToken(token: string) {
   cachedToken = token;
-  tokenExpiresAt = Date.now() + 3600 * 1000;
-  sessionStorage.setItem('google_drive_oauth_token', token);
+  tokenExpiresAt = Date.now() + 55 * 60 * 1000;
+  try {
+    sessionStorage.setItem(DRIVE_TOKEN_STORAGE_KEY, token);
+    sessionStorage.setItem(DRIVE_TOKEN_EXP_STORAGE_KEY, String(tokenExpiresAt));
+  } catch {}
 }
 
 export interface DriveFileMetadata {
@@ -197,13 +251,13 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
       const isValid = await verifyFolder(savedFolderId);
       if (isValid) {
         cachedMediTransFolderId = savedFolderId;
-        try { localStorage.setItem(folderKey, savedFolderId); } catch (e) {}
+        try { localStorage.setItem(folderKey, savedFolderId); } catch {}
         return savedFolderId;
       } else {
         clearCachedMediTransFolderId();
       }
     }
-  } catch (e) {}
+  } catch {}
 
   const folderName = 'MediTrans AI';
 
@@ -223,16 +277,18 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
         cachedMediTransFolderId = folderId;
         try {
           localStorage.setItem(folderKey, folderId);
-        } catch (e) {}
+        } catch {}
         return folderId;
       }
     } else if (searchRes.status === 401) {
-      cachedToken = null;
-      sessionStorage.removeItem('google_drive_oauth_token');
+      clearGoogleOAuthToken();
       throw new Error("Phiên kết nối Google Drive đã hết hạn. Vui lòng kết nối lại.");
+    } else if (searchRes.status === 403) {
+      clearGoogleOAuthToken();
+      throw new Error("Tài khoản chưa được cấp quyền truy cập Google Drive. Vui lòng bấm 'Cấp quyền lại' và tích chọn các quyền Google Drive.");
     }
   } catch (err: any) {
-    if (err.message?.includes("Phiên kết nối")) throw err;
+    if (err.message?.includes("Phiên kết nối") || err.message?.includes("chưa được cấp quyền")) throw err;
     console.warn('[GoogleDriveService] Error searching folder:', err);
   }
 
@@ -254,9 +310,12 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
     const errText = await createRes.text().catch(() => '');
     console.error('[GoogleDriveService] Failed to create folder:', createRes.status, errText);
     if (createRes.status === 401) {
-      cachedToken = null;
-      sessionStorage.removeItem('google_drive_oauth_token');
+      clearGoogleOAuthToken();
       throw new Error("Phiên kết nối Google Drive đã hết hạn. Vui lòng kết nối lại.");
+    }
+    if (createRes.status === 403) {
+      clearGoogleOAuthToken();
+      throw new Error("Tài khoản chưa được cấp quyền tạo thư mục trên Google Drive. Vui lòng bấm 'Cấp quyền lại' và tích chọn quyền Google Drive.");
     }
     throw new Error('Không thể tạo thư mục "MediTrans AI" trên Google Drive');
   }
@@ -341,8 +400,7 @@ export async function uploadFileToDrive(
 
       // Token expired (401)
       if (response.status === 401) {
-        cachedToken = null;
-        sessionStorage.removeItem('google_drive_oauth_token');
+        clearGoogleOAuthToken();
         if (retryCount === 0) {
           dlog('[GoogleDriveService] Token expired, requesting interactive auth...');
           const newToken = await getGoogleOAuthToken(true);
@@ -401,7 +459,7 @@ export async function downloadDriveFileAsArrayBuffer(fileId: string): Promise<Ar
       signal: controllerA.signal
     });
     if (!res.ok) {
-      if (res.status === 401) cachedToken = null;
+      if (res.status === 401) clearGoogleOAuthToken();
       throw new Error(`Google CDN direct fetch failed with status ${res.status}`);
     }
     const buf = await res.arrayBuffer();
@@ -422,7 +480,7 @@ export async function downloadDriveFileAsArrayBuffer(fileId: string): Promise<Ar
       // v10.3: chỉ xoá token Google khi máy chủ báo lỗi token Google (không phải lỗi token Firebase)
       if (res.status === 401) {
         const body = await res.json().catch(() => null);
-        if (body?.code === 'AUTH_GOOGLE') cachedToken = null;
+        if (body?.code === 'AUTH_GOOGLE') clearGoogleOAuthToken();
       }
       throw new Error(`Server streaming proxy fetch failed with status ${res.status}`);
     }
@@ -521,7 +579,12 @@ export async function listUserDriveFiles(searchQuery = ''): Promise<DriveFileMet
 
   if (!response.ok) {
     if (response.status === 401) {
-      cachedToken = null;
+      clearGoogleOAuthToken();
+      throw new Error("Phiên kết nối Google Drive đã hết hạn. Vui lòng kết nối lại.");
+    }
+    if (response.status === 403) {
+      clearGoogleOAuthToken();
+      throw new Error("Tài khoản chưa được cấp đủ quyền Google Drive. Vui lòng bấm 'Cấp quyền lại' và tích chọn các quyền Google Drive.");
     }
     throw new Error(`Không thể lấy danh sách tệp Google Drive (${response.status})`);
   }

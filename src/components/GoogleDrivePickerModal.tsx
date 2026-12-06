@@ -184,11 +184,15 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
             </div>
             <button 
               onClick={async () => {
+                setLoading(true);
+                setError(null);
                 try {
                   await connectGoogleDrive();
-                  fetchDriveFiles();
+                  await fetchDriveFiles();
                 } catch (e: any) {
                   setError(e.message);
+                } finally {
+                  setLoading(false);
                 }
               }}
               className="px-3 py-1 bg-rose-600 text-white text-[10px] font-bold rounded-lg hover:bg-rose-700 transition-all shrink-0"

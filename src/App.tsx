@@ -13,7 +13,7 @@ import { Logo, LogoWithText } from './components/Logo';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
-import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, connectGoogleDrive, getOrCreateMediTransFolder, clearCachedMediTransFolderId, DriveFileMetadata } from './services/googleDriveService';
+import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMediTransFolder, clearCachedMediTransFolderId, DriveFileMetadata } from './services/googleDriveService';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
@@ -1598,6 +1598,7 @@ export default function App() {
       } else {
         setUserRole(null);
         setShowAdminPanel(false);
+        clearGoogleOAuthToken();
       }
     });
     return () => unsubscribe();
@@ -1843,6 +1844,7 @@ export default function App() {
       const provider = new GoogleAuthProvider();
       provider.addScope('https://www.googleapis.com/auth/drive.readonly');
       provider.addScope('https://www.googleapis.com/auth/drive.file');
+      provider.setCustomParameters({ include_granted_scopes: 'true' });
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 
@@ -1879,7 +1881,8 @@ export default function App() {
     } catch (error: any) {
       console.error("Google auth failed:", error);
       if (error.code === 'auth/unauthorized-domain') {
-        setAuthError("Tên miền này chưa được ủy quyền trên Firebase Console (thêm meditrans.vercel.app vào Authorized domains).");
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
+        setAuthError(`Tên miền "${currentHost}" chưa được ủy quyền trên Firebase Console (Authentication → Settings → Authorized domains).`);
       } else {
         setAuthError(`Đăng nhập Google thất bại: ${error.message || 'Lỗi không xác định'}`);
       }
@@ -1981,6 +1984,8 @@ export default function App() {
     try {
       await signOut(auth);
       localStorage.removeItem('mediTrans_selectedKeyId');
+      clearGoogleOAuthToken();
+      clearCachedMediTransFolderId();
       setSelectedKeyId(null);
       clearActiveDocSession();
       clearFile();
