@@ -29,10 +29,25 @@ import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments 
 import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
 const PDFJS_VERSION = '3.11.174';
-const PDFJS_WORKER_URL = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
-const PDFJS_CMAP_URL = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/cmaps/`;
+const PDFJS_WORKER_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.js`;
+const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
 
 pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+
+const loadPdfSafe = async (docParams: any) => {
+  try {
+    const task = pdfjs.getDocument(docParams);
+    return await task.promise;
+  } catch (err: any) {
+    if (err?.message?.includes('worker') || err?.message?.includes('fake worker') || err?.message?.includes('Cannot load script')) {
+      console.warn("[MediTrans AI] Worker load failed, retrying with workerDisabled = true...", err);
+      (pdfjs.GlobalWorkerOptions as any).workerDisabled = true;
+      const fallbackTask = pdfjs.getDocument(docParams);
+      return await fallbackTask.promise;
+    }
+    throw err;
+  }
+};
 
 // v10.3: tuỳ chọn chung cho MỌI pdfjs.getDocument — tắt eval (CVE-2024-4367 của pdf.js 3.11.174: PDF độc có thể chạy mã qua font)
 const PDFJS_SAFE_OPTIONS = { isEvalSupported: false } as const;
@@ -1027,15 +1042,13 @@ export default function App() {
       
       dlog(`[MediTrans AI] Loading local PDF: ${localFile.name}`);
 
-      const loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+      const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
         url,
         cMapUrl: PDFJS_CMAP_URL,
         cMapPacked: true,
         disableAutoFetch: false,
         disableStream: false,
       });
-
-      const pdf = await loadingTask.promise;
       // v10.3: người dùng đã mở tài liệu khác trong lúc tải → bỏ bản này
       if (fileIdRef.current !== gen) { pdf.destroy().catch(() => {}); return; }
       setPdfDoc(pdf);
@@ -1794,12 +1807,11 @@ export default function App() {
           setFileOwnerId(auth.currentUser?.uid || null);
           setIsLocalOnly(true);
           try {
-            const loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+            const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
               data: activeSession.fileBuffer.slice(0), // pdf.js chuyển (detach) buffer sang worker → đưa bản sao, giữ bản gốc để lưu phiên
               cMapUrl: PDFJS_CMAP_URL,
               cMapPacked: true,
             });
-            const pdf = await loadingTask.promise;
             if (isSubscribed) {
               setPdfDoc(pdf);
               setNumPages(pdf.numPages);
@@ -2988,14 +3000,13 @@ export default function App() {
     try {
       dlog(`[MediTrans AI] Loading PDF document: ${fileData.name}`);
       setCurrentFileName(fileData.name);
-      let loadingTask;
-
+      let pdf;
       if (fileData.driveFileId) {
         // Fetch ArrayBuffer directly from Google Drive API
         const arrayBuffer = await downloadDriveFileAsArrayBuffer(fileData.driveFileId);
         activeFileBufferRef.current = arrayBuffer;
         activeFileDataRef.current = fileData;
-        loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+        pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
           data: arrayBuffer.slice(0), // bản sao: pdf.js detach buffer → lưu phiên lỗi DataCloneError
           cMapUrl: PDFJS_CMAP_URL,
           cMapPacked: true,
@@ -3008,7 +3019,7 @@ export default function App() {
           throw new Error("Liên kết tải tệp không hợp lệ (chỉ chấp nhận Google Drive / Firebase Storage).");
         }
         setFileUrl(fileData.downloadUrl);
-        loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+        pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
           url: fileData.downloadUrl,
           cMapUrl: PDFJS_CMAP_URL,
           cMapPacked: true,
@@ -3018,8 +3029,6 @@ export default function App() {
       } else {
         throw new Error("Không tìm thấy thông tin tệp trên Google Drive.");
       }
-
-      const pdf = await loadingTask.promise;
       // v10.3: đã mở tài liệu khác trong lúc tải → bỏ bản này
       if (fileIdRef.current !== gen) { pdf.destroy().catch(() => {}); return; }
       setPdfDoc(pdf);
@@ -3083,15 +3092,13 @@ export default function App() {
       activeFileBufferRef.current = arrayBuffer;
       activeDriveFileRef.current = driveFile;
       
-      const loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+      const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
         data: arrayBuffer.slice(0), // bản sao: pdf.js detach buffer → lưu phiên lỗi DataCloneError
         cMapUrl: PDFJS_CMAP_URL,
         cMapPacked: true,
         disableAutoFetch: false,
         disableStream: false,
       });
-
-      const pdf = await loadingTask.promise;
       // v10.3: đã mở tài liệu khác trong lúc tải → bỏ bản này
       if (fileIdRef.current !== gen) { pdf.destroy().catch(() => {}); return; }
       setPdfDoc(pdf);
@@ -3235,7 +3242,7 @@ export default function App() {
         
         dlog(`[MediTrans AI] Loading PDF: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`);
 
-        const loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+        const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
           url,
           // Use cdnjs for cmaps as well for high performance
           cMapUrl: PDFJS_CMAP_URL,
@@ -3243,8 +3250,6 @@ export default function App() {
           disableAutoFetch: false,
           disableStream: false,
         });
-
-        const pdf = await loadingTask.promise;
         if (fileIdRef.current !== gen) { pdf.destroy().catch(() => {}); return; } // v10.3
         setPdfDoc(pdf);
         setNumPages(pdf.numPages);
@@ -3255,12 +3260,11 @@ export default function App() {
         try {
           // Fallback: Read as ArrayBuffer (more stable on some mobile browsers)
           const arrayBuffer = await selectedFile.arrayBuffer();
-          const loadingTask = pdfjs.getDocument({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
+          const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
             data: arrayBuffer,
             cMapUrl: PDFJS_CMAP_URL,
             cMapPacked: true,
           });
-          const pdf = await loadingTask.promise;
           if (fileIdRef.current !== gen) { pdf.destroy().catch(() => {}); return; } // v10.3
           setPdfDoc(pdf);
           setNumPages(pdf.numPages);
