@@ -1,4 +1,3 @@
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 import { dlog } from '../utils/dlog';
 import { TranslationService, TranslationOptions } from "./translationService";
 import { cleanLatex } from "../utils/textFormatting";
@@ -18,7 +17,7 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * v10.6 — Bộ điều tiết chung cho MỌI yêu cầu gửi qua proxy (ShopAIKey / key hệ thống /api/ai/chat), kiểu AIMD:
+ * v10.6 — Bộ điều tiết chung cho MỌI yêu cầu gửi qua Proxy Engine (Đa nhà cung cấp / key hệ thống /api/ai/chat), kiểu AIMD:
  *  - Trần = giới hạn đồng thời server báo trong header "X-AI-Concurrency-Limit" (key hệ thống), không có thì 6.
  *    Ô "Số yêu cầu đồng thời" trong Cài đặt chỉ được hạ trần này, không vượt quá server.
  *  - Bắt đầu 3, tăng 1 sau mỗi 3 lần trả lời tốt (tăng nhanh khi chưa từng bị 429).
@@ -404,7 +403,7 @@ export class GeminiService implements TranslationService {
     dlog(`[MediTrans] GeminiService: ${this.apiKeys.length} keys loaded. Model: ${this.modelName}`);
   }
 
-  /** Loại key theo kho key của người dùng (nhãn "Google Gemini" / "ShopAIKey" lúc thêm key). */
+  /** Loại key theo kho key của người dùng ("Google Gemini Free" / "Proxy / Hệ thống"). */
   private static keyTypes = new Map<string, 'proxy' | 'google'>();
   /** Ghi nhận loại key từ kho key (gọi mỗi khi danh sách key thay đổi) → mọi nơi nhận diện key thống nhất. */
   public static registerKeyTypes(list: { value?: string; isProxy: boolean }[]) {
@@ -418,9 +417,9 @@ export class GeminiService implements TranslationService {
     if (!key) return false;
     const clean = key.trim();
     if (clean === 'system_proxy') return true;
-    // Key Google (AIzaSy…) LUÔN gọi thẳng Google, kể cả khi lỡ gắn nhãn ShopAIKey
+    // Key Google Gemini miễn phí (AIzaSy…) LUÔN chạy qua /api/ai/gemini (Gemini 4 Hydrogen)
     if (clean.startsWith('AIzaSy')) return false;
-    // v8.5: web chỉ dùng ShopAIKey → mọi key không phải AIzaSy… đều gọi qua ShopAIKey (không phụ thuộc tiền tố sk-)
+    // Mọi key không phải AIzaSy… là key Proxy Engine (ShopAIKey, OpenRouter, Coarena, OpenAI, Custom...)
     return true;
   }
 
@@ -433,25 +432,25 @@ export class GeminiService implements TranslationService {
     return msg.slice(0, 200);
   }
 
-  /** Phân loại lỗi ShopAIKey: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
+  /** Phân loại lỗi Proxy Engine: key sai/bị khoá, hết lượt/bận, model không có, hay lỗi khác. */
   public static classifyProxyError(msg: string): { kind: 'key' | 'quota' | 'model' | 'level' | 'other'; text: string } {
     const m = String(msg || '');
     const code = Number((m.match(/\((\d{3})\)/) || [])[1] || 0);
     if (/Level 2|bị khóa|đăng nhập/i.test(m)) return { kind: 'level', text: m.slice(0, 200) };
     if (/Token xác thực|Thiếu token/i.test(m)) return { kind: 'level', text: 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại.' };
     if (/chưa có API Key khả dụng/i.test(m)) { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
-    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key ShopAIKey nào đang bật (Quản trị viên cần thêm/bật key).' };
-    if (/bị ShopAIKey từ chối/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị ShopAIKey từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
+    if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key nào đang bật (Quản trị viên cần thêm/bật key).' };
+    if (/từ chối/i.test(m) && /kho key hệ thống/i.test(m)) return { kind: 'other', text: 'Tất cả key trong kho key hệ thống bị nhà cung cấp AI từ chối (sai key / hết số dư) — Quản trị viên cần kiểm tra.' };
     if (/Firebase Admin|Service Account/i.test(m)) return { kind: 'other', text: 'Máy chủ chưa cấu hình Firebase Admin — key hệ thống chưa chạy được.' };
     if (code === 401 || code === 403 || /invalid.{0,20}(api.?key|token)|incorrect api key|unauthori[sz]ed|api key.{0,20}(invalid|disabled|expired)/i.test(m))
-      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn trên ShopAIKey (${code || 'từ chối'}).` };
+      return { kind: 'key', text: `Key sai, đã bị khoá hoặc hết hạn trên nhà cung cấp AI (${code || 'từ chối'}).` };
     if (code === 402 || /insufficient|quota|balance|credit|số dư/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức trên ShopAIKey.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng đã hết số dư / hạn mức trên nhà cung cấp AI.' };
     if (code === 429 || code >= 500 || /bận|quá tải|overload|rate.?limit/i.test(m))
-      return { kind: 'quota', text: 'Key hợp lệ nhưng ShopAIKey đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
+      return { kind: 'quota', text: 'Key hợp lệ nhưng nhà cung cấp AI đang bận / hết lượt tạm thời. Thử lại sau ít phút.' };
     if (code === 404 || /model.{0,40}(not.?found|not exist|unavailable|không có)|PROXY_MODEL_UNAVAILABLE/i.test(m))
       return { kind: 'model', text: `Key hợp lệ nhưng model dịch không dùng được với key này (${m.slice(0, 120)}).` };
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được ShopAIKey (lỗi mạng hoặc sai Base URL).' };
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return { kind: 'other', text: 'Không kết nối được Proxy Engine (lỗi mạng hoặc sai Base URL).' };
     return { kind: 'other', text: m.slice(0, 200) || 'Lỗi không xác định' };
   }
 
@@ -483,7 +482,7 @@ export class GeminiService implements TranslationService {
       : { chars: 3500, blocks: 40, parallel: Math.min(cap, 6) };
   }
 
-  /** Có key nào đi qua proxy (ShopAIKey / key hệ thống) không → dịch hàng loạt phải giới hạn số luồng. */
+  /** Có key nào đi qua Proxy Engine (Đa nhà cung cấp / key hệ thống) không → dịch hàng loạt điều chỉnh số luồng theo cấu hình Proxy. */
   public usesProxy(): boolean {
     return this.apiKeys.some(k => this.isCurrentKeyProxy(k));
   }
@@ -531,19 +530,9 @@ export class GeminiService implements TranslationService {
 
     await this.waitForKeyRateLimit(key);
     
-    try {
-      const isProxy = this.isCurrentKeyProxy(key);
-      // Ghi đúng model THỰC SỰ được gửi (trước đây in tên engine lưu trong máy, vd. "gemini-flash-lite-latest", gây hiểu nhầm)
-      dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'ShopAIKey/Proxy' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
-      if (isProxy) {
-        return { ai: null, key };
-      }
-      const ai = new GoogleGenerativeAI(key);
-      return { ai, key };
-    } catch (e) {
-      console.error("[MediTrans] Failed to initialize GoogleGenAI with key:", key.substring(key.length - 4), e);
-      throw e;
-    }
+    const isProxy = this.isCurrentKeyProxy(key);
+    dlog(`[MediTrans] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini 4 Hydrogen'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+    return { ai: null, key };
   }
 
   private async waitForKeyRateLimit(key: string): Promise<void> {
@@ -583,14 +572,13 @@ export class GeminiService implements TranslationService {
     return true;
   }
 
-  /* ---------------- ShopAIKey / proxy: chọn model ---------------- */
+  /* ---------------- Proxy Engine (Đa nhà cung cấp) / key hệ thống: chọn model ---------------- */
 
   /**
-   * v8.0 — model cho ShopAIKey / key hệ thống, chọn theo CHỨC NĂNG (không theo tên engine cũ lưu trong máy):
-   *  - Dịch thường + dịch giữ định dạng: gpt-4.1-mini
+   * Model cho Proxy Engine / key hệ thống, chọn theo CHỨC NĂNG:
+   *  - Dịch thường + dịch giữ định dạng: gpt-4.1-mini / gpt-4.1-nano
    *  - OCR (đọc ảnh trang scan / chữ trong hình / nhận diện cột): gemini-3.1-flash-lite
-   * Ô "Model Proxy" trong Cài đặt: ô Dịch thường ghi đè cho dịch thường, ô Chuyên sâu ghi đè cho chuyên sâu.
-   * Dịch giữ định dạng và OCR luôn cố định (JSON / toạ độ khung ổn định, không bị cài đặt cũ làm hỏng).
+   * Ô cấu hình trong Proxy Engine (Level 2 & Level 3) cho phép tự chọn model theo từng chức năng.
    */
   
   public static readonly PROXY_NORMAL_MODEL = 'gpt-4.1-mini';
@@ -636,94 +624,43 @@ export class GeminiService implements TranslationService {
     return false;
   }
 
-  /**
-   * Tên model gửi cho Google. Trước đây MỌI lựa chọn đều bị đổi thành "gemini-3.6-flash" → key Google không có
-   * quyền dùng model này (403 PERMISSION_DENIED) thì hỏng hết, kể cả khi người dùng chọn Flash-Lite.
-   * Nay giữ đúng model đã chọn; model không dùng được với key thì tự chuyển sang model dự phòng (xem googleModel()).
-   */
-  public mapModelForGoogle(modelName?: string): string {
-    const clean = (modelName || '').toLowerCase().trim();
-    if (!clean || clean === 'gemini' || clean === 'shopaikey' || clean === 'openai' || clean === 'gemini-flash') {
-      return 'gemini-2.5-flash-lite';
-    }
-    if (clean.startsWith('gemini-') || clean.startsWith('models/gemini-')) return clean.replace(/^models\//, '');
-    return 'gemini-2.5-flash-lite';
+  public static readonly GEMINI_FREE_MODEL = 'gemini-4-hydrogen';
+
+  public mapModelForGoogle(_modelName?: string): string {
+    return GeminiService.GEMINI_FREE_MODEL;
   }
 
-  /* ---------------- Key Google: chọn model theo từng key, tự chuyển model khi bị từ chối ---------------- */
+  /* ---------------- Key Google Gemini Free: chạy server-side qua Gemini 4 Hydrogen ---------------- */
 
-  /** Model dự phòng khi model đã chọn không dùng được với key (403/404): ổn định, có ở gói miễn phí. */
-  private static readonly GOOGLE_FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
-  /** key|model đã chọn → model thực sự dùng được với key đó (ghi nhớ trong phiên và localStorage). */
-  private static googleModelOverride: Map<string, string> = (() => {
-    const m = new Map<string, string>();
-    try {
-      const raw = typeof window !== 'undefined' ? localStorage.getItem('mediTrans_googleModelOverride') : null;
-      if (raw) Object.entries(JSON.parse(raw) as Record<string, string>).forEach(([k, v]) => m.set(k, v));
-    } catch { /* ignore */ }
-    return m;
-  })();
-  private static googleModelDenied = new Map<string, Set<string>>();
-  /** Key bị Google từ chối hẳn (key sai / hết hiệu lực / mọi model đều bị từ chối) → bỏ qua lâu. */
   private static deadKeys = new Map<string, number>();
 
-  private static overrideKey(key: string, base: string) { return `${key.slice(-12)}|${base}`; }
-
-  private static saveOverrides() {
-    try {
-      const obj: Record<string, string> = {};
-      GeminiService.googleModelOverride.forEach((v, k) => { obj[k] = v; });
-      if (typeof window !== 'undefined') localStorage.setItem('mediTrans_googleModelOverride', JSON.stringify(obj));
-    } catch { /* ignore */ }
-  }
-
-  /** Model sẽ dùng cho key Google này (model đã chọn, hoặc model dự phòng đã xác nhận dùng được). */
-  public googleModel(key: string, requested?: string): string {
-    const base = this.mapModelForGoogle(requested || this.modelName);
-    return GeminiService.googleModelOverride.get(GeminiService.overrideKey(key, base)) ?? base;
+  /** Model sẽ dùng cho key Google Gemini miễn phí: luôn dùng Gemini 4 Hydrogen qua máy chủ. */
+  public googleModel(_key: string, _requested?: string): string {
+    return GeminiService.GEMINI_FREE_MODEL;
   }
 
   /** Phân loại lỗi Google: model không dùng được / key hỏng / hết hạn mức / khác. */
   public static classifyGoogleError(error: any): 'model' | 'key' | 'quota' | 'other' {
     const msg = String(error?.message || error || '').toLowerCase();
-    if (/api_key_invalid|api key not valid|api key expired|key expired|reported as leaked|api_key_service_blocked|consumer_suspended|billing/.test(msg)) return 'key';
+    if (/api_key_invalid|api key not valid|api key expired|key expired|reported as leaked|api_key_service_blocked|consumer_suspended|billing|bắt đầu bằng aizas/i.test(msg)) return 'key';
     if (/429|quota|resource_exhausted|rate limit/.test(msg)) return 'quota';
     if (/\b404\b|not found|is not supported|not supported for|unsupported model|not available|permission_denied|\b403\b|denied access|does not have access|no access/.test(msg)) return 'model';
     return 'other';
   }
 
-  /**
-   * Lỗi do model không dùng được với key → chuyển sang model dự phòng kế tiếp, trả về true để gọi lại ngay.
-   * Hết model dự phòng → false (để xử lý như key hỏng).
-   */
-  private handleGoogleModelError(key: string, requested: string | undefined, error: any): boolean {
-    if (GeminiService.classifyGoogleError(error) !== 'model') return false;
-    const base = this.mapModelForGoogle(requested || this.modelName);
-    const cur = this.googleModel(key, requested);
-    const denied = GeminiService.googleModelDenied.get(key) || new Set<string>();
-    denied.add(cur);
-    GeminiService.googleModelDenied.set(key, denied);
-    const next = [base, ...GeminiService.GOOGLE_FALLBACK_MODELS].find(m => !denied.has(m));
-    if (!next) return false;
-    GeminiService.googleModelOverride.set(GeminiService.overrideKey(key, base), next);
-    GeminiService.saveOverrides();
-    console.warn(`[MediTrans] Key ...${key.slice(-4)} không dùng được model ${cur} → chuyển sang ${next}.`);
-    return true;
+  private handleGoogleModelError(_key: string, _requested: string | undefined, _error: any): boolean {
+    return false;
   }
 
-  /**
-   * Key Google bị từ chối hẳn (key sai/hết hiệu lực, hoặc mọi model đều bị từ chối): bỏ qua 10 phút.
-   * Không còn key nào khác → báo lỗi rõ ràng ngay (trước đây thử lại 6 lần vô ích rồi mới báo lỗi khó hiểu).
-   */
   private failGoogleKey(key: string, error: any): void {
     GeminiService.deadKeys.set(key, Date.now() + 10 * 60 * 1000);
     const alive = this.apiKeys.filter(k => !this.isKeyDead(k));
     if (alive.length === 0) {
       const raw = String(error?.message || error || '');
       const code = GeminiService.shortGoogleError(raw);
-      throw new Error(`Key Google ...${key.slice(-4)} bị Google từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, dự án của key đã bật "Generative Language API", hoặc dùng key khác / ShopAIKey.`);
+      throw new Error(`Key Google Gemini ...${key.slice(-4)} bị từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, đã bật "Generative Language API", hoặc dùng key khác.`);
     }
-    console.warn(`[MediTrans] Key ...${key.slice(-4)} bị Google từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
+    console.warn(`[MediTrans] Key Google ...${key.slice(-4)} bị từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
   }
 
   private isKeyDead(key: string): boolean {
@@ -733,10 +670,6 @@ export class GeminiService implements TranslationService {
     return true;
   }
 
-  /**
-   * Xử lý chung lỗi của lệnh gọi Google: trả về 'retry' (gọi lại ngay, không tính lượt), hoặc 'continue'
-   * (đã xử lý key hỏng, chuyển key khác), hoặc 'default' (để vòng thử lại xử lý như cũ: hạn mức, mạng…).
-   */
   private onGoogleError(key: string, requested: string | undefined, error: any): 'retry' | 'continue' | 'default' {
     if (this.handleGoogleModelError(key, requested, error)) return 'retry';
     const kind = GeminiService.classifyGoogleError(error);
@@ -744,21 +677,178 @@ export class GeminiService implements TranslationService {
     return 'default';
   }
 
-  /** Gọi Google một lần với tự chuyển model khi bị từ chối (dùng cho các lệnh không có vòng thử lại riêng). */
-  private async withGoogleModel<T>(key: string, requested: string | undefined, fn: (model: string) => Promise<T>): Promise<T> {
-    for (let i = 0; i < 6; i++) {
-      const model = this.googleModel(key, requested);
+  private async *callGeminiBackendStream(
+    key: string,
+    opts: {
+      systemInstruction?: string;
+      prompt: string;
+      imageBase64?: string;
+      thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+      kind?: string;
+    },
+    signal?: AbortSignal
+  ): AsyncGenerator<string> {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 4 Hydrogen).");
+    }
+    const token = await currentUser.getIdToken();
+    const t0 = Date.now();
+    const rec = (status: number | string, extra: Partial<{ finish: string }> = {}) =>
+      recordAiCall({
+        t: t0,
+        page: pageOfSignal(signal),
+        kind: opts.kind || 'dich-thuong',
+        model: GeminiService.GEMINI_FREE_MODEL,
+        status,
+        ms: Date.now() - t0,
+        ...extra,
+      });
+
+    let response: Response;
+    try {
+      response = await fetch('/api/ai/gemini', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'x-gemini-api-key': key.trim(),
+        },
+        body: JSON.stringify({
+          prompt: opts.prompt,
+          systemInstruction: opts.systemInstruction,
+          imageBase64: opts.imageBase64,
+          thinkingLevel: opts.thinkingLevel || 'LOW',
+          stream: true,
+        }),
+        signal,
+      });
+    } catch (e) {
+      if (!signal?.aborted) rec('mang');
+      throw e;
+    }
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      rec(response.status);
+      let msg = errText;
       try {
-        return await fn(model);
-      } catch (e) {
-        if (GeminiService.handleThinkingError(model, e)) continue;
-        if (this.handleGoogleModelError(key, requested, e)) continue;
-        const kind = GeminiService.classifyGoogleError(e);
-        if (kind === 'key' || kind === 'model') this.failGoogleKey(key, e);
-        throw e;
+        const j = JSON.parse(errText);
+        if (j?.error) msg = String(j.error);
+      } catch { /* ignore */ }
+      throw new Error(`Gemini 4 Hydrogen (${response.status}): ${msg}`);
+    }
+
+    if (!response.body) throw new Error('Response body is empty');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let sFinish = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') {
+          rec(200, { finish: sFinish });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(payload);
+          if (parsed?.error) {
+            rec(parsed?.upstreamStatus || 502);
+            throw new Error(String(parsed.error));
+          }
+          if (parsed?.finishReason) sFinish = String(parsed.finishReason);
+          if (parsed?.text) yield String(parsed.text);
+        } catch (parseErr: any) {
+          if (parseErr?.message && payload.includes('"error"')) throw parseErr;
+        }
       }
     }
-    throw new Error('Không tìm được model Gemini dùng được với key này.');
+    rec(200, { finish: sFinish });
+  }
+
+  private async callGeminiBackendNonStream(
+    key: string,
+    opts: {
+      systemInstruction?: string;
+      prompt: string;
+      imageBase64?: string;
+      thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+      responseMimeType?: 'application/json' | 'text/plain';
+      responseSchema?: Record<string, any>;
+      kind?: string;
+    },
+    signal?: AbortSignal,
+    meta?: { finish?: string }
+  ): Promise<string> {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 4 Hydrogen).");
+    }
+    const token = await currentUser.getIdToken();
+    const t0 = Date.now();
+    const rec = (status: number | string, extra: Partial<{ finish: string }> = {}) =>
+      recordAiCall({
+        t: t0,
+        page: pageOfSignal(signal),
+        kind: opts.kind || 'dich-thuong',
+        model: GeminiService.GEMINI_FREE_MODEL,
+        status,
+        ms: Date.now() - t0,
+        ...extra,
+      });
+
+    let response: Response;
+    try {
+      response = await fetch('/api/ai/gemini', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'x-gemini-api-key': key.trim(),
+        },
+        body: JSON.stringify({
+          prompt: opts.prompt,
+          systemInstruction: opts.systemInstruction,
+          imageBase64: opts.imageBase64,
+          thinkingLevel: opts.thinkingLevel || 'LOW',
+          responseMimeType: opts.responseMimeType,
+          responseSchema: opts.responseSchema,
+          stream: false,
+        }),
+        signal,
+      });
+    } catch (e) {
+      if (!signal?.aborted) rec('mang');
+      throw e;
+    }
+
+    const rawText = await response.text().catch(() => '');
+    if (!response.ok) {
+      rec(response.status);
+      let msg = rawText;
+      let upstreamStatus: number | undefined;
+      try {
+        const j = JSON.parse(rawText);
+        if (j?.error) msg = String(j.error);
+        if (j?.upstreamStatus) upstreamStatus = Number(j.upstreamStatus);
+      } catch { /* ignore */ }
+      throw new Error(`Gemini 4 Hydrogen (${upstreamStatus || response.status}): ${msg}`);
+    }
+
+    let data: any = null;
+    try { data = JSON.parse(rawText); } catch { /* ignore */ }
+    const finish = String(data?.finishReason || '');
+    if (meta) meta.finish = finish;
+    rec(200, { finish });
+    return String(data?.text || '');
   }
 
   private getProxyBaseUrl(): string {
@@ -857,7 +947,7 @@ export class GeminiService implements TranslationService {
     if (!response.ok) {
       const errText = await response.text();
       rec(response.status);
-      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
+      // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] AI Pool"
       if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
       if (response.status === 403 && key.trim() === 'system_proxy') {
         throw new Error(GeminiService.systemProxyError(errText));
@@ -1020,10 +1110,10 @@ export class GeminiService implements TranslationService {
       if (!response.ok) {
         const errText = await response.text();
         rec(response.status);
-        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] ShopAIKey"
+        // Kho key hệ thống trống / đã bị tắt → báo giao diện cập nhật trạng thái "[Hệ thống] AI Pool"
         if (response.status === 503 && key.trim() === 'system_proxy') { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
         if (response.status === 403 && key.trim() === 'system_proxy') {
-          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key ShopAIKey bị từ chối) thay vì luôn báo "chưa đủ Level"
+          // Báo đúng lý do máy chủ trả về (chưa đủ Level / bị khoá / key hệ thống bị từ chối) thay vì luôn báo "chưa đủ Level"
           throw new Error(GeminiService.systemProxyError(errText));
         }
         if (response.status === 400 && GeminiService.negotiateReasoning(mappedModel, body.reasoning_effort, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (400): đổi mức suy nghĩ`);
@@ -1050,83 +1140,61 @@ export class GeminiService implements TranslationService {
     return data.choices?.[0]?.message?.content || "";
   }
 
-  /**
-   * Thử một key Google lần lượt với model đã chọn rồi các model dự phòng. Ghi nhớ model dùng được cho key
-   * (để dịch thật dùng đúng model đó). Trả về loại kết quả để phân biệt key hỏng với key chỉ tạm hết lượt.
-   */
-  private async probeGoogleKey(cleanKey: string, prompt: string): Promise<{ ok: boolean; model?: string; text?: string; kind?: string; error?: string }> {
-    const ai = new GoogleGenerativeAI(cleanKey);
-    const base = this.mapModelForGoogle(this.modelName);
-    const candidates = Array.from(new Set([base, ...GeminiService.GOOGLE_FALLBACK_MODELS]));
-    let lastErr: any = null;
-    let sawQuota = false;
-    for (const model of candidates) {
-      try {
-        const genModel = ai.getGenerativeModel({ model, generationConfig: GeminiService.genConfig(model, { temperature: 0, maxOutputTokens: 256 }) });
-        const res = await genModel.generateContent(prompt);
-        const text = (await res.response).text()?.trim();
-        const ok = GeminiService.overrideKey(cleanKey, base);
-        if (model !== base) GeminiService.googleModelOverride.set(ok, model); else GeminiService.googleModelOverride.delete(ok);
-        GeminiService.saveOverrides();
-        GeminiService.deadKeys.delete(cleanKey);
-        GeminiService.googleModelDenied.delete(cleanKey);
-        return { ok: true, model, text };
-      } catch (e: any) {
-        lastErr = e;
-        if (GeminiService.handleThinkingError(model, e)) {
-          try { // thử lại ngay một lần không kèm tham số thinking
-            const genModel = ai.getGenerativeModel({ model, generationConfig: { temperature: 0, maxOutputTokens: 256 } });
-            const text = (await (await genModel.generateContent(prompt)).response).text()?.trim();
-            return { ok: true, model, text };
-          } catch (e2) { lastErr = e2; }
-        }
-        const kind = GeminiService.classifyGoogleError(lastErr);
-        if (kind === 'quota') { sawQuota = true; continue; } // model này hết lượt → thử model khác
-        if (kind === 'model') continue;
-        return { ok: false, kind, error: String(lastErr?.message || lastErr) };
-      }
-    }
-    return { ok: false, kind: sawQuota ? 'quota' : GeminiService.classifyGoogleError(lastErr), error: String(lastErr?.message || lastErr || '') };
-  }
-
-  /** "[GoogleGenerativeAI Error]: … [403 Forbidden] Permission denied…" → "403 Forbidden: Permission denied…" */
   private static shortGoogleError(raw: string): string {
     const m = raw.match(/\[(\d{3})\s*([^\]]*)\]\s*([^\[]{0,140})/);
     if (!m) return raw.slice(0, 140);
     return `${m[1]}${m[2] ? ' ' + m[2].trim() : ''}${m[3].trim() ? ': ' + m[3].trim() : ''}`;
   }
 
-  /** Lỗi key → câu tiếng Việt dễ hiểu. */
   private static friendlyKeyError(kind: string | undefined, raw: string): string {
     const code = GeminiService.shortGoogleError(raw);
-    if (kind === 'key') return `Key không hợp lệ hoặc đã bị khoá (${code}).`;
+    if (kind === 'key') return `Key Google Gemini không hợp lệ hoặc đã bị khoá (${code}).`;
     if (kind === 'quota') return `Key hợp lệ nhưng đang hết lượt / hết hạn mức (429). Thử lại sau ít phút.`;
-    if (kind === 'model') return `Key bị Google từ chối với mọi model (${code}). Kiểm tra dự án của key đã bật "Generative Language API" và key không bị giới hạn (API restrictions / HTTP referrer).`;
+    if (kind === 'model') return `Key bị Google từ chối (${code}). Kiểm tra dự án của key đã bật "Generative Language API" và không bị giới hạn quyền.`;
     return raw.slice(0, 200) || 'Lỗi không xác định';
   }
 
   /**
-   * Dịch thử bằng một key. type: loại key theo kho key ('proxy' = ShopAIKey/OpenAI, 'google' = Gemini API);
-   * bỏ trống thì đoán theo tiền tố key.
+   * Dịch thử bằng một key.
+   * - Key Google Gemini miễn phí (AIzaSy...): gọi server-side /api/ai/gemini qua Gemini 4 Hydrogen.
+   * - Key Proxy Engine / Key hệ thống: gọi qua Proxy Engine / /api/ai/chat.
    */
   public async testSingleKeyTranslation(key: string, sampleText: string = "Hello world! Testing translation AI.", _type?: 'proxy' | 'google'): Promise<{ success: boolean; resultText?: string; error?: string; latencyMs?: number; model?: string; errorKind?: string }> {
     if (!key || !key.trim()) return { success: false, error: "API Key trống" };
     const cleanKey = key.trim();
-    if (cleanKey.startsWith('AIzaSy')) {
-      return { success: false, error: 'Đây là key Google Gemini — web chỉ còn dùng key ShopAIKey. Hãy xoá key này và thêm key ShopAIKey.', errorKind: 'key' };
-    }
-    const isSystem = cleanKey === 'system_proxy' || cleanKey.startsWith('system_');
     const startTime = Date.now();
     const prompt = `Dịch câu sau sang tiếng Việt ngắn gọn: "${sampleText}"`;
     const systemInstruction = "Bạn là dịch giả y khoa. Dịch chính xác và ngắn gọn.";
-    // v8.5: dịch thử THẬT qua ShopAIKey (kể cả key hệ thống — trước đây key hệ thống luôn báo "sẵn sàng" mà không thử)
+
+    if (cleanKey.startsWith('AIzaSy')) {
+      try {
+        const text = await this.callGeminiBackendNonStream(cleanKey, {
+          systemInstruction,
+          prompt,
+          thinkingLevel: 'LOW',
+          kind: 'kiem-tra-key',
+        });
+        if (!text || !text.trim()) {
+          return { success: false, error: 'Gemini 4 Hydrogen trả về nội dung trống', errorKind: 'other', latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
+        }
+        GeminiService.deadKeys.delete(cleanKey);
+        GeminiService.lastSuccessfulKey = cleanKey;
+        return { success: true, resultText: text.trim(), latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
+      } catch (err: any) {
+        const raw = String(err?.message || '');
+        const kind = GeminiService.classifyGoogleError(err);
+        return { success: false, error: GeminiService.friendlyKeyError(kind, raw), errorKind: kind, latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
+      }
+    }
+
+    const isSystem = cleanKey === 'system_proxy' || cleanKey.startsWith('system_');
     const k = isSystem ? 'system_proxy' : cleanKey;
     const model = this.mapModelForOpenAI(this.modelName);
     let lastMsg = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const text = await this.callOpenAINonStream(k, this.modelName, systemInstruction, prompt, "", undefined, 256);
-        if (!text || !text.trim()) { lastMsg = 'ShopAIKey trả về nội dung trống'; continue; }
+        if (!text || !text.trim()) { lastMsg = 'Nhà cung cấp AI trả về nội dung trống'; continue; }
         GeminiService.lastSuccessfulKey = k;
         return { success: true, resultText: text.trim(), latencyMs: Date.now() - startTime, model: this.mapModelForOpenAI(this.modelName) };
       } catch (err: any) {
@@ -1142,17 +1210,26 @@ export class GeminiService implements TranslationService {
 
   /**
    * Kiểm tra key còn dùng được không (để đánh dấu "error" trong kho key).
-   * Chỉ key bị ShopAIKey từ chối (401/403) mới là hỏng; hết lượt (429) / máy chủ bận (5xx) / lỗi mạng vẫn coi là tốt.
+   * - Key Google Gemini miễn phí (AIzaSy...): thử qua /api/ai/gemini (Gemini 4 Hydrogen).
+   * - Key Proxy: chỉ bị từ chối (401/403) mới đánh dấu hỏng; hết lượt (429) / bận (5xx) / mạng vẫn coi là tốt.
    */
   public async testSingleKey(key: string): Promise<boolean> {
     if (!key || !key.trim()) return false;
     const cleanKey = key.trim();
-    if (cleanKey.startsWith('AIzaSy')) return false; // key Google không còn dùng
+    if (cleanKey.startsWith('AIzaSy')) {
+      try {
+        await this.callGeminiBackendNonStream(cleanKey, { prompt: 'hi', thinkingLevel: 'LOW', kind: 'kiem-tra-key' });
+        GeminiService.deadKeys.delete(cleanKey);
+        return true;
+      } catch (err: any) {
+        return GeminiService.classifyGoogleError(err) !== 'key';
+      }
+    }
     if (cleanKey === 'system_proxy' || cleanKey.startsWith('system_')) return true;
     try {
       const response = await fetch(this.getProxyBaseUrl(), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cleanKey}` },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cleanKey}`, ...providerExtraHeaders(this.getProxyBaseUrl()) },
         body: JSON.stringify(GeminiService.adaptOpenAIBody({
           model: this.mapModelForOpenAI(this.modelName),
           messages: [{ role: 'user', content: 'hi' }],
@@ -1257,7 +1334,7 @@ Example of the expected shape:
       // và tốn gấp đôi token); báo lỗi để người dùng bấm dịch lại.
       let streamed = false;
 
-      // Handle ShopAIKey / OpenAI Proxy Key
+      // Handle Proxy Engine / System Pool Key
       if (isProxy) {
         try {
           let fullText = "";
@@ -1281,7 +1358,7 @@ Example of the expected shape:
             }
           }
           
-          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via ShopAIKey/Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+          dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
           return;
         } catch (error: any) {
           if (signal?.aborted || error.message === "Translation aborted") {
@@ -1290,7 +1367,6 @@ Example of the expected shape:
           if (streamed) throw error;
           if (GeminiService.handleThinkingError(this.mapModelForGoogle(requestModel), error)) continue;
           const isQuota = error.message?.includes("429") || error.message?.toLowerCase().includes("quota") || error.message?.includes("401");
-          const isServerErr = error.message?.includes("500") || error.message?.includes("502") || error.message?.includes("503") || error.message?.includes("504") || error.message?.toLowerCase().includes("fetch");
           
           if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
             retryCount++;
@@ -1303,47 +1379,22 @@ Example of the expected shape:
         }
       }
 
-      // Handle Standard Google Gemini Key (AIzaSy...)
+      // Handle Standard Google Gemini Key (AIzaSy...) via server-side Gemini 4 Hydrogen
       try {
-        const fetchStartTime = Date.now();
-        const googleModel = this.googleModel(key, requestModel);
-        const genModel = ai.getGenerativeModel({ 
-          model: googleModel,
-          systemInstruction: systemInstruction,
-          generationConfig: GeminiService.genConfig(googleModel, { temperature: 0, maxOutputTokens: 8192 })
-        });
-
-        const response = await genModel.generateContentStream([
-          {
-            inlineData: {
-              mimeType: "image/jpeg",
-              data: imageBuffer.split(",")[1] || imageBuffer,
-            },
-          },
-          prompt,
-        ], signal ? ({ signal } as any) : undefined);
-
-        dlog(`[MediTrans] API request sent. Model: ${requestModel}. Wait time for stream start...`);
+        const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
+        dlog(`[MediTrans] API request sent via server Gemini 4 Hydrogen (thinking=${thinkingLevel}).`);
         let fullText = "";
-        let chunkCount = 0;
-        for await (const chunk of response.stream) {
+        for await (const chunkText of this.callGeminiBackendStream(key, {
+          systemInstruction,
+          prompt,
+          imageBase64: imageBuffer,
+          thinkingLevel,
+          kind: 'dich-thuong',
+        }, signal)) {
           if (signal?.aborted) {
             dlog("[MediTrans] Stream aborted by signal");
-            break; 
+            break;
           }
-          if (chunkCount === 0) {
-            dlog(`[MediTrans] Stream started after ${Date.now() - fetchStartTime}ms`);
-          }
-          chunkCount++;
-          
-          let chunkText = "";
-          try {
-             chunkText = chunk.text();
-          } catch (e) {
-             console.warn("[MediTrans] Error reading chunk text", e);
-             continue;
-          }
-
           if (chunkText) {
             fullText += chunkText;
             streamed = true;
@@ -1356,7 +1407,7 @@ Example of the expected shape:
           throw new Error("Model returned no text.");
         }
         
-        dlog(`[MediTrans] Translation for page: ${pageNumber} finished in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini 4 Hydrogen in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         break;
 
       } catch (error: any) {
@@ -1445,22 +1496,17 @@ Example of the expected shape:
       }
 
       try {
-        const googleModel = this.googleModel(key, requestModel);
-        const genModel = ai.getGenerativeModel({ 
-          model: googleModel,
-          systemInstruction: systemInstruction,
-          generationConfig: GeminiService.genConfig(googleModel, { temperature: 0, maxOutputTokens: 8192 })
-        });
-
-        const result = await genModel.generateContent([
-          { inlineData: { mimeType: "image/jpeg", data: imageBuffer.split(",")[1] || imageBuffer } },
-          prompt
-        ], signal ? ({ signal } as any) : undefined);
-
-        const response = await result.response;
-        let text = response.text() || "";
+        const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
+        const text = await this.callGeminiBackendNonStream(key, {
+          systemInstruction,
+          prompt,
+          imageBase64: imageBuffer,
+          thinkingLevel,
+          kind: 'dich-thuong',
+        }, signal);
         const resultText = text.replace(/(\s*\.\s*){4,}/g, ' ... ');
-        dlog(`[MediTrans] Translation for page: ${pageNumber} finished in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        GeminiService.lastSuccessfulKey = key;
+        dlog(`[MediTrans] Translation for page: ${pageNumber} finished via Gemini 4 Hydrogen in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         return resultText;
       } catch (error: any) {
         if (signal?.aborted) throw new Error("Translation aborted");
@@ -1497,9 +1543,9 @@ Example of the expected shape:
     const systemInstruction = `Chuyên gia từ điển y khoa. Trả về JSON.`;
     const prompt = `Tra cứu: "${term}"`;
 
-    let ai, key: string;
+    let key: string;
     try {
-      ({ ai, key } = await this.acquireKeyAndInstance());
+      ({ key } = await this.acquireKeyAndInstance());
     } catch (e) {
       throw new Error("Không tìm thấy API Key.");
     }
@@ -1509,37 +1555,32 @@ Example of the expected shape:
       return JSON.parse(text.replace(/```json\n?|```/g, '').trim());
     }
 
-    return this.withGoogleModel(key, this.modelName, async (googleModel) => {
-      const genModel = ai.getGenerativeModel({ 
-        model: googleModel,
-        systemInstruction: systemInstruction,
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: SchemaType.OBJECT,
-            properties: {
-              term: { type: SchemaType.STRING },
-              definition: { type: SchemaType.STRING },
-              synonyms: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
-              relatedTerms: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
-              source: { type: SchemaType.STRING }
-            },
-            required: ["term", "definition"]
-          }
-        }
-      });
-
-      const result = await genModel.generateContent(prompt);
-      const response = await result.response;
-      return JSON.parse(response.text().replace(/```json\n?|```/g, '').trim());
+    const text = await this.callGeminiBackendNonStream(key, {
+      systemInstruction,
+      prompt,
+      thinkingLevel: 'LOW',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          term: { type: 'STRING' },
+          definition: { type: 'STRING' },
+          synonyms: { type: 'ARRAY', items: { type: 'STRING' } },
+          relatedTerms: { type: 'ARRAY', items: { type: 'STRING' } },
+          source: { type: 'STRING' },
+        },
+        required: ['term', 'definition'],
+      },
+      kind: 'tra-cuu',
     });
+    GeminiService.lastSuccessfulKey = key;
+    return JSON.parse(text.replace(/```json\n?|```/g, '').trim());
   }
 
   async performOCR(imageBuffer: string): Promise<string> {
-    let ai, key: string;
+    let key: string;
     try {
-       ({ ai, key } = await this.acquireKeyAndInstance());
+       ({ key } = await this.acquireKeyAndInstance());
     } catch (e) {
        throw new Error("Không có API Key khả dụng.");
     }
@@ -1551,27 +1592,23 @@ Example of the expected shape:
       return await this.callOpenAINonStream(key, GeminiService.OCR_MODEL, systemInstruction, prompt, imageBuffer, undefined);
     }
 
-    return this.withGoogleModel(key, this.modelName, async (googleModel) => {
-      const genModel = ai.getGenerativeModel({ 
-        model: googleModel,
-        systemInstruction: systemInstruction,
-        generationConfig: { temperature: 0.1 }
-      });
-      const result = await genModel.generateContent([
-        prompt, 
-        { inlineData: { mimeType: "image/jpeg", data: imageBuffer.split(",")[1] || imageBuffer } }
-      ]);
-      const response = await result.response;
-      return response.text()?.trim() || "";
+    const text = await this.callGeminiBackendNonStream(key, {
+      systemInstruction,
+      prompt,
+      imageBase64: imageBuffer,
+      thinkingLevel: 'LOW',
+      kind: 'ocr',
     });
+    GeminiService.lastSuccessfulKey = key;
+    return text.trim();
   }
 
   async *summarizeContent(content: string, type: 'page' | 'document' | 'chapter', signal?: AbortSignal): AsyncGenerator<string> {
     const systemInstruction = `BÁC SĨ CHUYÊN KHOA: Tóm tắt nội dung y khoa Markdown.`;
     const prompt = `Tóm tắt (${type}):\n\n${content}`;
 
-    let ai, key: string;
-    try { ({ ai, key } = await this.acquireKeyAndInstance()); } catch (e) { throw new Error("API Key error."); }
+    let key: string;
+    try { ({ key } = await this.acquireKeyAndInstance()); } catch (e) { throw new Error("API Key error."); }
 
     if (this.isCurrentKeyProxy(key)) {
       for await (const chunkText of this.callOpenAIStream(key, this.modelName, systemInstruction, prompt, "", signal)) {
@@ -1581,19 +1618,16 @@ Example of the expected shape:
       return;
     }
 
-    // Mở luồng qua withGoogleModel (tự chuyển model nếu bị từ chối) rồi mới đọc từng phần
-    const response = await this.withGoogleModel(key, this.modelName, async (googleModel) => {
-      const genModel = ai.getGenerativeModel({ 
-        model: googleModel,
-        systemInstruction: systemInstruction,
-        generationConfig: GeminiService.genConfig(googleModel, { temperature: 0.2 })
-      });
-      return genModel.generateContentStream(prompt, signal ? ({ signal } as any) : undefined);
-    });
-    for await (const chunk of response.stream) {
+    for await (const chunkText of this.callGeminiBackendStream(key, {
+      systemInstruction,
+      prompt,
+      thinkingLevel: 'LOW',
+      kind: 'tom-tat',
+    }, signal)) {
       if (signal?.aborted) throw new Error("Aborted");
-      if (chunk.text()) yield chunk.text();
+      yield chunkText;
     }
+    GeminiService.lastSuccessfulKey = key;
   }
   /**
    * Dịch thường theo lớp chữ: nhận Markdown đã dựng sẵn từ lớp chữ PDF (cấu trúc chuẩn), chỉ dịch chữ.
@@ -1629,16 +1663,14 @@ Rules:
             yield chunk;
           }
         } else {
-          const gm = this.googleModel(key, requestModel);
-          const genModel = ai.getGenerativeModel({
-            model: gm,
+          const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
+          for await (const t of this.callGeminiBackendStream(key, {
             systemInstruction,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0, maxOutputTokens: 8192 }),
-          });
-          const response = await genModel.generateContentStream(prompt, signal ? ({ signal } as any) : undefined);
-          for await (const chunk of response.stream) {
+            prompt,
+            thinkingLevel,
+            kind: 'dich-thuong',
+          }, signal)) {
             if (signal?.aborted) throw new Error('Translation aborted');
-            const t = chunk.text();
             if (t) { emitted = true; yield t; }
           }
         }
@@ -1708,13 +1740,13 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
         if (this.isCurrentKeyProxy(key)) {
           raw = await this.callOpenAINonStream(key, requestModel, systemInstruction, prompt, '', signal, 8192, true);
         } else {
-          const gm = this.googleModel(key, requestModel);
-          const genModel = ai.getGenerativeModel({
-            model: gm, systemInstruction,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json' }),
-          });
-          const res = await genModel.generateContent(prompt, signal ? ({ signal } as any) : undefined);
-          raw = res.response.text();
+          raw = await this.callGeminiBackendNonStream(key, {
+            systemInstruction,
+            prompt,
+            thinkingLevel: 'LOW',
+            responseMimeType: 'application/json',
+            kind: 'thuat-ngu',
+          }, signal);
         }
         GeminiService.lastSuccessfulKey = key;
         return parse(raw);
@@ -1763,13 +1795,13 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
         if (this.isCurrentKeyProxy(key)) {
           raw = await this.callOpenAINonStream(key, GeminiService.OCR_AS + model, systemInstruction, prompt, '', signal, maxTokens, !GeminiService.jsonModeUnsupported);
         } else {
-          const gm = this.googleModel(key, googleName);
-          const genModel = ai.getGenerativeModel({
-            model: gm, systemInstruction,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0, maxOutputTokens: maxTokens, responseMimeType: 'application/json' }),
-          });
-          const res = await genModel.generateContent(prompt, signal ? ({ signal } as any) : undefined);
-          raw = res.response.text();
+          raw = await this.callGeminiBackendNonStream(key, {
+            systemInstruction,
+            prompt,
+            thinkingLevel: 'HIGH',
+            responseMimeType: 'application/json',
+            kind: 'kiem-duyet',
+          }, signal);
         }
         GeminiService.lastSuccessfulKey = key;
         return raw;
@@ -1959,7 +1991,7 @@ Boxes must enclose the text itself: a caption below a picture gets the box of th
         return n;
       };
       const strOf = (...vals: any[]) => { for (const v of vals) if (typeof v === 'string' && v.trim()) return v; return ''; };
-      // v11: gemini-3.1-flash-lite (qua ShopAIKey) hay trả box_2d là DANH SÁCH khung (mỗi dòng / mỗi đoạn một khung):
+      // v11: gemini-3.1-flash-lite (qua Proxy) hay trả box_2d là DANH SÁCH khung (mỗi dòng / mỗi đoạn một khung):
       // [[91,221,106,826],[122,490,133,558]]. Trước đây num4 coi là khung hỏng → bỏ khối → cả trang "không có chữ", giữ
       // nguyên tiếng Anh mà không báo lỗi (BI-RADS tr.16), hoặc JSON hợp lệ nhưng không còn khối nào.
       const boxesOf = (o: any): number[][] | null => {
@@ -2016,17 +2048,14 @@ Boxes must enclose the text itself: a caption below a picture gets the box of th
         if (this.isCurrentKeyProxy(key)) {
           raw = await this.callOpenAINonStream(key, OCR_CALL, systemInstruction, nestedRetried ? prompt + ' Each block must have exactly ONE box of 4 numbers; split text in separate areas into separate blocks.' : prompt, imageDataUrl, signal, 16384, !GeminiService.jsonModeUnsupported);
         } else {
-          const gm = this.googleModel(key, this.modelName);
-          const genModel = ai.getGenerativeModel({
-            model: gm,
+          raw = await this.callGeminiBackendNonStream(key, {
             systemInstruction,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 16384 }, 'low'),
-          });
-          const result = await genModel.generateContent([
-            prompt,
-            { inlineData: { mimeType: 'image/jpeg', data: imageDataUrl.split(',')[1] || imageDataUrl } },
-          ], signal ? ({ signal } as any) : undefined);
-          raw = (await result.response).text() || '';
+            prompt: nestedRetried ? prompt + ' Each block must have exactly ONE box of 4 numbers; split text in separate areas into separate blocks.' : prompt,
+            imageBase64: imageDataUrl,
+            thinkingLevel: 'LOW',
+            responseMimeType: 'application/json',
+            kind: 'ocr',
+          }, signal);
         }
         let parsed: any[];
         try {
@@ -2099,17 +2128,14 @@ Return ONLY JSON: {"columns":N,"splits":[...]} where N is 1, 2 or 3 and splits a
         if (this.isCurrentKeyProxy(key)) {
           raw = await this.callOpenAINonStream(key, GeminiService.OCR_MODEL, systemInstruction, prompt, imageDataUrl, signal);
         } else {
-          const gm = this.googleModel(key, this.modelName);
-          const genModel = ai.getGenerativeModel({
-            model: gm,
+          raw = await this.callGeminiBackendNonStream(key, {
             systemInstruction,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0, responseMimeType: 'application/json' }),
-          });
-          const result = await genModel.generateContent([
             prompt,
-            { inlineData: { mimeType: 'image/jpeg', data: imageDataUrl.split(',')[1] || imageDataUrl } },
-          ], signal ? ({ signal } as any) : undefined);
-          raw = (await result.response).text() || '';
+            imageBase64: imageDataUrl,
+            thinkingLevel: 'LOW',
+            responseMimeType: 'application/json',
+            kind: 'giu-dinh-dang',
+          }, signal);
         }
         const parsed = parse(raw);
         if (parsed) GeminiService.lastSuccessfulKey = key;
@@ -2221,16 +2247,15 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
           if (truncated && blocks.length === 1 && !fullTokens) { fullTokens = true; continue; }
           if (truncated && blocks.length === 1) throw new Error('Bản dịch khối bị cắt cụt.');
         } else {
-          const gm = this.googleModel(key, this.modelName);
-          const genModel = ai.getGenerativeModel({
-            model: gm,
+          const meta: { finish?: string } = {};
+          raw = await this.callGeminiBackendNonStream(key, {
             systemInstruction: useKey ? sysWithKey : sysNoKey,
-            generationConfig: GeminiService.genConfig(gm, { temperature: 0.1, responseMimeType: 'application/json' }),
-          });
-          const result = await genModel.generateContent(prompt, signal ? ({ signal } as any) : undefined);
-          const resp = await result.response;
-          raw = resp.text() || '';
-          truncated = String((resp as any)?.candidates?.[0]?.finishReason || '') === 'MAX_TOKENS';
+            prompt,
+            thinkingLevel: 'LOW',
+            responseMimeType: 'application/json',
+            kind: 'giu-dinh-dang',
+          }, signal, meta);
+          truncated = meta.finish === 'MAX_TOKENS';
         }
         // v10.6: model dừng vì hết max_tokens (bản dịch bị cắt cụt) → giữ các khối đã đủ, khối cuối có thể dở dang
         // nên bỏ; phần còn lại chia đôi và dịch tiếp NGAY (trước đây chờ bước dịch bù của cả trang).

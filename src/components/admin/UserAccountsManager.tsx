@@ -214,8 +214,8 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
               onChange={(e) => setNewUserLevel(Number(e.target.value))}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 cursor-pointer"
             >
-              <option value={1}>Level 1 (Thường / Free)</option>
-              <option value={2}>Level 2 (VIP / ShopAIkey)</option>
+              <option value={1}>Level 1 (Thường / Gemini Free)</option>
+              <option value={2}>Level 2 (VIP / Proxy & Key hệ thống)</option>
               <option value={3}>Level 3 (Pro / Admin)</option>
             </select>
           </div>
@@ -455,10 +455,10 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-md font-bold">
-                              Free: {keyCounts.freeCount}
+                              Gemini Free: {keyCounts.freeCount}
                             </span>
                             <span className="text-[10px] px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md font-bold">
-                              ShopAI: {keyCounts.shopAiCount}
+                              Proxy: {keyCounts.shopAiCount}
                             </span>
                           </div>
 

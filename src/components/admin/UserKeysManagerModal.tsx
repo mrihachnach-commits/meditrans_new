@@ -70,24 +70,28 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   }, [user.uid]);
 
   const handleAddKey = async () => {
-    if (!newKey.value.trim()) {
+    const trimmed = newKey.value.trim();
+    if (!trimmed) {
       showToast("Vui lòng nhập giá trị API Key", "error");
       return;
     }
-    if (newKey.value.trim().startsWith('AIzaSy')) {
-      showToast("Web chỉ còn dùng key ShopAIKey — không thêm key Google Gemini (AIzaSy…).", "error");
+    if (/\s/.test(trimmed) || trimmed.length < 16) {
+      showToast("API Key không hợp lệ (quá ngắn hoặc có khoảng trắng).", "error");
       return;
     }
 
-    const name = newKey.name.trim() || `ShopAIKey (${user.displayName || user.email.split('@')[0]})`;
+    const isGoogleFree = trimmed.startsWith('AIzaSy');
+    const engineToSave: 'gemini' | 'shopaikey' = isGoogleFree ? 'gemini' : 'shopaikey';
+    const shortUser = user.displayName || user.email.split('@')[0];
+    const name = newKey.name.trim() || (isGoogleFree ? `Gemini Free (${shortUser})` : `Proxy Key (${shortUser})`);
     
     try {
       await addDoc(collection(db, 'apiKeys'), {
         ownerId: user.uid,
         ownerEmail: user.email || '',
         name,
-        value: newKey.value.trim(),
-        engine: 'shopaikey',
+        value: trimmed,
+        engine: engineToSave,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         status: 'active',
@@ -104,20 +108,24 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   };
 
   const handleSaveEditKey = async (keyId: string) => {
-    if (!editKeyData.value.trim()) {
+    const trimmed = editKeyData.value.trim();
+    if (!trimmed) {
       showToast("Giá trị API Key không được để trống", "error");
       return;
     }
-    if (editKeyData.value.trim().startsWith('AIzaSy')) {
-      showToast("Web chỉ còn dùng key ShopAIKey — không lưu key Google Gemini (AIzaSy…).", "error");
+    if (/\s/.test(trimmed) || trimmed.length < 16) {
+      showToast("API Key không hợp lệ (quá ngắn hoặc có khoảng trắng).", "error");
       return;
     }
+
+    const isGoogleFree = trimmed.startsWith('AIzaSy');
+    const engineToSave: 'gemini' | 'shopaikey' = isGoogleFree ? 'gemini' : 'shopaikey';
 
     try {
       await updateDoc(doc(db, 'apiKeys', keyId), {
         name: editKeyData.name.trim() || 'API Key',
-        value: editKeyData.value.trim(),
-        engine: 'shopaikey',
+        value: trimmed,
+        engine: engineToSave,
         status: 'active',
         updatedAt: serverTimestamp()
       });
@@ -149,9 +157,9 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   const handleTestKey = async (keyId: string, keyValue: string, engine: string) => {
     setTestingKeyId(keyId);
     try {
-      const service = new GeminiService(keyValue, engine);
-      const isProxy = true;
-      const res = await service.testSingleKeyTranslation(keyValue, "Hello! Medical AI Test.", isProxy ? 'proxy' : 'google');
+      const isGoogleFree = (keyValue || '').trim().startsWith('AIzaSy');
+      const service = new GeminiService(keyValue, isGoogleFree ? 'gemini' : engine);
+      const res = await service.testSingleKeyTranslation(keyValue, "Hello! Medical AI Test.", isGoogleFree ? 'google' : 'proxy');
       setTestResult(prev => ({ ...prev, [keyId]: res }));
       
       // Update status in Firestore (key chỉ tạm hết lượt / proxy bận vẫn là key tốt → không đánh dấu lỗi)
@@ -196,14 +204,14 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
           <div className="grid grid-cols-2 gap-3">
             <div className="p-4 bg-emerald-50/80 rounded-2xl border border-emerald-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">Key Gemini cũ (không dùng)</p>
+                <p className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">Gemini Free (4 Hydrogen)</p>
                 <p className="text-xl font-black text-emerald-900">{freeKeysCount} Key</p>
               </div>
               <Key className="w-6 h-6 text-emerald-500 opacity-60" />
             </div>
             <div className="p-4 bg-purple-50/80 rounded-2xl border border-purple-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase text-purple-600 tracking-wider">ShopAIkey / Proxy Key</p>
+                <p className="text-[10px] font-bold uppercase text-purple-600 tracking-wider">Key Proxy / Hệ thống</p>
                 <p className="text-xl font-black text-purple-900">{shopAiKeysCount} Key</p>
               </div>
               <Shield className="w-6 h-6 text-purple-500 opacity-60" />
@@ -232,7 +240,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Tên gợi nhớ (Tùy chọn)</label>
                   <input
                     type="text"
-                    placeholder="VD: Key ShopAIKey cá nhân"
+                    placeholder="VD: Gemini Free hoặc Proxy Key"
                     value={newKey.name}
                     onChange={(e) => setNewKey({ ...newKey, name: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
@@ -243,7 +251,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                 <label className="text-[10px] font-bold text-slate-400 uppercase">Giá trị Key (API Key String)</label>
                 <input
                   type="text"
-                  placeholder="sk-..."
+                  placeholder="AIzaSy... (Gemini Free) hoặc sk-... (Proxy)"
                   value={newKey.value}
                   onChange={(e) => setNewKey({ ...newKey, value: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 font-mono"
@@ -317,7 +325,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                               isShop ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'
                             }`}>
-                              {isShop ? 'ShopAIKey' : 'Gemini cũ · không dùng'}
+                              {isShop ? 'Proxy Key' : 'Gemini Free · 4 Hydrogen'}
                             </span>
                             <span className="font-bold text-slate-800 text-xs">{k.name}</span>
                           </div>

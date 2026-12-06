@@ -1,0 +1,208 @@
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import admin from "firebase-admin";
+import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
+import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
+
+const GEMINI_MODEL = "gemini-4-hydrogen";
+const MAX_TEXT_CHARS = 1_000_000;
+const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
+
+const THINKING_LEVEL_MAP: Record<string, ThinkingLevel> = {
+  LOW: ThinkingLevel.LOW,
+  MEDIUM: ThinkingLevel.MEDIUM,
+  HIGH: ThinkingLevel.HIGH,
+  XHIGH: ThinkingLevel.XHIGH,
+};
+
+const safeGeminiError = (msg: unknown): string =>
+  String(msg || "Lỗi khi gọi Gemini 4 Hydrogen.")
+    .replace(/AIza[A-Za-z0-9_\-]{8,}/g, "AIza***")
+    .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, "$1-***")
+    .slice(0, 350);
+
+const parseErrorStatus = (err: any): number => {
+  const raw = Number(err?.status ?? err?.statusCode ?? err?.code ?? err?.error?.code);
+  if (Number.isInteger(raw) && raw >= 400 && raw < 600) return raw;
+  const msg = String(err?.message || "").toUpperCase();
+  if (msg.includes("RESOURCE_EXHAUSTED") || msg.includes("429")) return 429;
+  if (msg.includes("API_KEY_INVALID") || msg.includes("INVALID_ARGUMENT")) return 400;
+  if (msg.includes("PERMISSION_DENIED") || msg.includes("403")) return 403;
+  if (msg.includes("NOT_FOUND") || msg.includes("404")) return 404;
+  return 502;
+};
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  let decodedToken: any;
+  try {
+    decodedToken = await verifyUserToken(req);
+  } catch (authErr: any) {
+    return res.status(Number(authErr?.status) || 401).json({
+      error: authErr?.error || "Token xác thực không hợp lệ hoặc đã hết hạn.",
+    });
+  }
+
+  const uid = decodedToken?.uid || decodedToken?.localId;
+  const isPrimaryAdmin = isPrimaryAdminToken(decodedToken);
+
+  // Kiểm tra tài khoản có bị khóa hay không (nếu có Admin SDK)
+  try {
+    const adminApp = getAdminApp();
+    if (adminApp && uid && !isPrimaryAdmin && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+      const dbId = firebaseConfig.firestoreDatabaseId || "ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b";
+      const snap = await getAdminFirestore(adminApp, dbId).collection("users").doc(uid).get();
+      if (snap.exists && snap.data()?.isBlocked) {
+        return res.status(403).json({ error: "Tài khoản của bạn đã bị khóa." });
+      }
+    }
+  } catch {
+    // Bỏ qua nếu chưa có Admin SDK cục bộ
+  }
+
+  // Lấy Google Gemini API key miễn phí từ header (do Level 1/2/3 tự thêm trong Kho Key)
+  const rawKeyHeader = req.headers["x-gemini-api-key"];
+  const apiKey = (Array.isArray(rawKeyHeader) ? rawKeyHeader[0] : String(rawKeyHeader || "")).trim();
+  if (!apiKey || !apiKey.startsWith("AIzaSy") || apiKey.length < 20 || /\s/.test(apiKey)) {
+    return res.status(400).json({
+      error: "Thiếu hoặc sai định dạng Google Gemini API Key miễn phí (bắt đầu bằng AIzaSy...).",
+    });
+  }
+
+  const bodyString = typeof req.body === "string" ? req.body : JSON.stringify(req.body || {});
+  if (Buffer.byteLength(bodyString, "utf8") > 12 * 1024 * 1024) {
+    return res.status(413).json({ error: "Kích thước yêu cầu vượt quá giới hạn cho phép (12MB)." });
+  }
+
+  let body: any;
+  try {
+    body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+  } catch {
+    return res.status(400).json({ error: "Dữ liệu yêu cầu không phải JSON hợp lệ." });
+  }
+
+  const prompt = typeof body?.prompt === "string" ? body.prompt : "";
+  const systemInstruction = typeof body?.systemInstruction === "string" ? body.systemInstruction : undefined;
+  const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64 : undefined;
+  const isStream = Boolean(body?.stream);
+  const responseMimeType =
+    body?.responseMimeType === "application/json" || body?.responseMimeType === "text/plain"
+      ? body.responseMimeType
+      : undefined;
+  const responseSchema =
+    body?.responseSchema && typeof body.responseSchema === "object" ? body.responseSchema : undefined;
+  const thinkingLevelKey = String(body?.thinkingLevel || "LOW").toUpperCase();
+  const resolvedThinkingLevel = THINKING_LEVEL_MAP[thinkingLevelKey] ?? ThinkingLevel.LOW;
+
+  if (!prompt && !imageBase64) {
+    return res.status(400).json({ error: "Thiếu nội dung đầu vào (prompt hoặc imageBase64)." });
+  }
+  if (prompt.length > MAX_TEXT_CHARS || (systemInstruction && systemInstruction.length > MAX_TEXT_CHARS)) {
+    return res.status(413).json({ error: "Nội dung văn bản vượt quá giới hạn cho phép." });
+  }
+  if (imageBase64 && imageBase64.length > MAX_IMAGE_CHARS) {
+    return res.status(413).json({ error: "Kích thước ảnh vượt quá giới hạn cho phép." });
+  }
+
+  let contents: any = prompt;
+  if (imageBase64) {
+    let mimeType = "image/jpeg";
+    let cleanBase64 = imageBase64.trim();
+    const dataUrlMatch = cleanBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (dataUrlMatch) {
+      mimeType = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+    contents = {
+      parts: [
+        { inlineData: { mimeType, data: cleanBase64 } },
+        { text: prompt || "" },
+      ],
+    };
+  }
+
+  const abortController = new AbortController();
+  res.on?.("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+
+  // Lưu ý Gemini 4 Hydrogen: KHÔNG truyền temperature, topP, topK, candidateCount, thinkingBudget hoặc ThinkingLevel.MINIMAL
+  const config: Record<string, any> = {
+    thinkingConfig: { thinkingLevel: resolvedThinkingLevel },
+    abortSignal: abortController.signal,
+  };
+  if (systemInstruction) config.systemInstruction = systemInstruction;
+  if (responseMimeType) config.responseMimeType = responseMimeType;
+  if (responseSchema) config.responseSchema = responseSchema;
+
+  try {
+    if (isStream) {
+      const responseStream = await ai.models.generateContentStream({
+        model: GEMINI_MODEL,
+        contents,
+        config,
+      });
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+
+      for await (const chunk of responseStream) {
+        if (abortController.signal.aborted) break;
+        const text = chunk?.text || "";
+        const finishReason = chunk?.candidates?.[0]?.finishReason;
+        if (text || finishReason) {
+          res.write(`data: ${JSON.stringify({ text, finishReason })}\n\n`);
+        }
+      }
+      if (!res.writableEnded) {
+        res.write("data: [DONE]\n\n");
+        res.end();
+      }
+      return;
+    }
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents,
+      config,
+    });
+    const text = response?.text ?? "";
+    const finishReason = response?.candidates?.[0]?.finishReason || null;
+    return res.status(200).json({ text, finishReason, model: GEMINI_MODEL });
+  } catch (err: any) {
+    if (err?.name === "AbortError" || abortController.signal.aborted) {
+      if (!res.headersSent) return res.status(499).end();
+      if (!res.writableEnded) return res.end();
+      return;
+    }
+    const status = parseErrorStatus(err);
+    const safeMsg = safeGeminiError(err?.message || err?.error?.message || err);
+    console.warn(`[api/ai/gemini] ${GEMINI_MODEL} error (${status}): ${safeMsg}`);
+    // Tránh trả 403 nguyên bản để client không hiểu nhầm là lỗi phân quyền Level của tài khoản
+    const httpStatus = status === 403 ? 502 : status;
+    if (!res.headersSent) {
+      return res.status(httpStatus).json({
+        error: safeMsg,
+        upstreamStatus: status,
+        model: GEMINI_MODEL,
+      });
+    }
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ error: safeMsg, upstreamStatus: status })}\n\n`);
+      res.end();
+    }
+  }
+}

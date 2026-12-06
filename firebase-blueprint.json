@@ -18,17 +18,36 @@
       "required": ["uid", "email", "role"]
     },
     "SystemShopAiKey": {
-      "title": "System ShopAIKey",
-      "description": "System-wide ShopAIKey pool managed by admin.",
+      "title": "System AI Key",
+      "description": "System-wide multi-provider AI key pool managed by admin.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "description": "A friendly name for the key." },
-        "value": { "type": "string", "description": "The API key value sk-..." },
-        "engine": { "type": "string", "description": "Engine type e.g. shopaikey." },
+        "value": { "type": "string", "description": "The API key value." },
+        "engine": { "type": "string", "description": "Engine type e.g. shopaikey or provider id." },
+        "provider": { "type": "string", "description": "Provider identifier (shopaikey, openrouter, coarena, openai, custom)." },
+        "baseUrl": { "type": "string", "format": "uri", "description": "Optional provider base URL." },
         "isActive": { "type": "boolean", "description": "Whether key is active." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." }
       },
       "required": ["name", "value", "engine", "isActive", "createdAt"]
+    },
+    "ProxyEngineConfig": {
+      "title": "Proxy Engine Config",
+      "description": "Per-account Proxy Engine configuration (Level 2 and Level 3 only).",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "description": "Provider identifier (shopaikey, openrouter, coarena, openai, deepseek, groq, together, custom)." },
+        "baseUrl": { "type": "string", "format": "uri", "description": "Normalized OpenAI-compatible base URL." },
+        "modelNormal": { "type": "string", "description": "Model name for normal translation." },
+        "modelDeep": { "type": "string", "description": "Model name for deep translation." },
+        "modelLayout": { "type": "string", "description": "Model name for fixed-layout translation." },
+        "modelOcr": { "type": "string", "description": "Model name for OCR / scanned PDF." },
+        "modelReview": { "type": "string", "description": "Model name for page quality review." },
+        "maxConcurrent": { "type": "number", "description": "Maximum concurrent proxy requests (1-200)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last updated timestamp." }
+      },
+      "required": ["provider", "baseUrl", "modelNormal", "modelDeep", "modelLayout", "modelOcr", "modelReview", "maxConcurrent", "updatedAt"]
     },
     "ApiKey": {
       "title": "API Key",
@@ -39,7 +58,7 @@
         "sharedWith": { "type": "array", "items": { "type": "string" }, "description": "List of user emails this key is shared with." },
         "name": { "type": "string", "description": "A friendly name for the key." },
         "value": { "type": "string", "description": "The actual API key value." },
-        "engine": { "type": "string", "enum": ["gemini", "openai", "anthropic", "medical-specialized"], "description": "The translation engine." },
+        "engine": { "type": "string", "enum": ["gemini", "openai", "shopaikey", "anthropic", "medical-specialized"], "description": "The translation engine." },
         "createdAt": { "type": "string", "format": "date-time", "description": "When the key was added." },
         "lastUsed": { "type": "string", "format": "date-time", "description": "When the key was last used." },
         "status": { "type": "string", "enum": ["active", "error"], "description": "The current status." }
@@ -116,11 +135,15 @@
     },
     "/systemShopAiKeys/{keyId}": {
       "schema": "SystemShopAiKey",
-      "description": "Collection of system ShopAIkeys managed by admin."
+      "description": "Collection of system multi-provider AI keys managed by admin."
     },
     "/users/{userId}": {
       "schema": "User",
       "description": "Collection of user profiles."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": "ProxyEngineConfig",
+      "description": "Per-account Proxy Engine configuration (Level 2 and Level 3 only)."
     },
     "/users/{userId}/folders/{folderId}": {
       "schema": "Folder",

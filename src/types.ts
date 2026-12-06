@@ -4,11 +4,33 @@ export interface UserProfile {
   displayName?: string;
   photoURL?: string;
   role: 'admin' | 'user';
-  level?: number; // 1: Free, 2: VIP / ShopAIKey access, 3: Pro/Admin
+  level?: number; // 1: Free (Gemini 4 Hydrogen), 2: VIP (Proxy Engine & Key hệ thống), 3: Pro/Admin
   levelExpiresAt?: any; // Timestamp, ISO string or null (null = permanent/unlimited)
   isBlocked?: boolean;
   createdAt?: any;
 }
+
+export interface ProxyEngineConfig {
+  provider: string;
+  baseUrl: string;
+  modelNormal: string;
+  modelDeep: string;
+  modelLayout: string;
+  modelOcr: string;
+  modelReview: string;
+  maxConcurrent: number;
+}
+
+export const DEFAULT_PROXY_ENGINE_CONFIG: ProxyEngineConfig = {
+  provider: 'shopaikey',
+  baseUrl: 'https://api.shopaikey.com/v1',
+  modelNormal: '',
+  modelDeep: '',
+  modelLayout: '',
+  modelOcr: '',
+  modelReview: '',
+  maxConcurrent: 6,
+};
 
 export interface ApiKeyItem {
   id: string;

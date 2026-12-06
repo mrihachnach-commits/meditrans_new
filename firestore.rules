@@ -66,6 +66,26 @@ service cloud.firestore {
       );
     }
 
+    function isProxyEligible(userId) {
+      let userDocPath = /databases/$(database)/documents/users/$(userId);
+      return isAdmin() || (
+        isOwner(userId) &&
+        exists(userDocPath) &&
+        (
+          get(userDocPath).data.get('role', 'user') == 'admin' ||
+          (
+            get(userDocPath).data.get('level', 1) is number &&
+            get(userDocPath).data.get('level', 1) >= 2 &&
+            (
+              get(userDocPath).data.get('levelExpiresAt', null) == null ||
+              (get(userDocPath).data.get('levelExpiresAt', null) is timestamp && get(userDocPath).data.get('levelExpiresAt', null) > request.time) ||
+              (get(userDocPath).data.get('levelExpiresAt', null) is string && get(userDocPath).data.get('levelExpiresAt', null).size() >= 10)
+            )
+          )
+        )
+      );
+    }
+
     // v10.3: chỉ chấp nhận email đã xác minh + người dùng không bị khoá
     function isSharedWithMe(data) {
       let email = verifiedEmail();
@@ -100,6 +120,21 @@ service cloud.firestore {
 
     function isValidUserResource(data) {
        return data.keys().hasAll(['uid', 'email', 'role']);
+    }
+
+    function isValidProxyEngineConfig(data) {
+      return data.keys().hasAll(['provider', 'baseUrl', 'modelNormal', 'modelDeep', 'modelLayout', 'modelOcr', 'modelReview', 'maxConcurrent', 'updatedAt']) &&
+             data.keys().hasOnly(['provider', 'baseUrl', 'modelNormal', 'modelDeep', 'modelLayout', 'modelOcr', 'modelReview', 'maxConcurrent', 'updatedAt']) &&
+             data.provider is string && data.provider.size() > 0 && data.provider.size() <= 64 &&
+             data.baseUrl is string && data.baseUrl.size() <= 512 &&
+             (data.baseUrl == '' || data.baseUrl.matches('^https?://.*')) &&
+             data.modelNormal is string && data.modelNormal.size() <= 128 &&
+             data.modelDeep is string && data.modelDeep.size() <= 128 &&
+             data.modelLayout is string && data.modelLayout.size() <= 128 &&
+             data.modelOcr is string && data.modelOcr.size() <= 128 &&
+             data.modelReview is string && data.modelReview.size() <= 128 &&
+             data.maxConcurrent is number && data.maxConcurrent >= 1 && data.maxConcurrent <= 200 &&
+             data.updatedAt == request.time;
     }
 
     function isValidDocument(data) {
@@ -194,7 +229,15 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL'])
       );
       allow delete: if isAdmin();
-      
+
+      match /settings/{settingId} {
+        allow get: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
+        allow list: if false;
+        allow create: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
+        allow update: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
+        allow delete: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
+      }
+
       match /folders/{folderId} {
         allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidFolder(incoming()) && isValidId(folderId);

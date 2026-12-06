@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@google/genai": "^3.7.0",
     "@google/generative-ai": "^0.24.1",
     "@pdf-lib/fontkit": "^1.1.1",
     "@tailwindcss/typography": "^0.5.19",

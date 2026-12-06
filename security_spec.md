@@ -9,6 +9,7 @@
 - **Server Timestamp Enforcement**: all `createdAt` and `updatedAt` fields MUST match `request.time`.
 - **Identity Integrity**: `uid` and `email` in the user profile must match the authenticated user's token.
 - **PII Isolation**: User profiles and emails should only be readable by the owner or an admin.
+- **Proxy Config Level Gate**: Per-account Proxy Engine configuration at `users/{userId}/settings/proxyEngine` MUST only be readable and writable by the owning Level 2/Level 3 user (not blocked, not expired) or an Admin. Level 1 users and peer accounts are strictly denied.
 
 ## 2. The "Dirty Dozen" Payloads (Red Team Tests)
 
@@ -26,6 +27,8 @@
 | 10 | `translations`    | Create    | Creating a translation with size > 1MB | DENIED (size check) |
 | 11 | `apiKeys`         | Update    | Modifying the `value` of another user's API key | DENIED |
 | 12 | `users`           | List      | Non-admin user trying to list all users | DENIED |
+| 13 | `settings`        | Get/Write | Level 1 user reading/writing own `settings/proxyEngine` | DENIED |
+| 14 | `settings`        | Get/Write | Level 2 user reading/writing another user's `settings/proxyEngine` | DENIED |
 
 ## 3. Test Runner (firestore.rules.test.ts)
 

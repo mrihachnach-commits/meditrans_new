@@ -4,7 +4,7 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import fs from 'fs';
 
 let testEnv: RulesTestEnvironment;
@@ -134,5 +134,87 @@ describe('Firestore Security Rules', () => {
     const context = testEnv.authenticatedContext('user1', { email: 'user@test.com', email_verified: true });
     const secretDoc = doc(context.firestore(), 'secrets', 'all');
     await assertFails(getDoc(secretDoc));
+  });
+
+  it('Payload 13: Deny Level 1 reading or writing own proxyEngine settings', async () => {
+    const userId = 'lvl1user';
+    const context = testEnv.authenticatedContext(userId, { email: 'lvl1@test.com', email_verified: true });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', userId), {
+        uid: userId,
+        email: 'lvl1@test.com',
+        role: 'user',
+        level: 1,
+        isBlocked: false
+      });
+    });
+
+    const settingsDoc = doc(context.firestore(), 'users', userId, 'settings', 'proxyEngine');
+    await assertFails(getDoc(settingsDoc));
+    await assertFails(setDoc(settingsDoc, {
+      provider: 'shopaikey',
+      baseUrl: 'https://api.shopaikey.com/v1',
+      modelNormal: 'gpt-4.1-mini',
+      modelDeep: '',
+      modelLayout: '',
+      modelOcr: '',
+      modelReview: '',
+      maxConcurrent: 6,
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  it('Payload 14: Allow Level 2 owner to read/write own proxyEngine settings and deny peer access', async () => {
+    const userId = 'lvl2user';
+    const peerId = 'peerlvl2';
+    const ownerCtx = testEnv.authenticatedContext(userId, { email: 'lvl2@test.com', email_verified: true });
+    const peerCtx = testEnv.authenticatedContext(peerId, { email: 'peer@test.com', email_verified: true });
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', userId), {
+        uid: userId,
+        email: 'lvl2@test.com',
+        role: 'user',
+        level: 2,
+        levelExpiresAt: null,
+        isBlocked: false
+      });
+      await setDoc(doc(ctx.firestore(), 'users', peerId), {
+        uid: peerId,
+        email: 'peer@test.com',
+        role: 'user',
+        level: 2,
+        levelExpiresAt: null,
+        isBlocked: false
+      });
+    });
+
+    const ownerSettingsDoc = doc(ownerCtx.firestore(), 'users', userId, 'settings', 'proxyEngine');
+    await assertSucceeds(setDoc(ownerSettingsDoc, {
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      modelNormal: 'openai/gpt-4.1-mini',
+      modelDeep: '',
+      modelLayout: '',
+      modelOcr: '',
+      modelReview: '',
+      maxConcurrent: 8,
+      updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(getDoc(ownerSettingsDoc));
+
+    const peerAccessDoc = doc(peerCtx.firestore(), 'users', userId, 'settings', 'proxyEngine');
+    await assertFails(getDoc(peerAccessDoc));
+    await assertFails(setDoc(peerAccessDoc, {
+      provider: 'shopaikey',
+      baseUrl: 'https://api.shopaikey.com/v1',
+      modelNormal: '',
+      modelDeep: '',
+      modelLayout: '',
+      modelOcr: '',
+      modelReview: '',
+      maxConcurrent: 6,
+      updatedAt: serverTimestamp()
+    }));
   });
 });

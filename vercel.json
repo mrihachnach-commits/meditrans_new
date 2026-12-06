@@ -2,6 +2,9 @@
   "functions": {
     "api/ai/chat.ts": {
       "maxDuration": 60
+    },
+    "api/ai/gemini.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [

@@ -389,7 +389,7 @@ export default async function handler(req: any, res: any) {
   if (lastErrorMsg) console.warn(`[api/ai/chat] All system keys failed: ${lastErrorMsg}`);
   return res.status(502).json({
     error: allRejected
-      ? "Tất cả API Key hệ thống bị ShopAIKey từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
+      ? "Tất cả API Key hệ thống bị nhà cung cấp AI (AI Provider) từ chối (sai key / hết số dư). Quản trị viên cần kiểm tra kho key hệ thống."
       : "Tất cả các API Key hệ thống hiện đang bận hoặc quá tải. Vui lòng thử lại sau."
     // v10.3: không trả chi tiết lỗi upstream (lastErrorMsg chỉ ghi log)
   });

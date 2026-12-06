@@ -62,6 +62,10 @@ interface LayoutTranslatePanelProps {
    *  v10.3: kèm docKey — yêu cầu của tài liệu khác bị bỏ qua. */
   bulkRequest?: { id: number; pages: number[]; docKey?: string } | null;
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
+  /** Cho phép cấu hình model Proxy (chỉ Level 2 & 3). Level 1 dùng cố định Gemini 4 Hydrogen. */
+  canConfigureProxy?: boolean;
+  proxyReviewModel?: string;
+  onProxyReviewModelChange?: (model: string) => void;
 }
 
 function friendlyError(err: any): string {
@@ -81,6 +85,7 @@ const iconBtn = 'inline-flex items-center justify-center gap-1 h-7 px-2 rounded-
 export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   pdfDoc, numPages, currentPage, docKey, fileName, translator, showToast, cloud,
   toolbarTarget, pageBox, syncScrollEl, fullScreen, bulkRequest, onBulkStateChange, zoomControl,
+  canConfigureProxy = true, proxyReviewModel, onProxyReviewModelChange,
 }) => {
   const [results, setResults] = useState<Record<number, LayoutPageResult>>({});
   const [errors, setErrors] = useState<Record<number, string>>({});
@@ -535,7 +540,13 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const [reviewFix, setReviewFix] = useState(() => { try { return localStorage.getItem('mediTrans_reviewFix') !== '0'; } catch { return true; } });
   const [reviewCondense, setReviewCondense] = useState(() => { try { return localStorage.getItem('mediTrans_reviewCondense') !== '0'; } catch { return true; } });
   const [reviewLearn, setReviewLearn] = useState(() => { try { return localStorage.getItem('mediTrans_reviewLearn') !== '0'; } catch { return true; } });
-  const [reviewModel, setReviewModel] = useState(() => { try { return localStorage.getItem('mediTrans_proxyModelReview') || ''; } catch { return ''; } });
+  const [reviewModel, setReviewModel] = useState(() => {
+    if (proxyReviewModel !== undefined) return proxyReviewModel;
+    try { return localStorage.getItem('mediTrans_proxyModelReview') || ''; } catch { return ''; }
+  });
+  useEffect(() => {
+    if (proxyReviewModel !== undefined) setReviewModel(proxyReviewModel);
+  }, [proxyReviewModel]);
   const [reviewProg, setReviewProg] = useState<{ done: number; total: number; page: number | null } | null>(null);
   const [reviewSummary, setReviewSummary] = useState<{ ok: number; fixed: number; issues: number[]; failed: number[]; learned: number; blocksFixed: number; condensed: number; overflow: number[] } | null>(null);
   const reviewAbort = useRef<AbortController | null>(null);
@@ -561,7 +572,11 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     const reviewer = translator as unknown as Reviewer;
     if (!reviewer?.reviewLayoutBlocks) { showToast('Chưa có API Key / bộ dịch để kiểm duyệt.', 'error'); return; }
     try {
-      if (reviewModel.trim()) localStorage.setItem('mediTrans_proxyModelReview', reviewModel.trim()); else localStorage.removeItem('mediTrans_proxyModelReview');
+      if (canConfigureProxy) {
+        const cleanModel = reviewModel.trim();
+        if (cleanModel) localStorage.setItem('mediTrans_proxyModelReview', cleanModel); else localStorage.removeItem('mediTrans_proxyModelReview');
+        onProxyReviewModelChange?.(cleanModel);
+      }
       localStorage.setItem('mediTrans_reviewFix', reviewFix ? '1' : '0');
       localStorage.setItem('mediTrans_reviewLearn', reviewLearn ? '1' : '0');
       localStorage.setItem('mediTrans_reviewCondense', reviewCondense ? '1' : '0');
@@ -962,14 +977,28 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewCondense} onChange={e => setReviewCondense(e.target.checked)} /><span><b>Rút gọn khối chật</b>: khối mà bản Việt dài hơn khung gốc (chữ bị thu nhỏ / tràn) được AI viết gọn lại, giữ đủ ý, rồi kiểm lại.</span></label>
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewLearn} onChange={e => setReviewLearn(e.target.checked)} /><span><b>Học thuật ngữ</b>: lỗi thuật ngữ đã sửa đạt được thêm vào bảng thuật ngữ riêng của tài liệu → các trang dịch sau dùng đúng.</span></label>
                 </div>
-                <label className="block border-t border-slate-100 pt-2">
-                  <span className="font-bold">Model kiểm duyệt</span>
-                  <input list="review-model-list" value={reviewModel} onChange={e => setReviewModel(e.target.value)} placeholder="Mặc định: gpt-4.1-mini" className="mt-1 w-full border border-slate-200 rounded-lg px-2 h-8 font-mono" />
-                  <datalist id="review-model-list">
-                    <option value="gpt-4.1-mini" /><option value="gpt-4.1" /><option value="gemini-3-flash-preview" /><option value="gemini-2.5-flash" /><option value="gpt-6-luna" />
-                  </datalist>
-                  <span className="text-slate-400">Nên mạnh hơn model dịch (mặc định dịch: gpt-4.1-nano). Key hệ thống chỉ nhận model trong danh sách cho phép của máy chủ.</span>
-                </label>
+                {canConfigureProxy ? (
+                  <label className="block border-t border-slate-100 pt-2">
+                    <span className="font-bold">Model kiểm duyệt (Proxy Engine)</span>
+                    <input
+                      list="review-model-list"
+                      value={reviewModel}
+                      onChange={e => setReviewModel(e.target.value)}
+                      onBlur={() => onProxyReviewModelChange?.(reviewModel.trim())}
+                      placeholder="Mặc định: gpt-4.1-mini"
+                      className="mt-1 w-full border border-slate-200 rounded-lg px-2 h-8 font-mono"
+                    />
+                    <datalist id="review-model-list">
+                      <option value="gpt-4.1-mini" /><option value="gpt-4.1" /><option value="gemini-3-flash-preview" /><option value="gemini-2.5-flash" /><option value="gpt-6-luna" />
+                    </datalist>
+                    <span className="text-slate-400">Nên mạnh hơn model dịch (mặc định dịch: gpt-4.1-nano). Với Key hệ thống, model ngoài danh sách cho phép sẽ tự về mặc định của máy chủ.</span>
+                  </label>
+                ) : (
+                  <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
+                    <span className="font-bold text-emerald-800 block">Model kiểm duyệt: Gemini 4 Hydrogen</span>
+                    <span className="text-slate-500">Tài khoản Level 1 sử dụng cố định Gemini 4 Hydrogen qua key Google Gemini miễn phí. Cấu hình Proxy Engine chỉ dành cho tài khoản Level 2 trở lên.</span>
+                  </div>
+                )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">
                   {(() => { const n = reviewTargets().length; return n ? <>Sẽ kiểm <b>{n}</b> trang · ước tính ~<b>{reviewEstimate.toLocaleString('vi-VN')}</b> token (≈ {Math.round(reviewEstimate / Math.max(1, n)).toLocaleString('vi-VN')}/trang).</> : <>Không có trang cần kiểm trong phạm vi này (chưa dịch hoặc đã duyệt).</>; })()}
                 </div>
@@ -1045,7 +1074,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               <Download className="w-3.5 h-3.5" /><span>Xuất CSV</span>
             </button>
           </div>
-          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Chỉ tính lượt gọi qua ShopAIKey / key hệ thống.</div>
+          <div className="text-[10px] text-slate-400">Giây = tổng thời gian các lượt gọi (các lượt chạy song song nên lớn hơn thời gian chờ thực tế). Áp dụng cho Proxy Engine / Key hệ thống và Gemini 4 Hydrogen.</div>
         </div>
       )}
 
