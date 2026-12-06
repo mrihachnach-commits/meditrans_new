@@ -413,13 +413,22 @@ export class GeminiService implements TranslationService {
     }
   }
 
+  public static isKnownGeminiPrefix(key: string): boolean {
+    const clean = (key || '').trim();
+    return clean.startsWith('AIza') || clean.startsWith('AQ.');
+  }
+
   public static isProxyKey(key: string, engineOrModel?: string): boolean {
     if (!key) return false;
     const clean = key.trim();
-    if (clean === 'system_proxy') return true;
-    // Key Google Gemini miễn phí (AIzaSy…) LUÔN chạy qua /api/ai/gemini (Gemini 4 Hydrogen)
-    if (clean.startsWith('AIzaSy')) return false;
-    // Mọi key không phải AIzaSy… là key Proxy Engine (ShopAIKey, OpenRouter, Coarena, OpenAI, Custom...)
+    if (clean === 'system_proxy' || clean.startsWith('system_')) return true;
+    const registered = GeminiService.keyTypes.get(clean);
+    if (registered === 'google') return false;
+    if (registered === 'proxy') return true;
+    if (engineOrModel === 'gemini') return false;
+    // Key Google Gemini miễn phí (AIza..., AQ...., hoặc đã khai báo trong kho) chạy qua /api/ai/gemini (Gemini 4 Hydrogen)
+    if (GeminiService.isKnownGeminiPrefix(clean)) return false;
+    // Mọi key còn lại mặc định đi qua Proxy Engine (ShopAIKey, OpenRouter, Coarena, OpenAI, Custom...)
     return true;
   }
 
@@ -1156,17 +1165,18 @@ export class GeminiService implements TranslationService {
 
   /**
    * Dịch thử bằng một key.
-   * - Key Google Gemini miễn phí (AIzaSy...): gọi server-side /api/ai/gemini qua Gemini 4 Hydrogen.
+   * - Key Google Gemini miễn phí (mọi tiền tố): gọi server-side /api/ai/gemini qua Gemini 4 Hydrogen.
    * - Key Proxy Engine / Key hệ thống: gọi qua Proxy Engine / /api/ai/chat.
    */
-  public async testSingleKeyTranslation(key: string, sampleText: string = "Hello world! Testing translation AI.", _type?: 'proxy' | 'google'): Promise<{ success: boolean; resultText?: string; error?: string; latencyMs?: number; model?: string; errorKind?: string }> {
+  public async testSingleKeyTranslation(key: string, sampleText: string = "Hello world! Testing translation AI.", type?: 'proxy' | 'google'): Promise<{ success: boolean; resultText?: string; error?: string; latencyMs?: number; model?: string; errorKind?: string }> {
     if (!key || !key.trim()) return { success: false, error: "API Key trống" };
     const cleanKey = key.trim();
     const startTime = Date.now();
     const prompt = `Dịch câu sau sang tiếng Việt ngắn gọn: "${sampleText}"`;
     const systemInstruction = "Bạn là dịch giả y khoa. Dịch chính xác và ngắn gọn.";
 
-    if (cleanKey.startsWith('AIzaSy')) {
+    const isGoogleFree = type === 'google' || (type !== 'proxy' && !GeminiService.isProxyKey(cleanKey));
+    if (isGoogleFree) {
       try {
         const text = await this.callGeminiBackendNonStream(cleanKey, {
           systemInstruction,
@@ -1210,13 +1220,13 @@ export class GeminiService implements TranslationService {
 
   /**
    * Kiểm tra key còn dùng được không (để đánh dấu "error" trong kho key).
-   * - Key Google Gemini miễn phí (AIzaSy...): thử qua /api/ai/gemini (Gemini 4 Hydrogen).
+   * - Key Google Gemini miễn phí (mọi tiền tố): thử qua /api/ai/gemini (Gemini 4 Hydrogen).
    * - Key Proxy: chỉ bị từ chối (401/403) mới đánh dấu hỏng; hết lượt (429) / bận (5xx) / mạng vẫn coi là tốt.
    */
   public async testSingleKey(key: string): Promise<boolean> {
     if (!key || !key.trim()) return false;
     const cleanKey = key.trim();
-    if (cleanKey.startsWith('AIzaSy')) {
+    if (cleanKey !== 'system_proxy' && !cleanKey.startsWith('system_') && !GeminiService.isProxyKey(cleanKey)) {
       try {
         await this.callGeminiBackendNonStream(cleanKey, { prompt: 'hi', thinkingLevel: 'LOW', kind: 'kiem-tra-key' });
         GeminiService.deadKeys.delete(cleanKey);
@@ -1379,7 +1389,7 @@ Example of the expected shape:
         }
       }
 
-      // Handle Standard Google Gemini Key (AIzaSy...) via server-side Gemini 4 Hydrogen
+      // Handle Standard Google Gemini Key (all prefixes) via server-side Gemini 4 Hydrogen
       try {
         const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
         dlog(`[MediTrans] API request sent via server Gemini 4 Hydrogen (thinking=${thinkingLevel}).`);

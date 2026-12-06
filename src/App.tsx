@@ -36,6 +36,9 @@ const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const loadPdfSafe = async (docParams: any) => {
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  }
   const task = pdfjs.getDocument(docParams);
   return await task.promise;
 };
@@ -523,20 +526,25 @@ export default function App() {
     localStorage.setItem('mediTrans_activeKeyFolder', activeKeyFolder);
   }, [activeKeyFolder]);
 
+  const isKnownGeminiPrefix = (v: string) => {
+    const s = (v || '').trim();
+    return s.startsWith('AIza') || s.startsWith('AQ.');
+  };
+
   const isKeyShopAIKey = (k: { value?: string; engine?: string; isSystem?: boolean }) => {
     if (!k) return false;
     if (k.isSystem) return true;
+    if ((k.engine || '').toLowerCase() === 'gemini') return false;
     const val = (k.value || '').trim();
-    // Mọi key trừ key Google Gemini miễn phí (AIzaSy…) đi qua Proxy Engine / hệ thống
-    return !!val && !val.startsWith('AIzaSy');
+    return !!val && !isKnownGeminiPrefix(val);
   };
 
   const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, level: number) => {
     if (!k || k.disabled) return false;
     if (level >= 2) return k.id === 'system_proxy' || !!(k.value || '').trim();
-    // Tài khoản Level 1 chỉ dùng Key Google Gemini miễn phí (AIzaSy...) qua Gemini 4 Hydrogen
+    // Tài khoản Level 1 dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố) qua Gemini 4 Hydrogen
     if (k.isSystem || k.id === 'system_proxy') return false;
-    return (k.value || '').trim().startsWith('AIzaSy');
+    return !!(k.value || '').trim() && !isKeyShopAIKey(k);
   };
 
   const matchesKeyFolder = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, folder: 'all' | 'gemini' | 'shopaikey', level = 2) => {
@@ -559,7 +567,12 @@ export default function App() {
     try {
       const isSys = keyId === 'system_proxy' || keyId.startsWith('system_');
       const trimmedVal = (keyValue || '').trim();
-      const isGoogleFree = !isSys && trimmedVal.startsWith('AIzaSy');
+      const targetKey = userKeys.find(k => k.id === keyId);
+      const isGoogleFree = !isSys && (
+        effectiveUserLevel < 2
+          ? !isKeyShopAIKey(targetKey || { value: trimmedVal })
+          : (targetKey ? !isKeyShopAIKey(targetKey) : isKnownGeminiPrefix(trimmedVal))
+      );
       if (!isGoogleFree && effectiveUserLevel < 2) {
         setKeyTestResults(prev => ({
           ...prev,
@@ -580,7 +593,6 @@ export default function App() {
       // Thành công / chỉ tạm hết lượt → "active"; key sai hoặc bị nhà cung cấp từ chối hẳn → "error" (đưa xuống cuối hàng xoay key)
       const keyBroken = !res.success && res.errorKind === 'key';
       if ((res.success || keyBroken || res.errorKind === 'quota') && user) {
-        const targetKey = userKeys.find(k => k.id === keyId);
         if (targetKey && !targetKey.isSystem && targetKey.id !== 'system_proxy' && !keyId.startsWith('system_') && (targetKey.ownerId === user.uid || userRole === 'admin')) {
           try {
             const st = keyBroken ? 'error' : 'active';
@@ -694,11 +706,7 @@ export default function App() {
   const handleTestNewKey = async () => {
     const trimmed = newKey.value.trim();
     if (!trimmed) return;
-    const isGoogleFree = trimmed.startsWith('AIzaSy');
-    if (!isGoogleFree && effectiveUserLevel < 2) {
-      setNewKeyTestResult({ success: false, error: "Tài khoản Level 1 chỉ sử dụng Key Google Gemini miễn phí (AIzaSy…) qua Gemini 4 Hydrogen.", loading: false });
-      return;
-    }
+    const isGoogleFree = effectiveUserLevel < 2 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
     setNewKeyTestResult({ loading: true });
     try {
       const res = await translationService.current.testSingleKeyTranslation(
@@ -1526,7 +1534,7 @@ export default function App() {
       if (!hasValidKeysForFolder(activeKeyFolder)) {
         showToast(
           effectiveUserLevel < 2
-            ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key (AIzaSy…) trong Kho API Key.'
+            ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trong Kho API Key.'
             : 'Chưa có API Key khả dụng. Vui lòng thêm key trong Kho API Key hoặc liên hệ Quản trị viên.',
           'error'
         );
@@ -1892,7 +1900,7 @@ export default function App() {
           const ownerId = d.ownerId;
           if (!ownerId) return;
           if (!map[ownerId]) map[ownerId] = { freeCount: 0, shopAiCount: 0 };
-          // v10.3: cùng quy tắc với isKeyShopAIKey (mọi key trừ key Google AIzaSy… là ShopAIKey)
+          // Dùng cùng quy tắc với isKeyShopAIKey (key engine='gemini' hoặc tiền tố Gemini là Gemini Free; còn lại là Proxy)
           const isShop = isKeyShopAIKey({ value: d.value, engine: d.engine });
           if (isShop) {
             map[ownerId].shopAiCount++;
@@ -2168,15 +2176,7 @@ export default function App() {
       return;
     }
 
-    const isGoogleFreeKey = trimmedVal.startsWith('AIzaSy');
-    if (isGoogleFreeKey && trimmedVal.length < 20) {
-      showToast("Key Google Gemini miễn phí không hợp lệ.", "error");
-      return;
-    }
-    if (!isGoogleFreeKey && effectiveUserLevel < 2) {
-      showToast("Tài khoản Level 1 chỉ thêm được Key Google Gemini miễn phí (AIzaSy…) để dùng qua Gemini 4 Hydrogen. Key Proxy / hệ thống dành cho Level 2 trở lên.", "error");
-      return;
-    }
+    const isGoogleFreeKey = effectiveUserLevel < 2 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
 
     if (userKeys.some(k => k.ownerId === user.uid && (k.value || '').trim() === trimmedVal)) {
       showToast("Key này đã có trong Kho của bạn.", "info");
@@ -2203,7 +2203,7 @@ export default function App() {
         "success"
       );
       setIsAddingKey(false);
-      setNewKey({ name: '', value: '', engine: 'shopaikey' });
+      setNewKey({ name: '', value: '', engine: effectiveUserLevel < 2 ? 'gemini' : 'shopaikey' });
       setNewKeyTestResult(null);
     } catch (error: any) {
       console.error("Failed to add key:", error);
@@ -3746,7 +3746,7 @@ export default function App() {
       if (!hasValidKeysForFolder(activeKeyFolder)) {
         showToast(
           effectiveUserLevel < 2
-            ? "Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key (AIzaSy…) trong Kho API Key."
+            ? "Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trong Kho API Key."
             : "Chưa có API Key khả dụng. Vui lòng thêm key trong Kho API Key.",
           "error"
         );
@@ -3914,7 +3914,7 @@ export default function App() {
     if (!hasValidKeysForFolder(activeKeyFolder)) {
       showToast(
         effectiveUserLevel < 2
-          ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key (AIzaSy…) trước khi dịch toàn bộ.'
+          ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trước khi dịch toàn bộ.'
           : 'Chưa có API Key khả dụng. Vui lòng thêm Key trước khi dịch toàn bộ.',
         'error'
       );
@@ -4269,7 +4269,7 @@ export default function App() {
       setAutoTranslate(false);
       showToast(
         effectiveUserLevel < 2
-          ? 'Tự động dịch đã tạm dừng: Chưa có Key Google Gemini miễn phí (AIzaSy…) khả dụng.'
+          ? 'Tự động dịch đã tạm dừng: Chưa có Key Google Gemini miễn phí khả dụng.'
           : 'Tự động dịch đã tạm dừng: Chưa có API Key khả dụng.',
         'info'
       );
@@ -6321,7 +6321,7 @@ export default function App() {
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
                         {effectiveUserLevel < 2
-                          ? '⚠ Chưa có Key Google Gemini miễn phí (AIzaSy…). Mở Kho API Key để thêm key dùng qua Gemini 4 Hydrogen.'
+                          ? '⚠ Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 4 Hydrogen.'
                           : '⚠ Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
                       </p>
                     )}
@@ -6790,7 +6790,7 @@ export default function App() {
                           <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
                           <span>
                             {effectiveUserLevel < 2 ? (
-                              <><strong>Tài khoản Level 1:</strong> dùng Key Google Gemini miễn phí (<span className="font-mono">AIzaSy…</span>) qua <strong>Gemini 4 Hydrogen</strong> cho Dịch thường, Dịch nâng cao và Giữ định dạng.</>
+                              <><strong>Tài khoản Level 1:</strong> dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>, v.v.) qua <strong>Gemini 4 Hydrogen</strong> cho Dịch thường, Dịch nâng cao và Giữ định dạng.</>
                             ) : (
                               <><strong>Hỗ trợ đa cấu hình AI:</strong> dùng Key hệ thống, Key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…) hoặc Key Gemini miễn phí. Bấm vào một key để đặt làm key ưu tiên.</>
                             )}
@@ -6827,12 +6827,17 @@ export default function App() {
                           <div className="relative">
                             <input 
                               type={showApiKeys ? "text" : "password"}
-                              placeholder={effectiveUserLevel < 2 ? "Dán API Key Google Gemini miễn phí (AIzaSy...)" : "Dán API Key (AIzaSy... hoặc sk-...)"}
+                              placeholder={effectiveUserLevel < 2 ? "Dán API Key Google Gemini (hỗ trợ mọi tiền tố)" : "Dán API Key (Gemini hoặc Proxy)"}
                               value={newKey.value}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                const isGem = val.trim().startsWith('AIzaSy');
-                                setNewKey(prev => ({ ...prev, value: val, engine: isGem ? 'gemini' : 'shopaikey' }));
+                                const isGem = effectiveUserLevel < 2 || isKnownGeminiPrefix(val);
+                                const isSk = val.trim().startsWith('sk-');
+                                setNewKey(prev => ({
+                                  ...prev,
+                                  value: val,
+                                  engine: isGem ? 'gemini' : (isSk ? 'shopaikey' : prev.engine)
+                                }));
                               }}
                               className="w-full pl-3 pr-10 py-2 bg-white border border-indigo-100 rounded-xl text-xs mb-2 focus:ring-2 focus:ring-indigo-500 outline-none font-mono"
                             />
@@ -6844,10 +6849,34 @@ export default function App() {
                               {showApiKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
                           </div>
-                          {effectiveUserLevel < 2 && newKey.value.trim() && !newKey.value.trim().startsWith('AIzaSy') && (
-                            <p className="text-[10px] text-rose-600 font-bold mb-3 flex items-center gap-1">
-                              ⚠ Tài khoản Level 1 chỉ sử dụng Key Google Gemini miễn phí (AIzaSy…). Key Proxy / hệ thống cần Level 2 trở lên.
-                            </p>
+                          {effectiveUserLevel >= 2 && (
+                            <div className="flex items-center gap-2 mb-3">
+                              <span className="text-[10px] font-bold text-slate-500">Loại Key:</span>
+                              <button
+                                type="button"
+                                onClick={() => setNewKey(prev => ({ ...prev, engine: 'shopaikey' }))}
+                                className={cn(
+                                  "px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all",
+                                  newKey.engine !== 'gemini'
+                                    ? "bg-sky-600 text-white border-sky-600"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                )}
+                              >
+                                Proxy Key
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNewKey(prev => ({ ...prev, engine: 'gemini' }))}
+                                className={cn(
+                                  "px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all",
+                                  newKey.engine === 'gemini'
+                                    ? "bg-emerald-600 text-white border-emerald-600"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                )}
+                              >
+                                Gemini Free (4 Hydrogen)
+                              </button>
+                            </div>
                           )}
                           <div className="flex justify-between items-center gap-2">
                             <button

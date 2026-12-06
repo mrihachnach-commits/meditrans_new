@@ -38,10 +38,17 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   const [isAdding, setIsAdding] = useState(false);
   const [editingKeyId, setEditingKeyId] = useState<string | null>(null);
 
+  const isKnownGeminiPrefix = (v: string) => {
+    const s = (v || '').trim();
+    return s.startsWith('AIza') || s.startsWith('AQ.');
+  };
+  const isProxyKeyRecord = (k: { value?: string; engine?: string }) =>
+    (k.engine || '').toLowerCase() !== 'gemini' && !isKnownGeminiPrefix(k.value || '');
+
   const [newKey, setNewKey] = useState({
     name: '',
     value: '',
-    engine: 'shopaikey' as 'gemini' | 'shopaikey'
+    engine: (user.level < 2 ? 'gemini' : 'shopaikey') as 'gemini' | 'shopaikey'
   });
 
   const [editKeyData, setEditKeyData] = useState({
@@ -80,7 +87,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
       return;
     }
 
-    const isGoogleFree = trimmed.startsWith('AIzaSy');
+    const isGoogleFree = newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
     const engineToSave: 'gemini' | 'shopaikey' = isGoogleFree ? 'gemini' : 'shopaikey';
     const shortUser = user.displayName || user.email.split('@')[0];
     const name = newKey.name.trim() || (isGoogleFree ? `Gemini Free (${shortUser})` : `Proxy Key (${shortUser})`);
@@ -98,7 +105,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
         sharedWith: []
       });
       showToast(`Đã thêm Key mới cho tài khoản ${user.email}`, "success");
-      setNewKey({ name: '', value: '', engine: 'shopaikey' });
+      setNewKey({ name: '', value: '', engine: user.level < 2 ? 'gemini' : 'shopaikey' });
       setIsAdding(false);
     } catch (e: any) {
       console.error("Failed to add key for user:", e);
@@ -118,7 +125,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
       return;
     }
 
-    const isGoogleFree = trimmed.startsWith('AIzaSy');
+    const isGoogleFree = editKeyData.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
     const engineToSave: 'gemini' | 'shopaikey' = isGoogleFree ? 'gemini' : 'shopaikey';
 
     try {
@@ -157,7 +164,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   const handleTestKey = async (keyId: string, keyValue: string, engine: string) => {
     setTestingKeyId(keyId);
     try {
-      const isGoogleFree = (keyValue || '').trim().startsWith('AIzaSy');
+      const isGoogleFree = (engine || '').toLowerCase() === 'gemini' || isKnownGeminiPrefix(keyValue);
       const service = new GeminiService(keyValue, isGoogleFree ? 'gemini' : engine);
       const res = await service.testSingleKeyTranslation(keyValue, "Hello! Medical AI Test.", isGoogleFree ? 'google' : 'proxy');
       setTestResult(prev => ({ ...prev, [keyId]: res }));
@@ -174,8 +181,8 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
     }
   };
 
-  const freeKeysCount = keys.filter(k => (k.value || '').trim().startsWith('AIzaSy')).length;
-  const shopAiKeysCount = keys.filter(k => !(k.value || '').trim().startsWith('AIzaSy')).length;
+  const freeKeysCount = keys.filter(k => !isProxyKeyRecord(k)).length;
+  const shopAiKeysCount = keys.filter(k => isProxyKeyRecord(k)).length;
 
   return (
     <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -246,14 +253,32 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
                   />
                 </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Loại Key</label>
+                  <select
+                    value={newKey.engine}
+                    onChange={(e) => setNewKey({ ...newKey, engine: e.target.value as 'gemini' | 'shopaikey' })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
+                  >
+                    <option value="gemini">Gemini Free (4 Hydrogen - mọi tiền tố)</option>
+                    <option value="shopaikey">Proxy Key (Level 2+)</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase">Giá trị Key (API Key String)</label>
                 <input
                   type="text"
-                  placeholder="AIzaSy... (Gemini Free) hoặc sk-... (Proxy)"
+                  placeholder="Key Gemini (mọi tiền tố: AIza..., AQ...., ...) hoặc Proxy"
                   value={newKey.value}
-                  onChange={(e) => setNewKey({ ...newKey, value: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewKey(prev => ({
+                      ...prev,
+                      value: val,
+                      engine: isKnownGeminiPrefix(val) || user.level < 2 ? 'gemini' : prev.engine
+                    }));
+                  }}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 font-mono"
                 />
               </div>
@@ -286,7 +311,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
           ) : (
             <div className="space-y-3">
               {keys.map((k) => {
-                const isShop = !(k.value || '').trim().startsWith('AIzaSy');
+                const isShop = isProxyKeyRecord(k);
                 const isEditing = editingKeyId === k.id;
                 const result = testResult[k.id];
 
@@ -302,6 +327,14 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             className="px-3 py-1.5 bg-white border rounded-xl text-xs"
                             placeholder="Tên Key"
                           />
+                          <select
+                            value={editKeyData.engine}
+                            onChange={(e) => setEditKeyData({ ...editKeyData, engine: e.target.value as 'gemini' | 'shopaikey' })}
+                            className="px-3 py-1.5 bg-white border rounded-xl text-xs"
+                          >
+                            <option value="gemini">Gemini Free (4 Hydrogen)</option>
+                            <option value="shopaikey">Proxy Key (Level 2+)</option>
+                          </select>
                         </div>
                         <input
                           type="text"
@@ -342,7 +375,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                             <button
                               onClick={() => {
                                 setEditingKeyId(k.id);
-                                setEditKeyData({ name: k.name, value: k.value, engine: k.engine as any });
+                                setEditKeyData({ name: k.name, value: k.value, engine: isShop ? 'shopaikey' : 'gemini' });
                               }}
                               className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg transition-colors"
                               title="Chỉnh sửa Key"

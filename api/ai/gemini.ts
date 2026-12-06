@@ -17,6 +17,7 @@ const THINKING_LEVEL_MAP: Record<string, ThinkingLevel> = {
 const safeGeminiError = (msg: unknown): string =>
   String(msg || "Lỗi khi gọi Gemini 4 Hydrogen.")
     .replace(/AIza[A-Za-z0-9_\-]{8,}/g, "AIza***")
+    .replace(/AQ\.[A-Za-z0-9_\-.]{8,}/g, "AQ.***")
     .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, "$1-***")
     .slice(0, 350);
 
@@ -65,9 +66,9 @@ export default async function handler(req: any, res: any) {
   // Lấy Google Gemini API key miễn phí từ header (do Level 1/2/3 tự thêm trong Kho Key)
   const rawKeyHeader = req.headers["x-gemini-api-key"];
   const apiKey = (Array.isArray(rawKeyHeader) ? rawKeyHeader[0] : String(rawKeyHeader || "")).trim();
-  if (!apiKey || !apiKey.startsWith("AIzaSy") || apiKey.length < 20 || /\s/.test(apiKey)) {
+  if (!apiKey || apiKey.length < 16 || /\s/.test(apiKey)) {
     return res.status(400).json({
-      error: "Thiếu hoặc sai định dạng Google Gemini API Key miễn phí (bắt đầu bằng AIzaSy...).",
+      error: "Thiếu hoặc sai định dạng Google Gemini API Key (tối thiểu 16 ký tự, không chứa khoảng trắng).",
     });
   }
 
