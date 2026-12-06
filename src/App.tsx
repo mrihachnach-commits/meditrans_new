@@ -7,6 +7,7 @@ import { dlog } from './utils/dlog';
 import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { PDFDocument } from 'pdf-lib';
 import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
@@ -31,8 +32,8 @@ import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, ProxyE
 const PDFJS_VERSION = '3.11.174';
 const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
 
-// Vercel / CSP fix: disable external web worker loading to prevent "Cannot load script at..." errors
-(pdfjs.GlobalWorkerOptions as any).workerDisabled = true;
+// Serve PDF.js worker from same-origin ('self') Vite asset to satisfy Vercel CSP (script-src 'self' / worker-src 'self' blob:)
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const loadPdfSafe = async (docParams: any) => {
   const task = pdfjs.getDocument(docParams);
