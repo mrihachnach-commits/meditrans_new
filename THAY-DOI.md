@@ -1,3 +1,11 @@
+# v11.12.3 — Giao diện đa thiết bị cho trang web công khai (12/12/2026)
+
+- **Menu điện thoại / máy tính bảng** (≤ 900px): nút ☰ mở danh sách Tính năng, Cách hoạt động, Cấp tài khoản, Bài viết, Nâng cấp, Liên hệ (trước đây menu bị ẩn hẳn trên điện thoại). Không cần JavaScript; tự đóng khi chọn mục.
+- Sửa tràn ngang ở màn hình 320px (cột lưới hero co theo màn hình; chuỗi dài trong Chính sách riêng tư tự xuống dòng).
+- Máy tính bảng: cấp tài khoản và bài viết mới 2 cột; màn hình ≤ 400px chữ tiêu đề và nút đầu trang gọn hơn; nút chia sẻ giãn đều.
+- Màn hình cảm ứng: vùng bấm liên kết tối thiểu 44px.
+- Kiểm tra tự động 9 trang (trang chủ, bài viết, 1 bài, Nâng cấp, Liên hệ, tác giả, sơ đồ trang, chính sách, ứng dụng) ở 8 độ rộng 320–1920px: không trang nào tràn ngang.
+
 # v11.12.2 — Đặt lại hệ thống không đụng tới trang web công khai (12/12/2026)
 
 - `lib/admin/factory-reset.ts`: danh sách `KEEP_COLLECTIONS` — không bao giờ xoá `adminLogs`, `sitePosts` (bài viết), `sitePages` (Nâng cấp / Liên hệ), `siteMeta` (tác giả, trạng thái cập nhật web), `postComments` (bình luận), `contactMessages` (tin nhắn liên hệ). Landing page là tệp tĩnh trong mã nguồn nên vốn không bị ảnh hưởng.

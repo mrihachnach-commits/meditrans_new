@@ -350,3 +350,49 @@ footer a{color:#dfe3f3}footer a:hover{color:#fff}
   .cmt p,.cmt-reply{margin-left:0}
   .author-box{flex-direction:column}
 }
+
+/* ===== Đa thiết bị: menu điện thoại / máy tính bảng, chạm thoải mái, không tràn ngang ===== */
+html,body{overflow-x:hidden}
+.mnav{display:none;position:relative}
+.mnav summary{list-style:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--card);color:var(--ink);cursor:pointer}
+.mnav summary::-webkit-details-marker{display:none}
+.mnav .i-close{display:none}
+.mnav[open] .i-open{display:none}.mnav[open] .i-close{display:inline}
+.mnav nav{position:absolute;right:0;top:calc(100% + 8px);min-width:220px;background:var(--white);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:0 16px 40px -12px rgba(31,27,22,.25);padding:8px;display:grid;gap:2px;z-index:20}
+.mnav nav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:var(--r-ctl);color:var(--ink);text-decoration:none;font-size:15px}
+.mnav nav a:hover,.mnav nav a:focus-visible{background:var(--paper-2)}
+@media (max-width:900px){
+  .nav{display:none}
+  .mnav{display:block}
+  .top .wrap{gap:12px}
+  .top .btn{margin-left:auto}
+}
+@media (max-width:400px){
+  .top .btn{padding:0 12px;font-size:13px}
+  .brand{font-size:17px}
+  .eyebrow{font-size:12px}
+  h1,.article h1,.page-head h1{font-size:30px}
+  .hero{padding:40px 0 56px}
+  .share a,.share button{flex:1 1 auto;justify-content:center}
+}
+/* Máy tính bảng: thẻ 2 cột gọn hơn, bước 3 cột vẫn đọc được */
+@media (min-width:641px) and (max-width:960px){
+  .levels{grid-template-columns:1fr 1fr}
+  .levels .lv:last-child{grid-column:1 / -1}
+  .posts{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:repeat(3,1fr);gap:24px}
+}
+/* Bảng dài trong bài: cuộn ngang trong khung, không làm tràn trang */
+.prose table{max-width:100%}
+/* Mục tiêu chạm tối thiểu 44px trên màn hình cảm ứng */
+@media (pointer:coarse){
+  .nav a,footer nav a,.crumbs a,.toc a{min-height:44px;display:inline-flex;align-items:center}
+  .faq summary{min-height:48px}
+}
+/* Cột lưới co được dưới độ rộng nội dung (tránh tràn ở 320px) */
+.hero .wrap,.split{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr)}
+@media (max-width:960px){.hero .wrap,.split{grid-template-columns:minmax(0,1fr)}}
+.viz,.sheet,.pages,.page{min-width:0}
+.page{overflow-wrap:anywhere}
+.prose,.lead,h1,h2{overflow-wrap:break-word}
+@media (min-width:641px) and (max-width:960px){.posts .post-card:last-child:nth-child(odd){grid-column:1 / -1}}

@@ -226,6 +226,12 @@ ${jsonLd(ld)}
 ${NAV.map(([href, name]) => `      <a href="${href}"${href !== "/#tinh-nang" && path_.startsWith(href) ? ' aria-current="page"' : ""}>${name}</a>`).join("\n")}
     </nav>
     <a class="btn btn-primary" href="/app/">Mở ứng dụng</a>
+    <details class="mnav">
+      <summary aria-label="Mở menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path class="i-open" d="M4 7h16M4 12h16M4 17h16"/><path class="i-close" d="M6 6l12 12M18 6 6 18"/></svg></summary>
+      <nav aria-label="Menu trên điện thoại" onclick="if(event.target.closest('a'))this.parentNode.open=false">
+${NAV.map(([href, name]) => `        <a href="${href}">${name}</a>`).join("\n")}
+      </nav>
+    </details>
   </div>
 </header>
 `;
