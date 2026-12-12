@@ -1,3 +1,13 @@
+# v11.12.2 — Đặt lại hệ thống không đụng tới trang web công khai (12/12/2026)
+
+- `lib/admin/factory-reset.ts`: danh sách `KEEP_COLLECTIONS` — không bao giờ xoá `adminLogs`, `sitePosts` (bài viết), `sitePages` (Nâng cấp / Liên hệ), `siteMeta` (tác giả, trạng thái cập nhật web), `postComments` (bình luận), `contactMessages` (tin nhắn liên hệ). Landing page là tệp tĩnh trong mã nguồn nên vốn không bị ảnh hưởng.
+- Bảng "Vùng nguy hiểm" ghi rõ các mục được giữ.
+
+# v11.12.1 — Sửa lỗi trang bài viết không mở được (12/12/2026)
+
+- **Nguyên nhân**: `vercel.json` (từ v11.10) có luật chuyển hướng `/bai-viet` → `/bai-viet/` (v11.12 thêm cả `/bai-viet/<bài>`, `/nang-cap`, `/lien-he`, `/tac-gia/<id>`). Vercel so khớp đường dẫn không phân biệt dấu "/" cuối, nên `/bai-viet/` cũng khớp và bị chuyển hướng về chính nó mãi → trình duyệt báo "chuyển hướng quá nhiều lần" (ERR_TOO_MANY_REDIRECTS). Đã bỏ các luật này; Vercel tự phục vụ `index.html` của thư mục.
+- **Xem thử trong AI Studio / `npm run dev`**: máy chủ phát triển trả trang chủ cho mọi thư mục nên `/bai-viet/`, `/nang-cap/`, `/lien-he/` hiện sai trang. `server.ts` nay phục vụ thư mục `public/` trước Vite.
+
 # v11.12 — Rà soát SEO bằng plugin claude-seo và sửa (12/12/2026)
 
 Kiểm tra bằng công cụ của claude-seo (`page_checks.py` trên từng trang đã build, `content_quality.py`), sửa trong mã nguồn:

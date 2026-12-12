@@ -12,7 +12,8 @@ interface Props {
 
 /**
  * Vùng nguy hiểm — chỉ quản trị viên chính thấy được (máy chủ kiểm tra lại quyền).
- * Đặt lại toàn bộ Firebase: xoá mọi dữ liệu và tài khoản, chỉ giữ tài khoản quản trị viên chính.
+ * Đặt lại toàn bộ Firebase: xoá mọi dữ liệu và tài khoản, chỉ giữ tài khoản quản trị viên chính
+ * và dữ liệu trang web công khai (bài viết, trang, tác giả, bình luận, tin nhắn liên hệ — xem KEEP_COLLECTIONS).
  */
 export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
   const [phrase, setPhrase] = useState('');
@@ -113,6 +114,7 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
             <ul className="list-disc pl-4 text-slate-600 space-y-0.5">
               <li>Tài khoản quản trị viên chính (đăng nhập + quyền Level 5)</li>
               <li>Nhật ký thao tác quản trị</li>
+              <li>Trang web công khai: landing page, bài viết, trang Nâng cấp / Liên hệ, tác giả, bình luận, tin nhắn liên hệ</li>
             </ul>
             <p className="font-medium text-slate-800 pt-1">Không xoá được từ web</p>
             <ul className="list-disc pl-4 text-slate-600 space-y-0.5">

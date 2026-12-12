@@ -28,6 +28,19 @@ import {
  * xoá được thư mục MedTran trong Drive của chính mình).
  */
 export const RESET_CONFIRM_PHRASE = "XÓA TOÀN BỘ";
+/**
+ * KHÔNG BAO GIỜ xoá khi đặt lại hệ thống: nhật ký quản trị và toàn bộ dữ liệu của trang web công khai
+ * (landing page, bài viết, trang Nâng cấp/Liên hệ, tác giả, bình luận, tin nhắn liên hệ).
+ * Bản thân landing page là tệp tĩnh trong mã nguồn (index.html, public/, content/) nên vốn không nằm trong Firebase.
+ */
+export const KEEP_COLLECTIONS = new Set([
+  "adminLogs",       // nhật ký thao tác quản trị
+  "sitePosts",       // bài viết soạn trong Trang quản trị
+  "sitePages",       // trang Nâng cấp / Liên hệ
+  "siteMeta",        // tác giả, trạng thái "Cập nhật lên web"
+  "postComments",    // bình luận bài viết
+  "contactMessages", // tin nhắn từ trang Liên hệ
+]);
 const TIME_BUDGET_MS = 45_000; // mỗi đợt; trình duyệt gọi lại tới khi xong
 const REAUTH_MAX_AGE_S = 10 * 60;
 
@@ -62,8 +75,7 @@ export default async function handler(req: CustomRequest, res: any) {
     const collections = await db.listCollections();
     for (const col of collections) {
       if (keepSystemKeys && col.id === "systemShopAiKeys") continue;
-      if (col.id === "adminLogs") continue; // nhật ký thao tác quản trị — giữ lại
-      if (["sitePosts", "siteMeta", "sitePages", "postComments"].includes(col.id)) continue; // bài viết của trang web công khai — giữ lại
+      if (KEEP_COLLECTIONS.has(col.id)) continue;
       // eslint-disable-next-line no-constant-condition
       while (true) {
         if (timeLeft() < 5_000) return res.status(200).json({ done: false, deleted });

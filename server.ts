@@ -90,6 +90,9 @@ async function start() {
   // SPA Middleware for local development
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
+    // v11.12.1: phục vụ trang tĩnh trong public/ (bài viết, Nâng cấp, Liên hệ, tác giả…) kể cả đường dẫn thư mục
+    // "/bai-viet/" → public/bai-viet/index.html. Không có bước này Vite dev trả trang chủ cho mọi thư mục.
+    app.use(express.static(path.join(process.cwd(), "public"), { index: "index.html", redirect: true }));
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",

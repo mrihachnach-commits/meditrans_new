@@ -100,31 +100,6 @@
   ],
   "redirects": [
     {
-      "source": "/bai-viet",
-      "destination": "/bai-viet/",
-      "permanent": true
-    },
-    {
-      "source": "/nang-cap",
-      "destination": "/nang-cap/",
-      "permanent": true
-    },
-    {
-      "source": "/lien-he",
-      "destination": "/lien-he/",
-      "permanent": true
-    },
-    {
-      "source": "/bai-viet/:slug([a-z0-9-]+)",
-      "destination": "/bai-viet/:slug/",
-      "permanent": true
-    },
-    {
-      "source": "/tac-gia/:id([a-z0-9-]+)",
-      "destination": "/tac-gia/:id/",
-      "permanent": true
-    },
-    {
       "source": "/gioi-thieu",
       "destination": "/gioi-thieu.html",
       "permanent": true
