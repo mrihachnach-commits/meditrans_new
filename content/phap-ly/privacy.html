@@ -1,0 +1,41 @@
+<h2>1. Chúng tôi thu thập dữ liệu gì</h2>
+<ul>
+<li><strong>Thông tin tài khoản:</strong> email, họ tên và ảnh đại diện từ tài khoản Google bạn đăng nhập, cùng cấp độ dịch vụ (Level) và trạng thái tài khoản.</li>
+<li><strong>Tài liệu và bản dịch:</strong> tên file, siêu dữ liệu tài liệu và nội dung bản dịch/tóm tắt/bản dịch giữ định dạng được lưu trên Firebase Firestore dưới tài khoản của bạn để bạn mở lại trên thiết bị khác. File PDF gốc do bạn tự quản lý (máy của bạn hoặc Google Drive của bạn); ứng dụng chỉ lưu liên kết tới file.</li>
+<li><strong>API key do bạn nhập:</strong> key của nhà cung cấp AI (Google Gemini, ShopAIKey, OpenRouter, Coarena, OpenAI hoặc hệ thống tương thích OpenAI khác) được lưu trong tài khoản của bạn trên Firestore để đồng bộ giữa các thiết bị. Key được dùng để gọi dịch từ trình duyệt của bạn tới nhà cung cấp; với key Gemini, yêu cầu có thể đi qua máy chủ MedTran để chuyển tiếp nhưng máy chủ không lưu key. Key luôn hiển thị dạng che với người khác; chỉ Quản trị viên (Level 5) được xem key khi cần hỗ trợ kỹ thuật hoặc xử lý lạm dụng, và mỗi lần xem đều được ghi lại. Hãy dùng key có giới hạn ngân sách và thu hồi key khi không còn dùng.</li>
+<li><strong>Nhật ký sử dụng:</strong> số token ước tính/thực tế theo ngày, số yêu cầu và thời gian xử lý — dùng để áp dụng hạn mức và tính phí dịch vụ.</li>
+<li><strong>Bộ nhớ trình duyệt:</strong> ứng dụng dùng localStorage/sessionStorage/IndexedDB trên máy bạn để lưu cài đặt, bộ đệm bản dịch, hạn mức trong ngày và phiên kết nối Google Drive. Ứng dụng không dùng cookie quảng cáo hay theo dõi.</li>
+</ul>
+
+<h2>2. Dữ liệu được chia sẻ với bên thứ ba khi nào</h2>
+<ul>
+<li><strong>Nhà cung cấp AI bạn chọn:</strong> nội dung trang tài liệu gửi đi dịch sẽ được chuyển tới nhà cung cấp tương ứng (ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq, Together hoặc Base URL tuỳ chỉnh bạn cấu hình; với key hệ thống là kho key do quản trị viên cấu hình). Nhà cung cấp đó xử lý nội dung theo chính sách riêng của họ.</li>
+<li><strong>Google Firebase / Google Drive:</strong> lưu trữ tài khoản, bản dịch và — khi bạn chủ động kết nối — truy cập file trên Google Drive của bạn. Máy chủ của Google có thể đặt ngoài Việt Nam.</li>
+<li><strong>Người được bạn chia sẻ tài liệu:</strong> khi bạn chia sẻ một tài liệu cho email khác, người đó xem được tài liệu, bản dịch, tóm tắt và được cấp quyền xem tệp PDF tương ứng trên Google Drive của bạn; họ có thể lưu bản sao vào tài khoản của họ.</li>
+<li>Chúng tôi không bán dữ liệu cá nhân của bạn.</li>
+</ul>
+
+<h2>2a. Dữ liệu người dùng Google (Google API)</h2>
+<p>Khi bạn đăng nhập và kết nối Google Drive, MedTran chỉ yêu cầu các quyền: <code>openid</code>, <code>email</code>, <code>profile</code> (để nhận diện tài khoản) và <code>https://www.googleapis.com/auth/drive.file</code>. Quyền <code>drive.file</code> chỉ cho phép MedTran truy cập những tệp do chính MedTran tạo hoặc tải lên, và những tệp bạn tự chọn qua hộp chọn tệp Google Picker. MedTran không đọc, liệt kê hay tìm kiếm các tệp khác trong Google Drive của bạn.</p>
+<ul>
+<li><strong>Cách dùng:</strong> tệp PDF bạn chọn chỉ được tải về trình duyệt của bạn để hiển thị, dịch và tóm tắt theo yêu cầu của bạn; MedTran tạo thư mục "MedTran" trong Drive của bạn để lưu tệp bạn tải lên và cấp quyền xem khi bạn chủ động chia sẻ tài liệu cho người khác.</li>
+<li><strong>Không chuyển giao:</strong> MedTran không bán dữ liệu Google của bạn, không dùng để quảng cáo, không dùng để đánh giá tín dụng và không chuyển cho bên thứ ba ngoài những trường hợp nêu ở mục 2 khi cần để cung cấp tính năng bạn yêu cầu.</li>
+<li><strong>Không dùng để huấn luyện AI:</strong> dữ liệu nhận từ Google API không được MedTran dùng để huấn luyện hay cải thiện mô hình AI tổng quát. Nội dung trang bạn yêu cầu dịch được gửi tới nhà cung cấp AI bạn chọn chỉ để trả kết quả dịch.</li>
+<li><strong>Không có người đọc:</strong> nhân sự MedTran không đọc nội dung tệp Drive của bạn, trừ khi bạn đồng ý cho mục đích hỗ trợ, khi cần cho an ninh hoặc điều tra lạm dụng, hoặc khi pháp luật yêu cầu.</li>
+<li><strong>Thu hồi quyền:</strong> bạn có thể ngắt kết nối bất kỳ lúc nào tại <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>; token truy cập Drive chỉ lưu trong phiên trình duyệt (sessionStorage) và bị xoá khi bạn đăng xuất.</li>
+</ul>
+<p lang="en"><strong>Limited Use disclosure:</strong> MedTran's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<p>(Việc MedTran sử dụng và chuyển giao thông tin nhận được từ Google API tuân thủ Chính sách dữ liệu người dùng của Dịch vụ API Google, bao gồm các yêu cầu về Sử dụng giới hạn.)</p>
+
+<h2>3. Mục đích và thời gian lưu trữ</h2>
+<p>Dữ liệu dùng để vận hành dịch vụ dịch thuật, đồng bộ tài liệu giữa thiết bị, áp dụng hạn mức và quản lý tài khoản. Bản dịch lưu trên Firestore cho tới khi bạn xoá tài liệu/tài khoản. Nhật ký sử dụng token được giữ để đối soát hạn mức.</p>
+
+<h2>4. Bảo mật</h2>
+<p><strong>Ai xem được tài liệu của bạn:</strong> bạn, những email bạn chủ động chia sẻ, và Quản trị viên MedTran (Level 5). Quản trị viên có quyền truy cập tài liệu, bản dịch, tóm tắt để hỗ trợ kỹ thuật, khôi phục dữ liệu và xử lý vi phạm điều khoản; quản trị phụ (Level 4) không có quyền này. Vì vậy hãy loại bỏ thông tin định danh người bệnh (họ tên, mã hồ sơ, ngày sinh, địa chỉ…) trước khi tải tài liệu lên. Khi tài khoản bị xoá, hồ sơ, tài liệu, bản dịch, tóm tắt, thư mục, key cá nhân và số liệu sử dụng của tài khoản đó bị xoá khỏi máy chủ.</p>
+<p>Ứng dụng áp dụng quy tắc truy cập theo chủ sở hữu (mỗi người dùng chỉ đọc được dữ liệu của mình), xác thực phía máy chủ cho key hệ thống, hạn mức chống lạm dụng và làm sạch nội dung AI trả về trước khi hiển thị. Không hệ thống nào an toàn tuyệt đối; bạn nên dùng mật khẩu mạnh cho tài khoản Google và key API có giới hạn.</p>
+
+<h2>5. Quyền của bạn</h2>
+<p>Theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và các văn bản hướng dẫn, bạn có quyền truy cập, chỉnh sửa và yêu cầu xoá dữ liệu cá nhân của mình. Bạn xoá tài liệu trực tiếp trong ứng dụng; để xoá toàn bộ dữ liệu tài khoản, liên hệ quản trị viên qua email hoanghiep1296@gmail.com — chúng tôi sẽ xử lý trong thời gian hợp lý.</p>
+
+<h2>6. Thay đổi chính sách</h2>
+<p>Chính sách này có thể cập nhật khi dịch vụ thay đổi; phiên bản hiện hành luôn được đăng tại địa chỉ này.</p>

@@ -44,6 +44,7 @@ const slugify = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replac
   .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
 /** Tiêu đề thẻ <title>: thêm " | MedTran" chỉ khi tổng ≤ 60 ký tự (tránh bị Google cắt) */
 const seoTitle = (t) => (/MedTran/.test(t) || `${t} | MedTran`.length > 60 ? t : `${t} | MedTran`);
+const mtime = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).mtime.toISOString().slice(0, 10); } catch { return TODAY; } };
 const writeFile = (rel, content) => { const f = path.join(PUB, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
 
 function parseFrontmatter(raw, file, required = ["title", "description", "date"]) {
@@ -190,6 +191,9 @@ function head({ title, description, url, type = "website", extra = "", ld, robot
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="/favicon.ico" sizes="any" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}" />
 <meta name="robots" content="${robots}" />
@@ -197,8 +201,6 @@ function head({ title, description, url, type = "website", extra = "", ld, robot
 <link rel="alternate" hreflang="vi-VN" href="${url}" />
 <link rel="alternate" type="application/rss+xml" title="Bài viết MedTran" href="${SITE}/bai-viet/rss.xml" />
 <meta name="theme-color" content="#16286b" />
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <meta property="og:type" content="${type}" />
 <meta property="og:site_name" content="MedTran" />
 <meta property="og:locale" content="vi_VN" />
@@ -465,6 +467,38 @@ ${html}
 ${FOOT(isContact ? SITE_JS : "")}`);
 }
 
+// ---------- Chính sách riêng tư, Điều khoản sử dụng (giữ URL /privacy.html, /terms.html — Google đã xác minh) ----------
+{
+  const LEGAL = JSON.parse(fs.readFileSync(path.join(CONTENT, "phap-ly", "meta.json"), "utf8"));
+  for (const [key, m] of Object.entries(LEGAL)) {
+    const url = `${SITE}/${key}.html`;
+    let body = fs.readFileSync(path.join(CONTENT, "phap-ly", `${key}.html`), "utf8");
+    const toc = [];
+    body = body.replace(/<h2>(.*?)<\/h2>/g, (_, t) => {
+      const plain = t.replace(/<[^>]+>/g, "");
+      const id = slugify(plain.replace(/^\d+[a-z]?\.\s*/i, "")) || `muc-${toc.length + 1}`;
+      toc.push({ id, text: plain });
+      return `<h2 id="${id}">${t}</h2>`;
+    });
+    const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: m.h1, url }];
+    const ld = { "@context": "https://schema.org", "@graph": [ORG, { "@type": "WebPage", "@id": `${url}#page`, url, name: m.h1, description: m.description, inLanguage: "vi-VN", dateModified: mtime(`content/phap-ly/${key}.html`), publisher: { "@id": `${SITE}/#org` } }, crumbsLd(crumbs)] };
+    const other = key === "privacy" ? ["/terms.html", "Điều khoản sử dụng"] : ["/privacy.html", "Chính sách riêng tư"];
+    writeFile(`${key}.html`, `${head({ title: m.title, description: m.description, url, ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung">
+<article class="article legal">
+  <header><h1>${esc(m.h1)}</h1><p class="desc">${esc(m.description)}</p><p class="meta">${esc(m.note)}</p></header>
+  <nav class="toc" aria-label="Mục lục"><b>Nội dung</b><ol>${toc.map((t) => `<li><a href="#${t.id}">${esc(t.text.replace(/^\d+[a-z]?\.\s*/i, ""))}</a></li>`).join("")}</ol></nav>
+  <div class="prose">
+${body}
+  </div>
+  <aside class="article-cta"><p>Có câu hỏi về ${key === "privacy" ? "dữ liệu cá nhân" : "điều khoản"}? Xem thêm <a href="${other[0]}" style="color:#fff">${other[1]}</a></p><a class="btn btn-primary" href="/lien-he/">Liên hệ MedTran</a></aside>
+</article>
+</main>
+${FOOT()}`);
+  }
+}
+
 // ---------- Nguồn bài trong mã nguồn (Trang quản trị nạp để sửa; nội dung vốn đã công khai) ----------
 fs.writeFileSync(path.join(OUT, "_nguon.json"), JSON.stringify(
   [...raw.values()].filter((p) => p.source === "file" && p.draft !== true)
@@ -528,7 +562,6 @@ ${FOOT()}`);
 }
 
 // ---------- sitemap.xml ----------
-const mtime = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).mtime.toISOString().slice(0, 10); } catch { return TODAY; } };
 {
   const latest = posts[0]?.updated || TODAY;
   const urls = [
@@ -537,8 +570,8 @@ const mtime = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).mtime.to
     ...[...pages].map(([id, pg]) => ({ loc: `${SITE}/${id}/`, lastmod: pg.updated, changefreq: "monthly", priority: "0.7" })),
     ...posts.map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
     ...usedAuthors.map((a) => ({ loc: authorUrl(a.id), lastmod: latest, changefreq: "monthly", priority: "0.4" })),
-    { loc: `${SITE}/privacy.html`, lastmod: mtime("public/privacy.html"), changefreq: "yearly", priority: "0.3" },
-    { loc: `${SITE}/terms.html`, lastmod: mtime("public/terms.html"), changefreq: "yearly", priority: "0.3" },
+    { loc: `${SITE}/privacy.html`, lastmod: mtime("content/phap-ly/privacy.html"), changefreq: "yearly", priority: "0.3" },
+    { loc: `${SITE}/terms.html`, lastmod: mtime("content/phap-ly/terms.html"), changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/so-do-trang.html`, lastmod: TODAY, changefreq: "monthly", priority: "0.2" },
   ];
   writeFile("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>

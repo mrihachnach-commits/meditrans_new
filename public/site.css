@@ -396,3 +396,10 @@ html,body{overflow-x:hidden}
 .page{overflow-wrap:anywhere}
 .prose,.lead,h1,h2{overflow-wrap:break-word}
 @media (min-width:641px) and (max-width:960px){.posts .post-card:last-child:nth-child(odd){grid-column:1 / -1}}
+
+/* Trang pháp lý (Chính sách riêng tư, Điều khoản) */
+.legal .meta{margin-top:12px}
+.prose .warn{margin:0 0 20px;padding:16px 20px;border-radius:12px;background:var(--amber-soft);border-left:4px solid #d97706;color:var(--ink)}
+.prose .warn p:last-child{margin:0}
+.legal .prose h2{scroll-margin-top:80px}
+.article-cta a:not(.btn){color:#fff}

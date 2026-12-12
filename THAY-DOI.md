@@ -1,3 +1,9 @@
+# v11.12.4 — Chính sách riêng tư & Điều khoản cùng giao diện website; favicon thống nhất (12/12/2026)
+
+- `/privacy.html` và `/terms.html` (giữ nguyên địa chỉ — Google đã xác minh) nay dựng bằng cùng khung với trang web: logo + menu (cả menu điện thoại), đường dẫn breadcrumb, tiêu đề serif, mục lục có liên kết tới từng mục, khối "miễn trừ y khoa" nổi bật, khối liên hệ cuối trang, chân trang tối; JSON-LD WebPage + BreadcrumbList.
+- Nội dung chuyển sang `content/phap-ly/privacy.html`, `terms.html` (+ `meta.json` cho tiêu đề, mô tả, ngày cập nhật). Sửa nội dung ở đây rồi build; tệp `public/privacy.html`, `public/terms.html` được tạo tự động.
+- Favicon thống nhất cho mọi trang tĩnh (trang chủ, bài viết, tác giả, Nâng cấp, Liên hệ, Chính sách, Điều khoản, 404, Giới thiệu): `favicon.ico`, `favicon.svg` (dấu thập xanh mực như ứng dụng), `apple-touch-icon.png`. Trang 404 có logo và nút "Mở ứng dụng".
+
 # v11.12.3 — Giao diện đa thiết bị cho trang web công khai (12/12/2026)
 
 - **Menu điện thoại / máy tính bảng** (≤ 900px): nút ☰ mở danh sách Tính năng, Cách hoạt động, Cấp tài khoản, Bài viết, Nâng cấp, Liên hệ (trước đây menu bị ẩn hẳn trên điện thoại). Không cần JavaScript; tự đóng khi chọn mục.
