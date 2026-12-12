@@ -1,47 +1,299 @@
 <!doctype html>
 <html lang="vi">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&family=Arimo:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg viewBox='0 0 100 100' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M35 15C35 12.2386 37.2386 10 40 10H60C62.7614 10 65 12.2386 65 15V35H85C87.7614 35 90 37.2386 90 40V60C90 62.7614 87.7614 65 85 65H65V85C65 87.7614 62.7614 90 60 90H40C37.2386 90 35 87.7614 35 85V65H15C12.2386 65 10 62.7614 10 60V40C10 37.2386 12.2386 35 15 35H35V15Z' fill='%232642a8'/%3E%3Ccircle cx='50' cy='50' r='12' fill='white'/%3E%3Ccircle cx='50' cy='50' r='6.5' fill='%232642a8'/%3E%3C/svg%3E" />
-    <title>MedTran - Dịch thuật tài liệu y khoa chuyên sâu bằng AI</title>
-    <meta name="description" content="MedTran - Giải pháp dịch thuật tài liệu y khoa chuyên sâu bằng AI, hỗ trợ file lớn và tra cứu thuật ngữ chuyên ngành." />
-    <meta name="robots" content="index,follow" />
-    <meta name="theme-color" content="#2642a8" />
-    <link rel="canonical" href="https://www.medtran.top/" />
-    <link rel="manifest" href="/site.webmanifest" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="application-name" content="MedTran" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="MedTran" />
-    <meta property="og:locale" content="vi_VN" />
-    <meta property="og:url" content="https://www.medtran.top/" />
-    <meta property="og:image" content="https://www.medtran.top/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta name="twitter:image" content="https://www.medtran.top/og-image.png" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="MedTran - Dịch thuật tài liệu y khoa bằng AI" />
-    <meta name="twitter:description" content="Dịch tài liệu y khoa Anh-Việt giữ định dạng, chuẩn thuật ngữ, kiểm tra số liệu. Hỗ trợ ShopAIKey, OpenRouter, Coarena và API tương thích OpenAI." />
-    <meta property="og:title" content="MedTran - Dịch thuật tài liệu y khoa chuyên sâu bằng AI" />
-    <meta property="og:description" content="MedTran - Giải pháp dịch thuật tài liệu y khoa chuyên sâu bằng AI, hỗ trợ file lớn và tra cứu thuật ngữ chuyên ngành." />
-    <script>
-      window.process = { env: {} };
-    </script>
-  </head>
-  <body>
-    <div id="root">
-      <!-- Nội dung tĩnh cho trình thu thập/Google kiểm tra trang chủ; React thay thế khi ứng dụng chạy -->
-      <main style="max-width:640px;margin:48px auto;padding:0 20px;font-family:system-ui,sans-serif;color:#1e293b;line-height:1.6">
-        <h1 style="font-size:28px;font-weight:600">MedTran — Dịch tài liệu y khoa Anh–Việt</h1>
-        <p>Dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt, giữ nguyên bố cục trang, tóm tắt và chuẩn hoá thuật ngữ chuyên ngành. Đăng nhập bằng tài khoản Google để bắt đầu.</p>
-        <p><a href="/gioi-thieu.html">Giới thiệu MedTran</a> · <a href="/privacy.html">Chính sách riêng tư</a> · <a href="/terms.html">Điều khoản sử dụng</a></p>
-      </main>
-    </div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MedTran — Dịch tài liệu y khoa PDF Anh–Việt bằng AI</title>
+<meta name="description" content="Dịch bài báo, hướng dẫn điều trị, sách y khoa PDF từ tiếng Anh sang tiếng Việt, giữ nguyên bố cục, chuẩn hoá thuật ngữ, kiểm tra số liệu. Dùng thử miễn phí." />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<link rel="canonical" href="https://www.medtran.top/" />
+<link rel="alternate" hreflang="vi-VN" href="https://www.medtran.top/" />
+<link rel="alternate" hreflang="x-default" href="https://www.medtran.top/" />
+<meta name="theme-color" content="#16286b" />
+<meta name="application-name" content="MedTran" />
+<meta name="author" content="MedTran" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/site.webmanifest" />
 
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="MedTran" />
+<meta property="og:locale" content="vi_VN" />
+<meta property="og:url" content="https://www.medtran.top/" />
+<meta property="og:title" content="MedTran — Dịch tài liệu y khoa PDF Anh–Việt bằng AI" />
+<meta property="og:description" content="Dịch tài liệu y khoa PDF sang tiếng Việt, giữ nguyên bố cục trang, chuẩn hoá thuật ngữ và kiểm tra số liệu." />
+<meta property="og:image" content="https://www.medtran.top/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="MedTran — dịch tài liệu y khoa Anh–Việt" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="MedTran — Dịch tài liệu y khoa PDF Anh–Việt bằng AI" />
+<meta name="twitter:description" content="Dịch tài liệu y khoa PDF sang tiếng Việt, giữ nguyên bố cục trang, chuẩn hoá thuật ngữ và kiểm tra số liệu." />
+<meta name="twitter:image" content="https://www.medtran.top/og-image.png" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" /></noscript>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.medtran.top/#org",
+      "name": "MedTran",
+      "url": "https://www.medtran.top/",
+      "logo": "https://www.medtran.top/icon-512.png",
+      "email": "hoanghiep1296@gmail.com"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.medtran.top/#website",
+      "url": "https://www.medtran.top/",
+      "name": "MedTran",
+      "inLanguage": "vi-VN",
+      "publisher": { "@id": "https://www.medtran.top/#org" }
+    },
+    {
+      "@type": "WebApplication",
+      "@id": "https://www.medtran.top/#app",
+      "name": "MedTran",
+      "url": "https://www.medtran.top/app/",
+      "applicationCategory": "EducationalApplication",
+      "applicationSubCategory": "Medical translation",
+      "operatingSystem": "Web",
+      "inLanguage": "vi-VN",
+      "description": "Ứng dụng web dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt, giữ nguyên bố cục trang, tóm tắt, chuẩn hoá thuật ngữ và kiểm tra số liệu.",
+      "featureList": ["Dịch từng trang PDF", "Dịch giữ nguyên bố cục, xuất PDF và Word", "Tóm tắt tài liệu", "Bảng thuật ngữ y khoa Anh–Việt", "Kiểm tra số liệu và đơn vị", "Lưu và chia sẻ tài liệu"],
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "VND", "description": "Level 1 dùng thử miễn phí với key Google Gemini của bạn" },
+      "publisher": { "@id": "https://www.medtran.top/#org" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://www.medtran.top/#faq",
+      "mainEntity": [
+        { "@type": "Question", "name": "MedTran dịch được loại tài liệu nào?", "acceptedAnswer": { "@type": "Answer", "text": "MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn." } },
+        { "@type": "Question", "name": "Dịch giữ định dạng khác gì dịch thường?", "acceptedAnswer": { "@type": "Answer", "text": "Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word." } },
+        { "@type": "Question", "name": "Có mất phí không?", "acceptedAnswer": { "@type": "Answer", "text": "Level 1 dùng thử miễn phí: bạn dùng key Google Gemini miễn phí của chính mình, dịch thường 100 trang, giữ định dạng 20 trang và tóm tắt 20 trang mỗi ngày. Level 2 và Level 3 mở thêm nhiều key, key hệ thống và lưu toàn bộ bản dịch; xem trang Nâng cấp tại www.medtran.top/nang-cap/." } },
+        { "@type": "Question", "name": "Tài liệu của tôi có an toàn không?", "acceptedAnswer": { "@type": "Answer", "text": "Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên." } },
+        { "@type": "Question", "name": "Có thể dùng bản dịch AI trong lâm sàng không?", "acceptedAnswer": { "@type": "Answer", "text": "Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị." } },
+        { "@type": "Question", "name": "Tôi có được dịch sách và bài báo có bản quyền không?", "acceptedAnswer": { "@type": "Answer", "text": "MedTran là công cụ dịch; người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Bạn nên chỉ dịch tài liệu mình sở hữu, được phép sử dụng, hoặc dùng cho học tập và nghiên cứu cá nhân trong phạm vi pháp luật cho phép, và không phát tán bản dịch của tài liệu có bản quyền khi chưa được chủ sở hữu đồng ý." } }
+      ]
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="/site.css" />
+</head>
+<body>
+<a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/icon-192.png" alt="" width="32" height="32" /><span class="wm">Med<span>Tran</span></span></a>
+    <nav class="nav" aria-label="Điều hướng chính">
+      <a href="#tinh-nang">Tính năng</a>
+      <a href="#cach-hoat-dong">Cách hoạt động</a>
+      <a href="/bai-viet/">Bài viết</a>
+      <a href="/nang-cap/">Nâng cấp</a>
+      <a href="/lien-he/">Liên hệ</a>
+    </nav>
+    <a class="btn btn-primary" href="/app/">Mở ứng dụng</a>
+  </div>
+</header>
+
+<main id="noi-dung">
+  <section class="hero hero-ink" aria-labelledby="h-hero">
+    <div class="wrap">
+      <div>
+        <span class="eyebrow"><span class="dot" aria-hidden="true"></span>Dành cho bác sĩ, sinh viên y và nhân viên y tế</span>
+        <h1 id="h-hero">Dịch tài liệu y khoa PDF Anh–Việt, <span class="hl">giữ nguyên bố cục trang</span></h1>
+        <p class="lead">MedTran dịch bài báo, hướng dẫn điều trị và sách chuyên khảo sang tiếng Việt ngay trong trình duyệt. Thuật ngữ được chuẩn hoá, số liệu được đối chiếu với bản gốc, bảng và chú thích nằm đúng chỗ.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="/app/">Dùng thử miễn phí</a>
+          <a class="btn btn-quiet" href="#cach-hoat-dong">Xem cách hoạt động</a>
+        </div>
+        <p class="note">Đăng nhập bằng tài khoản Google. Level 1 dùng key Google Gemini miễn phí của bạn.</p>
+      </div>
+
+      <figure class="viz" aria-label="Ví dụ: trang gốc tiếng Anh và trang dịch tiếng Việt đặt cạnh nhau">
+        <div class="sheet">
+          <div class="sheet-bar"><b>thyroid-nodule-guideline.pdf</b><span class="pg">· trang 12</span><span class="tag">Giữ định dạng</span></div>
+          <div class="pages">
+            <div class="page src" lang="en">
+              <p class="pg-h">Recommendation 8</p>
+              <p>Nodules with <span class="term">TI-RADS 4</span> features measuring <span class="num">≥ 1.5 cm</span> should undergo <span class="term">fine-needle aspiration</span>.</p>
+              <div class="ln m"></div><div class="ln"></div><div class="ln s hide-m"></div>
+              <table class="mini-table" aria-label="Bảng gốc">
+                <tr><th>Category</th><th>FNA if</th></tr>
+                <tr><td>TR3</td><td><span class="num">≥ 2.5 cm</span></td></tr>
+                <tr><td>TR4</td><td><span class="num">≥ 1.5 cm</span></td></tr>
+              </table>
+            </div>
+            <div class="page">
+              <p class="pg-h">Khuyến cáo 8</p>
+              <p>Nhân có đặc điểm <span class="term">TI-RADS 4</span> kích thước <span class="num">≥ 1,5 cm</span> nên được <span class="term">chọc hút kim nhỏ</span>.</p>
+              <div class="ln m"></div><div class="ln"></div><div class="ln s"></div>
+              <table class="mini-table" aria-label="Bảng đã dịch">
+                <tr><th>Phân loại</th><th>Chọc hút khi</th></tr>
+                <tr><td>TR3</td><td><span class="num">≥ 2,5 cm</span></td></tr>
+                <tr><td>TR4</td><td><span class="num">≥ 1,5 cm</span></td></tr>
+              </table>
+              <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Số liệu khớp bản gốc</div>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section id="tinh-nang" aria-labelledby="h-feat">
+    <div class="wrap">
+      <h2 id="h-feat">Bốn cách làm việc với một tài liệu</h2>
+      <p class="sec-lead">Chọn cách dịch phù hợp với việc bạn cần: đọc nhanh, in ra dùng, nắm ý chính hay thống nhất cách gọi thuật ngữ.</p>
+      <div class="grid4">
+        <article class="feat f-indigo">
+          <span class="chip c-indigo"><i></i>Dịch thường</span>
+          <h3>Đọc song song từng trang</h3>
+          <p>Bản dịch hiện cạnh trang PDF gốc, chuyển trang nào dịch trang đó. Dịch nhiều luồng cùng lúc cho tài liệu dài.</p>
+        </article>
+        <article class="feat f-teal">
+          <span class="chip c-teal"><i></i>Giữ định dạng</span>
+          <h3>Trang tiếng Việt đúng bố cục</h3>
+          <p>Đoạn văn, bảng, chú thích hình nằm đúng vị trí như bản gốc. Xuất ra PDF hoặc Word để in và chia sẻ.</p>
+        </article>
+        <article class="feat f-amber">
+          <span class="chip c-amber"><i></i>Tóm tắt</span>
+          <h3>Nắm ý chính trước khi đọc</h3>
+          <p>Tóm tắt một trang, một chương hoặc cả tài liệu bằng tiếng Việt, giữ nguyên các con số quan trọng.</p>
+        </article>
+        <article class="feat f-fuchsia">
+          <span class="chip c-fuchsia"><i></i>Thuật ngữ</span>
+          <h3>Gọi tên nhất quán</h3>
+          <p>Bảng thuật ngữ y khoa Anh–Việt dùng chung và bảng riêng cho từng tài liệu, sửa được theo cách gọi của chuyên ngành bạn.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="cach-hoat-dong" class="sec-alt" aria-labelledby="h-how">
+    <div class="wrap">
+      <h2 id="h-how">Cách hoạt động</h2>
+      <p class="sec-lead">Không cần cài đặt. Mở trên máy tính, máy tính bảng hoặc điện thoại.</p>
+      <ol class="steps">
+        <li><h3>Đăng nhập và thêm key</h3><p>Đăng nhập bằng Google, dán key Google Gemini miễn phí theo hướng dẫn có sẵn trong ứng dụng.</p></li>
+        <li><h3>Mở tệp PDF</h3><p>Chọn tệp từ máy hoặc từ Google Drive. Tài liệu được chia sẻ cho bạn mở bằng hộp chọn tệp của Google.</p></li>
+        <li><h3>Dịch, kiểm tra, xuất</h3><p>Dịch từng trang hoặc cả tài liệu, xem cảnh báo số liệu, sửa thuật ngữ rồi xuất PDF hoặc Word.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="bao-mat" class="sec-teal" aria-labelledby="h-sec">
+    <div class="wrap split">
+      <div>
+        <h2 id="h-sec">Tài liệu y khoa cần được giữ riêng tư</h2>
+        <p class="sec-lead">Tài liệu chuyên môn có thể chứa thông tin người bệnh. MedTran được thiết kế để chỉ bạn quyết định ai được xem.</p>
+        <a href="/privacy.html">Đọc chính sách riêng tư</a>
+      </div>
+      <ul class="list">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Không công khai:</b> tài liệu, bản dịch và tóm tắt chỉ hiện với bạn và người bạn chủ động chia sẻ. Quản trị viên chỉ truy cập khi cần hỗ trợ hoặc xử lý vi phạm.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Quyền Google Drive tối thiểu:</b> MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn, không đọc phần còn lại của Drive.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Key được che:</b> key API của bạn chỉ hiện 4 ký tự cuối với người khác; key hệ thống không bao giờ gửi về trình duyệt.</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><b>Xoá là xoá hết:</b> khi tài khoản bị xoá, tài liệu, bản dịch, key và số liệu sử dụng bị xoá khỏi máy chủ.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="cap-tai-khoan" aria-labelledby="h-lv">
+    <div class="wrap">
+      <h2 id="h-lv">Cấp tài khoản</h2>
+      <p class="sec-lead">Bắt đầu với Level 1 miễn phí. Nâng cấp khi bạn cần dịch nhiều hơn và lưu toàn bộ bản dịch.</p>
+      <div class="levels">
+        <article class="lv lv-teal">
+          <span class="k">Level 1</span>
+          <h3>Thành viên</h3>
+          <p class="sub">Dùng thử miễn phí</p>
+          <ul>
+            <li>Mỗi ngày: dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang</li>
+            <li>1 key Google Gemini miễn phí của bạn, 2 luồng dịch</li>
+            <li>Lưu online bản dịch 5 trang; trang khác lưu trên máy đang dùng</li>
+          </ul>
+          <a class="btn btn-quiet" href="/app/">Bắt đầu</a>
+        </article>
+        <article class="lv hl">
+          <span class="k">Level 2</span>
+          <h3>Thành viên trung bình</h3>
+          <p class="sub">Cho người dịch thường xuyên</p>
+          <ul>
+            <li>Đầy đủ chức năng, không giới hạn trang mỗi ngày</li>
+            <li>Nhiều key Gemini, tự đổi key khi một key hết lượt</li>
+            <li>Kèm key hệ thống, tuỳ chỉnh số luồng, lưu toàn bộ bản dịch</li>
+          </ul>
+          <a class="btn btn-primary" href="/nang-cap/">Xem cách nâng cấp</a>
+        </article>
+        <article class="lv lv-plum">
+          <span class="k">Level 3</span>
+          <h3>Thành viên cao cấp</h3>
+          <p class="sub">Cho nhóm và người dùng nhiều hệ thống AI</p>
+          <ul>
+            <li>Mọi thứ của Level 2</li>
+            <li>Thêm key của nhiều hệ thống AI (OpenRouter, OpenAI…)</li>
+            <li>Thêm key hàng loạt, tự nhận diện nhà cung cấp</li>
+          </ul>
+          <a class="btn btn-quiet" href="/nang-cap/">Xem cách nâng cấp</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="hoi-dap" class="faq" aria-labelledby="h-faq">
+    <div class="wrap">
+      <h2 id="h-faq">Hỏi đáp</h2>
+      <p class="sec-lead">Những câu hỏi thường gặp trước khi bắt đầu.</p>
+      <details><summary>MedTran dịch được loại tài liệu nào?</summary><p>MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn.</p></details>
+      <details><summary>Dịch giữ định dạng khác gì dịch thường?</summary><p>Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word.</p></details>
+      <details><summary>Có mất phí không?</summary><p>Level 1 dùng thử miễn phí: bạn dùng key Google Gemini miễn phí của chính mình, dịch thường 100 trang, giữ định dạng 20 trang và tóm tắt 20 trang mỗi ngày. Level 2 và Level 3 mở thêm nhiều key, key hệ thống và lưu toàn bộ bản dịch; xem <a href="/nang-cap/">trang Nâng cấp</a>.</p></details>
+      <details><summary>Tài liệu của tôi có an toàn không?</summary><p>Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên.</p></details>
+      <details><summary>Có thể dùng bản dịch AI trong lâm sàng không?</summary><p>Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị.</p></details>
+      <details><summary>Tôi có được dịch sách và bài báo có bản quyền không?</summary><p>MedTran là công cụ dịch; người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Bạn nên chỉ dịch tài liệu mình sở hữu, được phép sử dụng, hoặc dùng cho học tập và nghiên cứu cá nhân trong phạm vi pháp luật cho phép, và không phát tán bản dịch của tài liệu có bản quyền khi chưa được chủ sở hữu đồng ý.</p></details>
+    </div>
+  </section>
+
+  <section id="bai-viet-moi" class="sec-alt" aria-labelledby="h-posts">
+    <div class="wrap">
+      <h2 id="h-posts">Bài viết mới</h2>
+      <p class="sec-lead">Hướng dẫn sử dụng và tài liệu tham khảo thuật ngữ y khoa Anh–Việt.</p>
+      <!--LATEST:start--><div class="posts"><a class="post-card" href="/bai-viet/huong-dan-dich-tai-lieu-y-khoa-pdf/"><time datetime="2026-12-12">12/12/2026</time><h3>Dịch tài liệu y khoa PDF sang tiếng Việt giữ nguyên bố cục</h3><p>Hướng dẫn từng bước dịch bài báo, hướng dẫn điều trị và sách y khoa PDF sang tiếng Việt bằng MedTran, giữ bảng, chú thích và số liệu đúng như bản gốc.</p></a><a class="post-card" href="/bai-viet/lay-api-key-google-gemini-mien-phi/"><time datetime="2026-12-11">11/12/2026</time><h3>Cách lấy API key Google Gemini miễn phí để dịch tài liệu</h3><p>Hướng dẫn tạo API key Google Gemini miễn phí trong Google AI Studio, thêm key vào MedTran và giữ key an toàn khi dịch tài liệu y khoa.</p></a><a class="post-card" href="/bai-viet/thuat-ngu-sieu-am-tuyen-giap-anh-viet/"><time datetime="2026-12-10">10/12/2026</time><h3>Thuật ngữ siêu âm tuyến giáp Anh–Việt và ACR TI-RADS</h3><p>Bảng thuật ngữ siêu âm nhân giáp Anh–Việt thường gặp trong báo cáo và hướng dẫn, kèm tóm tắt cách tính điểm và ngưỡng chọc hút theo ACR TI-RADS.</p></a></div><!--LATEST:end-->
+      <p class="more"><a href="/bai-viet/">Xem tất cả bài viết</a></p>
+    </div>
+  </section>
+
+  <section class="final final-ink" aria-labelledby="h-final">
+    <div class="wrap">
+      <h2 id="h-final">Đọc tài liệu chuyên môn bằng tiếng Việt</h2>
+      <p class="sec-lead">Đăng nhập bằng Google và dịch trang đầu tiên trong vài phút.</p>
+      <div class="cta"><a class="btn btn-primary" href="/app/">Mở ứng dụng MedTran</a></div>
+      <p class="disclaimer">Bản dịch do AI tạo ra, chỉ để tham khảo, không phải tư vấn y khoa và không thay thế ý kiến chuyên môn. Người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Xem <a href="/terms.html">Điều khoản sử dụng</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</span>
+    <nav aria-label="Liên kết chân trang">
+      <a href="/app/">Ứng dụng</a>
+      <a href="/bai-viet/">Bài viết</a>
+      <a href="/nang-cap/">Nâng cấp</a>
+      <a href="/lien-he/">Liên hệ</a>
+      <a href="/so-do-trang.html">Sơ đồ trang</a>
+      <a href="/privacy.html">Chính sách riêng tư</a>
+      <a href="/terms.html">Điều khoản sử dụng</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

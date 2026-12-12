@@ -296,7 +296,8 @@ export default async function handler(req: any, res: any) {
           ...providerHeadersFor(keyBaseUrl)
         },
         body: JSON.stringify(requestPayload),
-        signal: abortController.signal
+        signal: abortController.signal,
+        redirect: 'error' // v11.10: không theo chuyển hướng (chống SSRF qua redirect)
       });
 
       if (!upstreamRes.ok) {

@@ -10,6 +10,7 @@ import factoryResetHandler from "../../lib/admin/factory-reset.js";
 import listUsersHandler from "../../lib/admin/list-users.js";
 import systemKeysHandler from "../../lib/admin/system-keys.js";
 import userKeysHandler from "../../lib/admin/user-keys.js";
+import postsHandler from "../../lib/admin/posts.js";
 
 const ROUTES: Record<string, (req: any, res: any) => any> = {
   "change-password": changePasswordHandler,
@@ -20,6 +21,7 @@ const ROUTES: Record<string, (req: any, res: any) => any> = {
   "list-users": listUsersHandler,
   "system-keys": systemKeysHandler,
   "user-keys": userKeysHandler,
+  "posts": postsHandler,
 };
 
 export default async function handler(req: any, res: any) {

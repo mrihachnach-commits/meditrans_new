@@ -60,6 +60,24 @@
           "value": "noindex"
         }
       ]
+    },
+    {
+      "source": "/app/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
+      "source": "/site.css",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -72,11 +90,45 @@
       "destination": "https://gen-lang-client-0499211734.firebaseapp.com/__/firebase/:path*"
     },
     {
-      "source": "/((?!api/|__/).*)",
-      "destination": "/index.html"
+      "source": "/app",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/app/:path*",
+      "destination": "/app/index.html"
     }
   ],
   "redirects": [
+    {
+      "source": "/bai-viet",
+      "destination": "/bai-viet/",
+      "permanent": true
+    },
+    {
+      "source": "/nang-cap",
+      "destination": "/nang-cap/",
+      "permanent": true
+    },
+    {
+      "source": "/lien-he",
+      "destination": "/lien-he/",
+      "permanent": true
+    },
+    {
+      "source": "/bai-viet/:slug([a-z0-9-]+)",
+      "destination": "/bai-viet/:slug/",
+      "permanent": true
+    },
+    {
+      "source": "/tac-gia/:id([a-z0-9-]+)",
+      "destination": "/tac-gia/:id/",
+      "permanent": true
+    },
+    {
+      "source": "/gioi-thieu",
+      "destination": "/gioi-thieu.html",
+      "permanent": true
+    },
     {
       "source": "/:path*",
       "has": [

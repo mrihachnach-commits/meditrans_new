@@ -1,6 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import { getAdminApp, firestoreRest, CustomRequest } from "../firebaseAdmin.js";
-import { checkAdmin, isPrimaryAdminToken, isPrimaryAdminTarget, sendApiError } from "../../api/_utils.js";
+import { checkAdmin, isPrimaryAdminToken, isPrimaryAdminTarget, sendApiError, requireAdminDb } from "../../api/_utils.js";
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -53,7 +53,24 @@ export default async function handler(req: CustomRequest, res: any) {
       throw { status: 500, error: "Admin SDK chưa được cấu hình đầy đủ (Service Account)." };
     }
     
-    await firestoreRest.deleteDoc("users", uid, req.idToken);
+    // v11.10: xoá TOÀN BỘ dữ liệu của tài khoản (hồ sơ + tài liệu, bản dịch, tóm tắt, thư mục, cài đặt, lượt dùng
+    // + key cá nhân + bộ đếm AI). Trước đây chỉ xoá hồ sơ users/{uid} → key và bản dịch còn lại trong Firestore.
+    let dataDeleted = false;
+    let adminDb: any = null;
+    try { adminDb = requireAdminDb(); } catch { adminDb = null; }
+    if (adminDb) {
+      await adminDb.recursiveDelete(adminDb.collection("users").doc(uid));
+      const keys = await adminDb.collection("apiKeys").where("ownerId", "==", uid).get();
+      for (let i = 0; i < keys.docs.length; i += 400) {
+        const batch = adminDb.batch();
+        keys.docs.slice(i, i + 400).forEach((d: any) => batch.delete(d.ref));
+        await batch.commit();
+      }
+      try { await adminDb.collection("aiUsage").doc(uid).delete(); } catch { /* không có */ }
+      dataDeleted = true;
+    } else {
+      await firestoreRest.deleteDoc("users", uid, req.idToken);
+    }
     
     if (email && typeof email === "string") {
       await firestoreRest.setDoc("blacklist", email.toLowerCase(), {
@@ -64,7 +81,7 @@ export default async function handler(req: CustomRequest, res: any) {
       }, req.idToken);
     }
     
-    return res.status(200).json({ success: true, authDeleted });
+    return res.status(200).json({ success: true, authDeleted, dataDeleted });
   } catch (err: any) {
     // v10.3: không trả err.message thô
     return sendApiError(res, err);

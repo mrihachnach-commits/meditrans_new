@@ -142,6 +142,7 @@ export default async function handler(req: CustomRequest, res: any) {
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${String(cur.value || "").trim()}` },
           body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with: OK" }], max_tokens: 5 }),
           signal: AbortSignal.timeout(20_000),
+          redirect: "error",
         });
         if (r.ok) { ok = true; message = "Hoạt động tốt"; }
         else if (r.status === 401 || r.status === 403) message = `Key bị từ chối (${r.status})`;

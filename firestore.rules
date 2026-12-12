@@ -335,6 +335,8 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
+      // Quản trị viên (Level 5) đọc/sửa/xoá được tài liệu và bản dịch của mọi người dùng (hỗ trợ kỹ thuật, xử lý vi phạm).
+      // Quản trị phụ (Level 4) KHÔNG có quyền này.
       match /folders/{folderId} {
         allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidFolder(incoming()) && isValidId(folderId);
@@ -366,7 +368,8 @@ service cloud.firestore {
 
         match /summaries/{summaryId} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow write: if (isOwner(userId) && isValidSummary(incoming())) || isAdmin();
+          allow create, update: if (isOwner(userId) && isValidSummary(incoming())) || isAdmin();
+          allow delete: if isOwner(userId) || isAdmin();
         }
       }
     }

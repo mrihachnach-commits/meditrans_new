@@ -3077,6 +3077,11 @@ export default function App() {
       showToast("Vui lòng đăng nhập để lưu tóm tắt.", 'error');
       return;
     }
+    // v11.10: tài liệu người khác chia sẻ chỉ được xem — không ghi được vào tài liệu của họ
+    if (auth.currentUser && userId !== auth.currentUser.uid) {
+      showToast("Đây là tài liệu được chia sẻ (chỉ xem). Hãy lưu bản sao vào \"Của tôi\" rồi lưu tóm tắt trên bản sao.", 'info');
+      return;
+    }
 
     setIsSavingSummary(true);
     try {
@@ -4940,7 +4945,7 @@ export default function App() {
             <button 
               onClick={handleGoogleAuth}
               disabled={isLoggingIn}
-              className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-semibold shadow-lg hover:bg-indigo-700 transition active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50"
+              className="w-full py-4 px-5 bg-indigo-600 text-white rounded-2xl font-semibold shadow-lg hover:bg-indigo-700 transition active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50"
             >
               {isLoggingIn ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -4962,8 +4967,8 @@ export default function App() {
           </div>
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
-            <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo bằng hệ thống bạn cấu hình (ShopAIKey, OpenRouter, Coarena...); tài liệu y khoa cần người có chuyên môn soát lại trước khi sử dụng lâm sàng.</p>
-            <p className="text-[10px] mb-3"><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Chính sách riêng tư</a></p>
+            <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo ra (Google Gemini hoặc hệ thống AI bạn cấu hình), chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bạn tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên.</p>
+            <p className="text-[10px] mb-3"><a href="/" className="text-indigo-500 hover:underline font-semibold">Trang chủ</a><span className="text-slate-300 mx-1.5">·</span><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Chính sách riêng tư</a></p>
             <p className="text-[10px] text-slate-300 font-semibold">
               © {new Date().getFullYear()} MedTran
             </p>
@@ -6687,7 +6692,7 @@ export default function App() {
                       <div className="h-1 rounded-full bg-sky-100 overflow-hidden">
                         <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100)}%` }} />
                       </div>
-                      <p className="text-[11px] text-sky-900/80 leading-snug">Level 1 chỉ lưu online bản dịch của 5 trang (dùng thử). Trang khác vẫn dịch nhưng chỉ lưu trên máy này. <strong className="font-medium">Nâng cấp lên Level 2</strong> để lưu toàn bộ bản dịch vào tài khoản và mở lại trên mọi thiết bị.</p>
+                      <p className="text-[11px] text-sky-900/80 leading-snug">Level 1 chỉ lưu online bản dịch của 5 trang (dùng thử). Trang khác vẫn dịch nhưng chỉ lưu trên máy này. <a href="/nang-cap/" target="_blank" rel="noopener noreferrer" className="font-medium underline">Nâng cấp lên Level 2</a> để lưu toàn bộ bản dịch vào tài khoản và mở lại trên mọi thiết bị.</p>
                     </div>
                   </div>
                 )}

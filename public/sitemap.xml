@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://www.medtran.top/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>https://www.medtran.top/gioi-thieu.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://www.medtran.top/terms.html</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
-  <url><loc>https://www.medtran.top/privacy.html</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.medtran.top/</loc><lastmod>2026-12-12</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://www.medtran.top/bai-viet/</loc><lastmod>2026-12-12</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://www.medtran.top/lien-he/</loc><lastmod>2026-12-12</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.medtran.top/nang-cap/</loc><lastmod>2026-12-12</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.medtran.top/bai-viet/huong-dan-dich-tai-lieu-y-khoa-pdf/</loc><lastmod>2026-12-12</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.medtran.top/bai-viet/lay-api-key-google-gemini-mien-phi/</loc><lastmod>2026-12-11</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.medtran.top/bai-viet/thuat-ngu-sieu-am-tuyen-giap-anh-viet/</loc><lastmod>2026-12-10</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.medtran.top/tac-gia/medtran/</loc><lastmod>2026-12-12</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://www.medtran.top/privacy.html</loc><lastmod>2026-12-12</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.medtran.top/terms.html</loc><lastmod>2026-12-12</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.medtran.top/so-do-trang.html</loc><lastmod>2026-12-12</lastmod><changefreq>monthly</changefreq><priority>0.2</priority></url>
 </urlset>

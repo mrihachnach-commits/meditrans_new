@@ -1,0 +1,553 @@
+#!/usr/bin/env node
+/**
+ * Dựng phần trang tĩnh phục vụ SEO (chạy trước `vite build` và khi `npm run dev`).
+ *
+ * Nguồn nội dung (Firestore ghi đè tệp khi máy build có Service Account):
+ *   content/bai-viet/*.md        bài viết            ↔ Firestore sitePosts/{slug}       (sửa trong Trang quản trị → Bài viết)
+ *   content/trang/*.md           trang Nâng cấp, Liên hệ ↔ Firestore sitePages/{id}
+ *   content/tac-gia.json         tác giả             ↔ Firestore siteMeta/authors.list
+ *   Firestore postComments       bình luận đã duyệt (in sẵn vào trang; site.js tải bình luận mới)
+ *
+ * Kết quả (ghi vào public/, Vite chép nguyên vào dist/):
+ *   /bai-viet/, /bai-viet/<slug>/, /bai-viet/rss.xml, /tac-gia/<id>/, /nang-cap/, /lien-he/,
+ *   /so-do-trang.html, /sitemap.xml; và 3 bài mới nhất chèn vào index.html (<!--LATEST:start--> … <!--LATEST:end-->).
+ *
+ * Khối đầu tệp bài viết:
+ *   ---
+ *   title: Tiêu đề (≤ 60 ký tự)
+ *   description: Mô tả 120–160 ký tự
+ *   date: 2026-12-12
+ *   updated: 2026-12-12      (tuỳ chọn)
+ *   author: medtran          (tuỳ chọn — mã tác giả trong tac-gia.json / Trang quản trị)
+ *   reviewer: bs-hiep        (tuỳ chọn — người thẩm định chuyên môn)
+ *   draft: true              (tuỳ chọn)
+ *   ---
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { marked } from "marked";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SITE = "https://www.medtran.top";
+const CONTENT = path.join(ROOT, "content");
+const SRC = path.join(CONTENT, "bai-viet");
+const PUB = path.join(ROOT, "public");
+const OUT = path.join(PUB, "bai-viet");
+const TODAY = new Date().toISOString().slice(0, 10);
+const CONTACT_EMAIL = "hoanghiep1296@gmail.com";
+
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const jsonLd = (o) => JSON.stringify(o, null, 2).replace(/</g, "\\u003c");
+const fmtDate = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+const slugify = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d")
+  .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+/** Tiêu đề thẻ <title>: thêm " | MedTran" chỉ khi tổng ≤ 60 ký tự (tránh bị Google cắt) */
+const seoTitle = (t) => (/MedTran/.test(t) || `${t} | MedTran`.length > 60 ? t : `${t} | MedTran`);
+const writeFile = (rel, content) => { const f = path.join(PUB, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
+
+function parseFrontmatter(raw, file, required = ["title", "description", "date"]) {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!m) throw new Error(`${file}: thiếu khối --- ở đầu tệp`);
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_]+):\s*(.*)$/);
+    if (!kv) continue;
+    let v = kv[2].trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    meta[kv[1]] = v === "true" ? true : v === "false" ? false : v;
+  }
+  for (const k of required) if (!meta[k]) throw new Error(`${file}: thiếu "${k}"`);
+  for (const k of ["date", "updated"]) if (meta[k] && !/^\d{4}-\d{2}-\d{2}$/.test(meta[k])) throw new Error(`${file}: ${k} phải dạng YYYY-MM-DD`);
+  return { meta, body: m[2] };
+}
+
+// Markdown → HTML: tiêu đề có id (mục lục), chỉ cho liên kết an toàn, liên kết ngoài mở tab mới, bỏ HTML thô
+function renderMarkdown(md) {
+  const toc = [];
+  const used = new Set();
+  const renderer = new marked.Renderer();
+  renderer.heading = function ({ tokens, depth }) {
+    const text = this.parser.parseInline(tokens);
+    const plain = text.replace(/<[^>]+>/g, "");
+    let id = slugify(plain) || `muc-${toc.length + 1}`;
+    while (used.has(id)) id += "-2";
+    used.add(id);
+    if (depth === 2) toc.push({ id, text: plain });
+    const level = Math.min(Math.max(depth, 2), 4); // trang chỉ có một h1 (tiêu đề) → tiêu đề trong bài từ h2
+    return `<h${level} id="${id}">${text}</h${level}>\n`;
+  };
+  renderer.link = function ({ href, title, tokens }) {
+    const text = this.parser.parseInline(tokens);
+    if (!/^(https?:\/\/|\/|#|mailto:)/i.test(href)) return text;
+    const ext = /^https?:\/\//.test(href) && !href.startsWith(SITE);
+    return `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ""}${ext ? ' target="_blank" rel="noopener"' : ""}>${text}</a>`;
+  };
+  renderer.image = function ({ href, title, text }) {
+    if (!/^(https:\/\/|\/)/i.test(href)) return "";
+    return `<img src="${esc(href)}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ""} loading="lazy" decoding="async" />`;
+  };
+  renderer.html = () => "";
+  const html = marked.parse(md, { renderer, gfm: true, async: false });
+  return { html, toc };
+}
+
+// ---------- Firestore (tuỳ chọn) ----------
+let db = null;
+if (process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY && process.env.SKIP_DB_POSTS !== "1") {
+  try {
+    const { requireAdminDb } = await import("../api/_utils.js");
+    db = requireAdminDb();
+  } catch (e) { console.warn(`[build-site] Không khởi tạo được Firestore: ${e?.message || e}`); }
+}
+const withTimeout = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("hết thời gian chờ Firestore")), 20_000))]);
+async function fromDb(label, fn, fallback) {
+  if (!db) return fallback;
+  try { return await withTimeout(fn(db)); } catch (e) { console.warn(`[build-site] Không đọc được ${label} từ Firestore (${e?.message || e}).`); return fallback; }
+}
+if (!db) console.log("[build-site] Không có Service Account — chỉ dùng nội dung trong thư mục content/.");
+
+// ---------- Tác giả ----------
+const authors = new Map();
+for (const a of JSON.parse(fs.readFileSync(path.join(CONTENT, "tac-gia.json"), "utf8"))) authors.set(a.id, a);
+for (const a of await fromDb("tác giả", async (d) => { const s = await d.collection("siteMeta").doc("authors").get(); return s.exists ? s.data().list || [] : []; }, [])) {
+  if (a?.id && a?.name) authors.set(a.id, a);
+}
+const authorUrl = (id) => `${SITE}/tac-gia/${id}/`;
+const authorLd = (a) => ({
+  "@type": a.type === "Organization" ? "Organization" : "Person",
+  "@id": `${authorUrl(a.id)}#tac-gia`,
+  name: a.name,
+  url: authorUrl(a.id),
+  ...(a.jobTitle && a.type !== "Organization" ? { jobTitle: a.jobTitle } : {}),
+  ...(a.bio ? { description: a.bio } : {}),
+  ...(a.url ? { sameAs: [a.url] } : {}),
+});
+const getAuthor = (id) => authors.get(id) || authors.get("medtran") || [...authors.values()][0];
+
+// ---------- Bài viết ----------
+fs.mkdirSync(SRC, { recursive: true });
+const raw = new Map();
+for (const f of fs.readdirSync(SRC).filter((x) => x.endsWith(".md"))) {
+  const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(SRC, f), "utf8"), f);
+  const slug = slugify(meta.slug || f.replace(/\.md$/, ""));
+  raw.set(slug, { ...meta, slug, body, source: "file" });
+}
+const dbPosts = await fromDb("bài viết", async (d) => (await d.collection("sitePosts").get()).docs.map((x) => ({ id: x.id, ...x.data() })), []);
+for (const x of dbPosts) {
+  if (x.deleted === true) { raw.delete(x.id); continue; }
+  if (!x.title || !x.description || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || "")) || typeof x.body !== "string") continue;
+  raw.set(x.id, { title: x.title, description: x.description, date: x.date, updated: x.updated || x.date, draft: x.draft === true, slug: x.id, body: x.body, author: x.author, reviewer: x.reviewer, source: "db" });
+}
+if (dbPosts.length) console.log(`[build-site] Firestore: ${dbPosts.length} bản ghi bài viết.`);
+
+const comments = new Map(); // slug → bình luận đã duyệt
+for (const c of await fromDb("bình luận", async (d) => (await d.collection("postComments").where("status", "==", "approved").limit(5000).get()).docs.map((x) => ({ id: x.id, ...x.data() })), [])) {
+  const list = comments.get(c.slug) || [];
+  list.push({ id: c.id, name: String(c.name || ""), content: String(c.content || ""), reply: String(c.reply || ""), createdAt: c.createdAt?.toDate ? c.createdAt.toDate().toISOString() : "" });
+  comments.set(c.slug, list);
+}
+for (const list of comments.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+const posts = [...raw.values()].filter((p) => p.draft !== true).map((p) => {
+  const { html, toc } = renderMarkdown(p.body);
+  const words = p.body.split(/\s+/).filter(Boolean).length;
+  const updated = p.updated && p.updated >= p.date ? p.updated : p.date;
+  return { ...p, html, toc, words, url: `${SITE}/bai-viet/${p.slug}/`, updated, minutes: Math.max(1, Math.round(words / 220)),
+    authorObj: getAuthor(p.author), reviewerObj: p.reviewer ? authors.get(p.reviewer) : null };
+}).sort((a, b) => b.date.localeCompare(a.date));
+
+// ---------- Trang sửa được (Nâng cấp, Liên hệ) ----------
+const pages = new Map();
+for (const f of fs.readdirSync(path.join(CONTENT, "trang")).filter((x) => x.endsWith(".md"))) {
+  const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(CONTENT, "trang", f), "utf8"), f, ["title", "description"]);
+  pages.set(f.replace(/\.md$/, ""), { ...meta, body, updated: TODAY });
+}
+for (const x of await fromDb("trang", async (d) => (await d.collection("sitePages").get()).docs.map((s) => ({ id: s.id, ...s.data() })), [])) {
+  if (pages.has(x.id) && x.title && x.description && typeof x.body === "string") {
+    pages.set(x.id, { title: x.title, description: x.description, body: x.body, updated: x.updatedAt?.toDate ? x.updatedAt.toDate().toISOString().slice(0, 10) : TODAY });
+  }
+}
+
+// ---------- Khung trang ----------
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" /></noscript>
+<link rel="stylesheet" href="/site.css" />`;
+
+const NAV = [
+  ["/#tinh-nang", "Tính năng"],
+  ["/bai-viet/", "Bài viết"],
+  ["/nang-cap/", "Nâng cấp"],
+  ["/lien-he/", "Liên hệ"],
+];
+
+function head({ title, description, url, type = "website", extra = "", ld, robots = "index,follow,max-image-preview:large" }) {
+  const path_ = url.replace(SITE, "");
+  return `<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}" />
+<meta name="robots" content="${robots}" />
+<link rel="canonical" href="${url}" />
+<link rel="alternate" hreflang="vi-VN" href="${url}" />
+<link rel="alternate" type="application/rss+xml" title="Bài viết MedTran" href="${SITE}/bai-viet/rss.xml" />
+<meta name="theme-color" content="#16286b" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<meta property="og:type" content="${type}" />
+<meta property="og:site_name" content="MedTran" />
+<meta property="og:locale" content="vi_VN" />
+<meta property="og:url" content="${url}" />
+<meta property="og:title" content="${esc(title)}" />
+<meta property="og:description" content="${esc(description)}" />
+<meta property="og:image" content="${SITE}/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${esc(title)}" />
+<meta name="twitter:description" content="${esc(description)}" />
+<meta name="twitter:image" content="${SITE}/og-image.png" />
+${extra}${FONTS}
+<script type="application/ld+json">
+${jsonLd(ld)}
+</script>
+</head>
+<body>
+<a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/icon-192.png" alt="" width="32" height="32" /><span class="wm">Med<span>Tran</span></span></a>
+    <nav class="nav" aria-label="Điều hướng chính">
+${NAV.map(([href, name]) => `      <a href="${href}"${href !== "/#tinh-nang" && path_.startsWith(href) ? ' aria-current="page"' : ""}>${name}</a>`).join("\n")}
+    </nav>
+    <a class="btn btn-primary" href="/app/">Mở ứng dụng</a>
+  </div>
+</header>
+`;
+}
+
+const FOOT = (scripts = "") => `<footer>
+  <div class="wrap">
+    <span>© ${new Date().getFullYear()} MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</span>
+    <nav aria-label="Liên kết chân trang">
+      <a href="/app/">Ứng dụng</a>
+      <a href="/bai-viet/">Bài viết</a>
+      <a href="/nang-cap/">Nâng cấp</a>
+      <a href="/lien-he/">Liên hệ</a>
+      <a href="/so-do-trang.html">Sơ đồ trang</a>
+      <a href="/privacy.html">Chính sách riêng tư</a>
+      <a href="/terms.html">Điều khoản sử dụng</a>
+    </nav>
+  </div>
+</footer>
+${scripts}</body>
+</html>
+`;
+const SITE_JS = `<script src="/site.js" defer></script>\n`;
+
+const ORG = { "@type": "Organization", "@id": `${SITE}/#org`, name: "MedTran", url: `${SITE}/`, logo: `${SITE}/icon-512.png`, email: CONTACT_EMAIL };
+const crumbsLd = (items) => ({
+  "@type": "BreadcrumbList",
+  itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.url })),
+});
+const crumbsHtml = (items) => `<nav class="crumbs wrap" aria-label="Đường dẫn"><ol>${items
+  .map((it, i) => (i < items.length - 1 ? `<li><a href="${it.url.replace(SITE, "")}">${esc(it.name)}</a></li>` : `<li aria-current="page">${esc(it.name)}</li>`))
+  .join("")}</ol></nav>`;
+const initials = (name) => String(name).trim().split(/\s+/).slice(-2).map((w) => w[0] || "").join("").toUpperCase();
+const textHtml = (s) => esc(s).replace(/\n/g, "<br />");
+
+function commentHtml(c) {
+  return `<li class="cmt" id="bl-${esc(c.id)}"><div class="cmt-head"><span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span><b>${esc(c.name)}</b>${c.createdAt ? `<time datetime="${esc(c.createdAt)}">${fmtDate(c.createdAt)}</time>` : ""}</div><p>${textHtml(c.content)}</p>${c.reply ? `<div class="cmt-reply"><b>MedTran trả lời</b><p>${textHtml(c.reply)}</p></div>` : ""}</li>`;
+}
+
+// ---------- Từng bài ----------
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.rmSync(path.join(PUB, "tac-gia"), { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+for (const p of posts) {
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Bài viết", url: `${SITE}/bai-viet/` }, { name: p.title, url: p.url }];
+  const related = posts.filter((x) => x.slug !== p.slug).slice(0, 3);
+  const cmts = comments.get(p.slug) || [];
+  const a = p.authorObj;
+  const r = p.reviewerObj;
+  const ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      ORG,
+      {
+        "@type": "BlogPosting",
+        "@id": `${p.url}#post`,
+        headline: p.title,
+        description: p.description,
+        datePublished: p.date,
+        dateModified: p.updated,
+        inLanguage: "vi-VN",
+        wordCount: p.words,
+        mainEntityOfPage: { "@id": `${p.url}#page` },
+        image: `${SITE}/og-image.png`,
+        author: authorLd(a),
+        publisher: { "@id": `${SITE}/#org` },
+        commentCount: cmts.length,
+        ...(cmts.length ? { comment: cmts.slice(0, 50).map((c) => ({ "@type": "Comment", text: c.content, dateCreated: c.createdAt || undefined, author: { "@type": "Person", name: c.name } })) } : {}),
+      },
+      { "@type": "WebPage", "@id": `${p.url}#page`, url: p.url, name: p.title, inLanguage: "vi-VN", ...(r ? { reviewedBy: authorLd(r), lastReviewed: p.updated } : {}) },
+      crumbsLd(crumbs),
+    ],
+  };
+  const extra = `<meta name="author" content="${esc(a.name)}" />
+<meta property="article:published_time" content="${p.date}" />
+<meta property="article:modified_time" content="${p.updated}" />
+<meta property="article:author" content="${authorUrl(a.id)}" />
+`;
+  const toc = p.toc.length >= 3
+    ? `<nav class="toc" aria-label="Mục lục"><b>Trong bài này</b><ol>${p.toc.map((t) => `<li><a href="#${t.id}">${esc(t.text)}</a></li>`).join("")}</ol></nav>`
+    : "";
+  const enc = encodeURIComponent(p.url);
+  const page = `${head({ title: seoTitle(p.title), description: p.description, url: p.url, type: "article", extra, ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung">
+<article class="article">
+  <header>
+    <h1>${esc(p.title)}</h1>
+    <p class="desc">${esc(p.description)}</p>
+    <div class="byline">
+      <span class="avatar" aria-hidden="true">${esc(initials(a.name))}</span>
+      <div><a rel="author" href="/tac-gia/${a.id}/">${esc(a.name)}</a>${r ? ` · Thẩm định chuyên môn: <a href="/tac-gia/${r.id}/">${esc(r.name)}</a>` : ""}
+      <p class="meta"><time datetime="${p.date}">${fmtDate(p.date)}</time>${p.updated !== p.date ? ` · cập nhật <time datetime="${p.updated}">${fmtDate(p.updated)}</time>` : ""} · ${p.minutes} phút đọc · <a href="#binh-luan">${cmts.length} bình luận</a></p></div>
+    </div>
+  </header>
+  ${toc}
+  <div class="prose">
+${p.html}
+  </div>
+  <p class="disclaimer article-note">Nội dung bài viết và bản dịch do AI tạo ra chỉ để tham khảo, không thay thế tư vấn chuyên môn y khoa.</p>
+  <div class="share" aria-label="Chia sẻ bài viết">
+    <span>Chia sẻ</span>
+    <a href="https://www.facebook.com/sharer/sharer.php?u=${enc}" target="_blank" rel="noopener">Facebook</a>
+    <a href="https://www.linkedin.com/sharing/share-offsite/?url=${enc}" target="_blank" rel="noopener">LinkedIn</a>
+    <a href="mailto:?subject=${encodeURIComponent(p.title)}&amp;body=${enc}">Email</a>
+    <button type="button" data-copy="${p.url}">Sao chép liên kết</button>
+  </div>
+  <aside class="author-box" aria-label="Tác giả">
+    <span class="avatar avatar-lg" aria-hidden="true">${esc(initials(a.name))}</span>
+    <div><p class="meta">Tác giả</p><a class="author-name" href="/tac-gia/${a.id}/">${esc(a.name)}</a>${a.jobTitle ? `<p class="author-job">${esc(a.jobTitle)}</p>` : ""}${a.bio ? `<p>${esc(a.bio)}</p>` : ""}</div>
+  </aside>
+  <aside class="article-cta"><p>Dịch tài liệu y khoa PDF sang tiếng Việt, giữ nguyên bố cục</p><a class="btn btn-primary" href="/app/">Dùng thử MedTran</a></aside>
+
+  <section id="binh-luan" class="comments" aria-labelledby="h-cmt" data-slug="${p.slug}">
+    <h2 id="h-cmt">Bình luận <span class="count">(${cmts.length})</span></h2>
+    <ol class="cmt-list">${cmts.map(commentHtml).join("")}</ol>
+    ${cmts.length ? "" : '<p class="cmt-empty">Chưa có bình luận. Hãy là người đầu tiên đặt câu hỏi hoặc góp ý.</p>'}
+    <form class="form" data-form="comment" novalidate>
+      <h3>Viết bình luận</h3>
+      <label>Tên hiển thị<input name="name" maxlength="60" autocomplete="name" required /></label>
+      <label>Nội dung<textarea name="content" rows="5" maxlength="2000" required></textarea></label>
+      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
+      <p class="form-note">Bình luận được duyệt trước khi hiển thị. Không ghi thông tin định danh người bệnh.</p>
+      <button class="btn btn-primary" type="submit">Gửi bình luận</button>
+      <p class="form-msg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  ${related.length ? `<section class="related" aria-labelledby="h-rel"><h2 id="h-rel">Bài viết liên quan</h2><ul>${related.map((x) => `<li><a href="/bai-viet/${x.slug}/">${esc(x.title)}</a></li>`).join("")}</ul></section>` : ""}
+</article>
+</main>
+${FOOT(SITE_JS)}`;
+  writeFile(`bai-viet/${p.slug}/index.html`, page);
+}
+
+// ---------- Danh sách bài ----------
+const postListItem = (p) => `    <li><p class="meta"><time datetime="${p.date}">${fmtDate(p.date)}</time> · ${esc(p.authorObj.name)} · ${p.minutes} phút đọc</p><h2><a href="/bai-viet/${p.slug}/">${esc(p.title)}</a></h2><p>${esc(p.description)}</p></li>`;
+{
+  const url = `${SITE}/bai-viet/`;
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Bài viết", url }];
+  const ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      ORG,
+      { "@type": "Blog", "@id": `${url}#blog`, name: "Bài viết MedTran", url, inLanguage: "vi-VN", publisher: { "@id": `${SITE}/#org` },
+        blogPost: posts.map((p) => ({ "@type": "BlogPosting", headline: p.title, url: p.url, datePublished: p.date, author: { "@type": p.authorObj.type === "Organization" ? "Organization" : "Person", name: p.authorObj.name } })) },
+      crumbsLd(crumbs),
+    ],
+  };
+  writeFile("bai-viet/index.html", `${head({ title: "Bài viết về dịch tài liệu y khoa Anh–Việt | MedTran", description: "Hướng dẫn dịch tài liệu y khoa PDF sang tiếng Việt, cách dùng MedTran và bảng thuật ngữ y khoa Anh–Việt theo chuyên ngành.", url, ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung" class="wrap">
+  <div class="page-head">
+    <h1>Bài viết</h1>
+    <p>Hướng dẫn sử dụng MedTran và tài liệu tham khảo thuật ngữ y khoa Anh–Việt.</p>
+  </div>
+  <div class="intro prose">
+    <p>Chuyên mục dành cho bác sĩ, dược sĩ, sinh viên y và người làm nghiên cứu cần đọc tài liệu chuyên môn tiếng Anh. Bài viết gồm hai nhóm: <strong>hướng dẫn sử dụng</strong> (dịch tài liệu PDF giữ nguyên bố cục, lấy key Google Gemini, xuất bản dịch sang Word) và <strong>tài liệu tham khảo thuật ngữ</strong> theo chuyên ngành, kèm bảng đối chiếu Anh–Việt để dịch thống nhất.</p>
+    <p>Nội dung chuyên môn được người có chuyên môn y khoa soát lại trước khi đăng và ghi rõ tác giả, người thẩm định, ngày cập nhật. Bảng thuật ngữ chỉ để tham khảo khi đọc và dịch tài liệu, không thay thế hướng dẫn chuyên môn đầy đủ hay ý kiến của bác sĩ điều trị.</p>
+  </div>
+  <ul class="post-list">
+${posts.map(postListItem).join("\n")}
+  </ul>
+</main>
+${FOOT()}`);
+}
+
+// ---------- Trang tác giả ----------
+const usedAuthors = [...authors.values()].filter((a) => posts.some((p) => p.authorObj.id === a.id || p.reviewerObj?.id === a.id));
+for (const a of usedAuthors) {
+  const url = authorUrl(a.id);
+  const own = posts.filter((p) => p.authorObj.id === a.id);
+  const reviewed = posts.filter((p) => p.reviewerObj?.id === a.id && p.authorObj.id !== a.id);
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Bài viết", url: `${SITE}/bai-viet/` }, { name: a.name, url }];
+  const ld = { "@context": "https://schema.org", "@graph": [ORG, { "@type": "ProfilePage", "@id": `${url}#page`, url, name: a.name, inLanguage: "vi-VN", mainEntity: authorLd(a) }, crumbsLd(crumbs)] };
+  writeFile(`tac-gia/${a.id}/index.html`, `${head({ title: `${a.name} — tác giả | MedTran`, description: (a.bio || `Các bài viết của ${a.name} trên MedTran.`).slice(0, 158), url, type: "profile", ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung" class="wrap">
+  <div class="page-head author-head">
+    <span class="avatar avatar-xl" aria-hidden="true">${esc(initials(a.name))}</span>
+    <div><h1>${esc(a.name)}</h1>${a.jobTitle ? `<p class="author-job">${esc(a.jobTitle)}</p>` : ""}${a.bio ? `<p>${esc(a.bio)}</p>` : ""}${a.url ? `<p><a href="${esc(a.url)}" target="_blank" rel="noopener me">Trang cá nhân</a></p>` : ""}</div>
+  </div>
+  ${own.length ? `<h2 class="list-title">Bài viết (${own.length})</h2><ul class="post-list">\n${own.map(postListItem).join("\n")}\n  </ul>` : ""}
+  ${reviewed.length ? `<h2 class="list-title">Bài đã thẩm định (${reviewed.length})</h2><ul class="post-list">\n${reviewed.map(postListItem).join("\n")}\n  </ul>` : ""}
+</main>
+${FOOT()}`);
+}
+
+// ---------- Trang Nâng cấp / Liên hệ ----------
+for (const [id, pg] of pages) {
+  const url = `${SITE}/${id}/`;
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: pg.title, url }];
+  const { html } = renderMarkdown(pg.body);
+  const isContact = id === "lien-he";
+  const ld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      ORG,
+      { "@type": isContact ? "ContactPage" : "WebPage", "@id": `${url}#page`, url, name: pg.title, description: pg.description, inLanguage: "vi-VN", dateModified: pg.updated, publisher: { "@id": `${SITE}/#org` } },
+      crumbsLd(crumbs),
+    ],
+  };
+  const form = isContact ? `
+  <form class="form contact-form" data-form="contact" novalidate>
+    <h2>Gửi tin nhắn</h2>
+    <div class="form-grid">
+      <label>Họ tên<input name="name" maxlength="80" autocomplete="name" required /></label>
+      <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required /></label>
+      <label>Số điện thoại (tuỳ chọn)<input name="phone" type="tel" maxlength="30" autocomplete="tel" /></label>
+      <label>Chủ đề<select name="topic"><option>Hỗ trợ sử dụng</option><option>Nâng cấp tài khoản</option><option>Báo lỗi</option><option>Bản quyền / dữ liệu cá nhân</option><option>Khác</option></select></label>
+    </div>
+    <label>Nội dung<textarea name="message" rows="6" maxlength="4000" required></textarea></label>
+    <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
+    <p class="form-note">Thông tin chỉ dùng để phản hồi bạn. Xem <a href="/privacy.html">Chính sách riêng tư</a>.</p>
+    <button class="btn btn-primary" type="submit">Gửi tin nhắn</button>
+    <p class="form-msg" role="status" aria-live="polite"></p>
+  </form>` : `
+  <aside class="article-cta"><p>Cần nâng cấp? Gửi yêu cầu kèm email tài khoản</p><a class="btn btn-primary" href="/lien-he/">Liên hệ nâng cấp</a></aside>`;
+  writeFile(`${id}/index.html`, `${head({ title: seoTitle(pg.seoTitle || pg.title), description: pg.description, url, ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung">
+<article class="article">
+  <header><h1>${esc(pg.title)}</h1><p class="desc">${esc(pg.description)}</p></header>
+  <div class="prose">
+${html}
+  </div>
+  ${form}
+</article>
+</main>
+${FOOT(isContact ? SITE_JS : "")}`);
+}
+
+// ---------- Nguồn bài trong mã nguồn (Trang quản trị nạp để sửa; nội dung vốn đã công khai) ----------
+fs.writeFileSync(path.join(OUT, "_nguon.json"), JSON.stringify(
+  [...raw.values()].filter((p) => p.source === "file" && p.draft !== true)
+    .map((p) => ({ slug: p.slug, title: p.title, description: p.description, date: p.date, updated: p.updated || p.date, author: p.author || "", reviewer: p.reviewer || "", body: p.body })),
+));
+fs.writeFileSync(path.join(OUT, "_trang.json"), JSON.stringify(
+  Object.fromEntries(fs.readdirSync(path.join(CONTENT, "trang")).filter((x) => x.endsWith(".md")).map((f) => {
+    const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(CONTENT, "trang", f), "utf8"), f, ["title", "description"]);
+    return [f.replace(/\.md$/, ""), { title: meta.title, description: meta.description, body }];
+  })),
+));
+fs.writeFileSync(path.join(OUT, "_tac-gia.json"), JSON.stringify(JSON.parse(fs.readFileSync(path.join(CONTENT, "tac-gia.json"), "utf8"))));
+
+// ---------- RSS ----------
+fs.writeFileSync(path.join(OUT, "rss.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Bài viết MedTran</title>
+<link>${SITE}/bai-viet/</link>
+<description>Hướng dẫn dịch tài liệu y khoa và thuật ngữ y khoa Anh–Việt</description>
+<language>vi-VN</language>
+<atom:link href="${SITE}/bai-viet/rss.xml" rel="self" type="application/rss+xml" />
+${posts.map((p) => `<item><title>${esc(p.title)}</title><link>${p.url}</link><guid>${p.url}</guid><dc:creator>${esc(p.authorObj.name)}</dc:creator><pubDate>${new Date(`${p.date}T08:00:00+07:00`).toUTCString()}</pubDate><description>${esc(p.description)}</description></item>`).join("\n")}
+</channel>
+</rss>
+`);
+
+// ---------- Sơ đồ trang (HTML) ----------
+{
+  const url = `${SITE}/so-do-trang.html`;
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Sơ đồ trang", url }];
+  writeFile("so-do-trang.html", `${head({ title: "Sơ đồ trang MedTran: toàn bộ trang và bài viết", description: "Danh sách toàn bộ trang, bài viết và tác giả trên MedTran.", url, ld: { "@context": "https://schema.org", "@graph": [ORG, crumbsLd(crumbs)] } })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung" class="wrap">
+  <div class="page-head"><h1>Sơ đồ trang</h1><p>Toàn bộ trang, bài viết và tác giả trên MedTran.</p></div>
+  <div class="sitemap">
+    <section aria-labelledby="sm-1"><h2 id="sm-1">MedTran</h2><ul>
+      <li><a href="/">Trang chủ</a></li>
+      <li><a href="/#tinh-nang">Tính năng</a></li>
+      <li><a href="/#cach-hoat-dong">Cách hoạt động</a></li>
+      <li><a href="/#cap-tai-khoan">Cấp tài khoản</a></li>
+      <li><a href="/#hoi-dap">Hỏi đáp</a></li>
+${[...pages].map(([id, pg]) => `      <li><a href="/${id}/">${esc(pg.title)}</a></li>`).join("\n")}
+      <li><a href="/gioi-thieu.html">Giới thiệu</a></li>
+      <li><a href="/app/">Mở ứng dụng</a></li>
+    </ul></section>
+    <section aria-labelledby="sm-2"><h2 id="sm-2">Bài viết</h2><ul>
+      <li><a href="/bai-viet/">Tất cả bài viết</a></li>
+${posts.map((p) => `      <li><a href="/bai-viet/${p.slug}/">${esc(p.title)}</a></li>`).join("\n")}
+    </ul></section>
+    <section aria-labelledby="sm-3"><h2 id="sm-3">Tác giả và thông tin</h2><ul>
+${usedAuthors.map((a) => `      <li><a href="/tac-gia/${a.id}/">${esc(a.name)}</a></li>`).join("\n")}
+      <li><a href="/privacy.html">Chính sách riêng tư</a></li>
+      <li><a href="/terms.html">Điều khoản sử dụng</a></li>
+      <li><a href="/bai-viet/rss.xml">RSS bài viết</a></li>
+      <li><a href="/sitemap.xml">Sitemap XML</a></li>
+    </ul></section>
+  </div>
+</main>
+${FOOT()}`);
+}
+
+// ---------- sitemap.xml ----------
+const mtime = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).mtime.toISOString().slice(0, 10); } catch { return TODAY; } };
+{
+  const latest = posts[0]?.updated || TODAY;
+  const urls = [
+    { loc: `${SITE}/`, lastmod: latest > mtime("index.html") ? latest : mtime("index.html"), changefreq: "weekly", priority: "1.0" },
+    { loc: `${SITE}/bai-viet/`, lastmod: latest, changefreq: "weekly", priority: "0.8" },
+    ...[...pages].map(([id, pg]) => ({ loc: `${SITE}/${id}/`, lastmod: pg.updated, changefreq: "monthly", priority: "0.7" })),
+    ...posts.map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
+    ...usedAuthors.map((a) => ({ loc: authorUrl(a.id), lastmod: latest, changefreq: "monthly", priority: "0.4" })),
+    { loc: `${SITE}/privacy.html`, lastmod: mtime("public/privacy.html"), changefreq: "yearly", priority: "0.3" },
+    { loc: `${SITE}/terms.html`, lastmod: mtime("public/terms.html"), changefreq: "yearly", priority: "0.3" },
+    { loc: `${SITE}/so-do-trang.html`, lastmod: TODAY, changefreq: "monthly", priority: "0.2" },
+  ];
+  writeFile("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><changefreq>${u.changefreq}</changefreq><priority>${u.priority}</priority></url>`).join("\n")}
+</urlset>
+`);
+  console.log(`[build-site] ${posts.length} bài viết, ${pages.size} trang, ${usedAuthors.length} tác giả, sitemap ${urls.length} URL.`);
+}
+
+// ---------- 3 bài mới nhất trên trang chủ ----------
+{
+  const idx = path.join(ROOT, "index.html");
+  const src = fs.readFileSync(idx, "utf8");
+  const cards = posts.slice(0, 3).map((p) => `<a class="post-card" href="/bai-viet/${p.slug}/"><time datetime="${p.date}">${fmtDate(p.date)}</time><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p></a>`).join("");
+  const next = src.replace(/<!--LATEST:start-->[\s\S]*?<!--LATEST:end-->/, `<!--LATEST:start--><div class="posts">${cards}</div><!--LATEST:end-->`);
+  if (next !== src) fs.writeFileSync(idx, next);
+}

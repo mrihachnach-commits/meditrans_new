@@ -14,6 +14,11 @@ export default defineConfig(({mode}) => {
       cssMinify: 'lightningcss',
       chunkSizeWarningLimit: 1500,
       rollupOptions: {
+        // v11.10: hai trang — trang giới thiệu SEO ở "/" (HTML tĩnh) và ứng dụng ở "/app/"
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          app: path.resolve(__dirname, 'app/index.html'),
+        },
         output: {
           // Tách thư viện lớn thành tệp riêng: trình duyệt lưu đệm lâu dài, cập nhật web không phải tải lại toàn bộ
           manualChunks(id: string) {

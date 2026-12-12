@@ -63,6 +63,7 @@ export default async function handler(req: CustomRequest, res: any) {
     for (const col of collections) {
       if (keepSystemKeys && col.id === "systemShopAiKeys") continue;
       if (col.id === "adminLogs") continue; // nhật ký thao tác quản trị — giữ lại
+      if (["sitePosts", "siteMeta", "sitePages", "postComments"].includes(col.id)) continue; // bài viết của trang web công khai — giữ lại
       // eslint-disable-next-line no-constant-condition
       while (true) {
         if (timeLeft() < 5_000) return res.status(200).json({ done: false, deleted });

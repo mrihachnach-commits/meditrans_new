@@ -1,0 +1,18 @@
+# MedTran
+
+> MedTran (www.medtran.top) là ứng dụng web dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt, giữ nguyên bố cục trang, tóm tắt, chuẩn hoá thuật ngữ y khoa Anh–Việt và đối chiếu số liệu giữa bản gốc và bản dịch. Dành cho bác sĩ, dược sĩ, sinh viên y và người làm nghiên cứu tại Việt Nam. Bản dịch do AI tạo ra chỉ để tham khảo, không thay thế tư vấn chuyên môn y khoa.
+
+Ứng dụng chạy tại https://www.medtran.top/app/ (cần đăng nhập bằng tài khoản Google). Level 1 dùng thử miễn phí với key Google Gemini của người dùng; Level 2 và Level 3 trả phí.
+
+## Trang chính
+- [Trang chủ](https://www.medtran.top/): tính năng, cách hoạt động, bảo mật, cấp tài khoản, hỏi đáp
+- [Nâng cấp tài khoản](https://www.medtran.top/nang-cap/): so sánh Level 1, 2, 3 và cách nâng cấp
+- [Liên hệ](https://www.medtran.top/lien-he/): hỗ trợ, nâng cấp, báo lỗi, bản quyền và dữ liệu cá nhân
+
+## Bài viết
+- [Tất cả bài viết](https://www.medtran.top/bai-viet/)
+- [RSS](https://www.medtran.top/bai-viet/rss.xml)
+
+## Chính sách
+- [Chính sách riêng tư](https://www.medtran.top/privacy.html)
+- [Điều khoản sử dụng](https://www.medtran.top/terms.html)

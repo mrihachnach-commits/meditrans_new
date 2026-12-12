@@ -17,6 +17,8 @@ import aiStatusHandler from "./api/ai/status";
 import systemKeysHandler from "./lib/admin/system-keys";
 import userKeysHandler from "./lib/admin/user-keys";
 import factoryResetHandler from "./lib/admin/factory-reset";
+import postsHandler from "./lib/admin/posts";
+import siteHandler from "./api/site";
 import indexHandler from "./api/index";
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -71,6 +73,10 @@ async function start() {
   app.get("/api/admin/user-keys", userKeysHandler);
   app.post("/api/admin/user-keys", userKeysHandler);
   app.post("/api/admin/factory-reset", factoryResetHandler);
+  app.get("/api/admin/posts", postsHandler);
+  app.post("/api/admin/posts", postsHandler);
+  app.get("/api/site", siteHandler);
+  app.post("/api/site", siteHandler);
   app.get("/api", indexHandler);
   app.get("/api/index", indexHandler);
 
@@ -92,8 +98,12 @@ async function start() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+    // v11.10: "/" là trang giới thiệu tĩnh; mọi đường dẫn /app/* là ứng dụng; còn lại 404
+    app.get(["/app", "/app/*"], (_req, res) => {
+      res.sendFile(path.join(distPath, "app", "index.html"));
+    });
+    app.use((_req, res) => {
+      res.status(404).sendFile(path.join(distPath, "404.html"));
     });
   }
 

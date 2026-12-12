@@ -3,7 +3,8 @@ import { UserProfile } from '../types';
 import { UserAccountsManager } from './admin/UserAccountsManager';
 import { SystemShopAiKeyManager } from './admin/SystemShopAiKeyManager';
 import { FactoryResetPanel } from './admin/FactoryResetPanel';
-import { X, Users, KeyRound, Shield, Sparkles, Activity, ShieldAlert } from 'lucide-react';
+import { SiteContentManager } from './admin/SiteContentManager';
+import { X, Users, Shield, Sparkles, ShieldAlert, Newspaper } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -42,7 +43,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   getIdToken
 }) => {
   const isFull = staffLevel >= 5;
-  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys' | 'danger'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys' | 'posts' | 'danger'>('users');
 
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
@@ -75,7 +76,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         </div>
 
         {/* Tab Navigation Bar */}
-        <div className="px-6 pt-3 bg-slate-50/30 border-b border-slate-100 flex items-center gap-2">
+        <div className="px-6 pt-3 bg-slate-50/30 border-b border-slate-100 flex items-center gap-2 overflow-x-auto [&>button]:whitespace-nowrap [&>button]:shrink-0">
           <button
             onClick={() => setActiveTab('users')}
             className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
@@ -102,6 +103,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
           )}
 
+          <button
+            onClick={() => setActiveTab('posts')}
+            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
+              activeTab === 'posts'
+                ? 'bg-white border-slate-200 text-teal-700 shadow-sm -mb-px'
+                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
+            }`}
+          >
+            <Newspaper className="w-4 h-4" />
+            Trang web & Bài viết
+          </button>
+
           {isPrimaryAdmin && (
           <button
             onClick={() => setActiveTab('danger')}
@@ -121,6 +134,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 bg-white">
           {activeTab === 'danger' && isPrimaryAdmin ? (
             <FactoryResetPanel showToast={showToast} />
+          ) : activeTab === 'posts' ? (
+            <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />
           ) : activeTab === 'users' || !isFull ? (
             <UserAccountsManager
               allUsers={allUsers}

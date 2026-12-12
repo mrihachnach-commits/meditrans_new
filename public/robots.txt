@@ -1,5 +1,18 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /bai-viet/_
+
+# Công cụ tìm kiếm AI được phép đọc trang công khai (trang ứng dụng /app/ có noindex)
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /bai-viet/_
 
 Sitemap: https://www.medtran.top/sitemap.xml

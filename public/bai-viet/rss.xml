@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Bài viết MedTran</title>
+<link>https://www.medtran.top/bai-viet/</link>
+<description>Hướng dẫn dịch tài liệu y khoa và thuật ngữ y khoa Anh–Việt</description>
+<language>vi-VN</language>
+<atom:link href="https://www.medtran.top/bai-viet/rss.xml" rel="self" type="application/rss+xml" />
+<item><title>Dịch tài liệu y khoa PDF sang tiếng Việt giữ nguyên bố cục</title><link>https://www.medtran.top/bai-viet/huong-dan-dich-tai-lieu-y-khoa-pdf/</link><guid>https://www.medtran.top/bai-viet/huong-dan-dich-tai-lieu-y-khoa-pdf/</guid><dc:creator>Ban biên tập MedTran</dc:creator><pubDate>Sat, 12 Dec 2026 01:00:00 GMT</pubDate><description>Hướng dẫn từng bước dịch bài báo, hướng dẫn điều trị và sách y khoa PDF sang tiếng Việt bằng MedTran, giữ bảng, chú thích và số liệu đúng như bản gốc.</description></item>
+<item><title>Cách lấy API key Google Gemini miễn phí để dịch tài liệu</title><link>https://www.medtran.top/bai-viet/lay-api-key-google-gemini-mien-phi/</link><guid>https://www.medtran.top/bai-viet/lay-api-key-google-gemini-mien-phi/</guid><dc:creator>Ban biên tập MedTran</dc:creator><pubDate>Fri, 11 Dec 2026 01:00:00 GMT</pubDate><description>Hướng dẫn tạo API key Google Gemini miễn phí trong Google AI Studio, thêm key vào MedTran và giữ key an toàn khi dịch tài liệu y khoa.</description></item>
+<item><title>Thuật ngữ siêu âm tuyến giáp Anh–Việt và ACR TI-RADS</title><link>https://www.medtran.top/bai-viet/thuat-ngu-sieu-am-tuyen-giap-anh-viet/</link><guid>https://www.medtran.top/bai-viet/thuat-ngu-sieu-am-tuyen-giap-anh-viet/</guid><dc:creator>Ban biên tập MedTran</dc:creator><pubDate>Thu, 10 Dec 2026 01:00:00 GMT</pubDate><description>Bảng thuật ngữ siêu âm nhân giáp Anh–Việt thường gặp trong báo cáo và hướng dẫn, kèm tóm tắt cách tính điểm và ngưỡng chọc hút theo ACR TI-RADS.</description></item>
+</channel>
+</rss>

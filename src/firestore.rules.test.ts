@@ -4,7 +4,7 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import fs from 'fs';
 
 let testEnv: RulesTestEnvironment;
@@ -332,6 +332,24 @@ describe('Firestore Security Rules', () => {
       const w = setDoc(doc(db, `users/${uid}/documents/d1/pages`, '99'), page);
       if (ok) await assertSucceeds(w); else await assertFails(w);
     }
+  });
+
+  it('v11.11: admin (Level 5) can read/edit/delete any user\'s documents; deputy cannot', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'own'), { uid: 'own', email: 'own@test.com', role: 'user', level: 2, levelExpiresAt: null });
+      await setDoc(doc(ctx.firestore(), 'users/own/documents/d1'), { name: 'a.pdf', ownerId: 'own', downloadUrl: '', createdAt: 'x' });
+      await setDoc(doc(ctx.firestore(), 'users/own/documents/d1/pages/1'), { content: 'secret', status: 'success', updatedAt: 'x' });
+    });
+    const adb = testEnv.authenticatedContext('adminX', { email: 'hoanghiep1296@gmail.com', email_verified: true }).firestore();
+    await assertSucceeds(getDoc(doc(adb, 'users/own/documents/d1')));
+    await assertSucceeds(getDoc(doc(adb, 'users/own/documents/d1/pages/1')));
+    await assertSucceeds(setDoc(doc(adb, 'users/own/documents/d1/pages/1'), { content: 'x', status: 'success', updatedAt: serverTimestamp() }));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'dep'), { uid: 'dep', email: 'dep@test.com', role: 'deputy', level: 1 });
+    });
+    const ddb = testEnv.authenticatedContext('dep', { email: 'dep@test.com', email_verified: true }).firestore();
+    await assertFails(getDoc(doc(ddb, 'users/own/documents/d1/pages/1')));
+    await assertSucceeds(deleteDoc(doc(adb, 'users/own/documents/d1/pages/1')));
   });
 
 });

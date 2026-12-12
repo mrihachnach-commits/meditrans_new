@@ -1,3 +1,59 @@
+# v11.12 — Rà soát SEO bằng plugin claude-seo và sửa (12/12/2026)
+
+Kiểm tra bằng công cụ của claude-seo (`page_checks.py` trên từng trang đã build, `content_quality.py`), sửa trong mã nguồn:
+- Mô tả trang chủ rút còn 156 ký tự (trước 166, bị Google cắt).
+- Tiêu đề `<title>` bài viết và trang chỉ thêm "| MedTran" khi tổng ≤ 60 ký tự; rút gọn 2 tiêu đề bài dài; tiêu đề trang Liên hệ / Nâng cấp / Chính sách / Điều khoản / Sơ đồ trang đủ ý (30–60 ký tự).
+- Trang chủ: bỏ thẻ H3 trong hình minh hoạ (nhảy cấp H1 → H3).
+- Font Google tải không chặn hiển thị (`preload` + `onload`, có `noscript`) trên mọi trang tĩnh → hiện chữ sớm hơn (LCP).
+- `/bai-viet/` thêm đoạn giới thiệu chuyên mục (trang mỏng); trang Liên hệ thêm hướng dẫn "Trước khi gửi", yêu cầu dữ liệu cá nhân và bản quyền.
+- Chính sách riêng tư, Điều khoản: thêm meta description, canonical, Open Graph, liên kết về trang chủ.
+- `gioi-thieu.html` canonical về trang chủ (tránh trùng nội dung), bỏ khỏi sitemap; vẫn giữ để Google xác minh thương hiệu.
+- `vercel.json`: chuyển hướng 301 về URL có dấu "/" cuối (`/bai-viet`, `/nang-cap`, `/lien-he`, `/bai-viet/<slug>`, `/tac-gia/<id>`) → một URL duy nhất cho mỗi trang.
+- GEO / tìm kiếm AI: thêm `llms.txt` (tóm tắt MedTran + liên kết chính); `robots.txt` khai báo rõ cho GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended.
+- Thêm `favicon.ico` (trình duyệt và Google luôn tìm tệp này).
+
+# v11.11 — Trang quản trị nội dung web, tác giả, bình luận, trang Nâng cấp & Liên hệ; màu trang chủ (12/12/2026)
+
+## Quản trị nội dung trang web (Trang quản trị → "Trang web & Bài viết")
+- **Bài viết**: tạo / sửa / ẩn / khôi phục bài, soạn Markdown có xem trước, đếm ký tự tiêu đề (≤ 60) và mô tả (120–160), xem trước kết quả Google, chọn **tác giả** và **người thẩm định chuyên môn**, bản nháp. Bài gốc trong `content/bai-viet/` sửa được (lưu bản sửa vào Firestore, ghi đè theo đường dẫn).
+- **Trang Nâng cấp** (`/nang-cap/`) và **Liên hệ** (`/lien-he/`): nội dung sửa được trong Trang quản trị (Level 5). Trang Liên hệ có biểu mẫu gửi tin nhắn.
+- **Tác giả**: danh sách tác giả / người thẩm định (tên, chức danh, giới thiệu, trang cá nhân). Mỗi tác giả có trang `/tac-gia/<mã>/`.
+- **Bình luận**: người đọc gửi bình luận dưới mỗi bài (không cần đăng nhập), **chờ duyệt**; quản trị duyệt / ẩn / xoá / trả lời công khai. Bình luận đã duyệt hiện ngay (site.js tải mới) và được in sẵn vào trang khi build (SEO).
+- **Tin nhắn liên hệ**: hộp thư trong Trang quản trị, trả lời qua email.
+- **"Cập nhật lên web"**: gọi Vercel Deploy Hook (`VERCEL_DEPLOY_HOOK_URL`) để dựng lại trang tĩnh; Firestore: `sitePosts`, `sitePages`, `siteMeta`, `postComments`, `contactMessages`, `rateLimits`. Đặt lại hệ thống giữ nguyên bài viết, trang, tác giả, bình luận.
+- API mới `api/site.ts` (công khai: bình luận + liên hệ; chống spam bằng ô bẫy, thời gian mở biểu mẫu, giới hạn theo IP băm). Tổng 8 Serverless Function (giới hạn Hobby 12).
+
+## Bài viết chuẩn SEO
+- Dòng tác giả + ảnh chữ cái đầu, người thẩm định, ngày đăng / cập nhật, thời gian đọc, số bình luận; hộp tác giả cuối bài; nút chia sẻ (Facebook, LinkedIn, Email, sao chép liên kết); mục lục; bài liên quan.
+- JSON-LD: `BlogPosting` (author Person/Organization, wordCount, commentCount, comment), `WebPage.reviewedBy` + `lastReviewed`, `ProfilePage` cho trang tác giả, `ContactPage`, `BreadcrumbList`; RSS có `dc:creator`. Sitemap thêm trang tác giả, Nâng cấp, Liên hệ.
+- Liên kết trong Markdown chỉ nhận http(s), `/`, `#`, `mailto:`; ảnh chỉ https hoặc đường dẫn nội bộ, tải lười.
+
+## Trang chủ
+- Bảng màu nhiều sắc: hero và khối kêu gọi cuối trang nền mực cobalt với nút vàng hổ phách; thẻ tính năng mỗi thẻ một màu (cobalt, xanh ngọc, hổ phách, tím); các bước đánh số tròn màu; khối bảo mật nền xanh ngọc; 3 cấp tài khoản 3 màu; chân trang tối. Chữ trên nền đạt tương phản ≥ 4.5:1.
+- Menu: Tính năng · Bài viết · Nâng cấp · Liên hệ. Nút "Liên hệ nâng cấp" dẫn tới `/nang-cap/`. Thông báo Level 1 trong ứng dụng có liên kết tới trang Nâng cấp.
+
+## Phân quyền (theo yêu cầu)
+- Quản trị viên (Level 5) **đọc / sửa / xoá được** tài liệu, bản dịch, tóm tắt, thư mục của mọi người dùng (quản trị phụ Level 4 không). Chính sách riêng tư và trang chủ ghi đúng điều này.
+- Quản trị viên (Level 5) **đổi được mật khẩu của quản trị viên khác**; riêng quản trị viên chính vẫn chỉ tự đổi.
+
+# v11.10 — Trang giới thiệu chuẩn SEO, bài viết, sơ đồ trang; rà soát phân quyền và bảo mật (12/12/2026)
+
+## Trang web công khai (SEO)
+- **Trang chủ mới** `https://www.medtran.top/` là HTML tĩnh (không cần JavaScript, tải nhanh): giới thiệu, tính năng, cách hoạt động, bảo mật, cấp tài khoản, hỏi đáp, bài viết mới. Đủ thẻ SEO: title/description, canonical, hreflang, Open Graph/Twitter, JSON-LD (Organization, WebSite, WebApplication, FAQPage).
+- **Ứng dụng chuyển sang** `https://www.medtran.top/app/` (gắn `noindex` để Google không lập chỉ mục trang đăng nhập). Vite dựng 2 trang (`index.html`, `app/index.html`); `vercel.json` chuyển `/app/*` về ứng dụng; trang lạ trả `404.html`. Biểu tượng cài đặt (PWA) mở thẳng `/app/`.
+- **Bài viết**: viết bằng Markdown trong `content/bai-viet/*.md`; `scripts/build-site.mjs` (chạy tự động khi `npm run build` / `npm run dev`) dựng `/bai-viet/`, từng bài `/bai-viet/<slug>/` (mục lục, breadcrumb, JSON-LD BlogPosting, bài liên quan), RSS `/bai-viet/rss.xml`, và chèn 3 bài mới nhất lên trang chủ. Có sẵn 3 bài.
+- **Sơ đồ trang**: `sitemap.xml` tự sinh (có lastmod) + trang `so-do-trang.html` cho người đọc.
+- Giao diện chung `public/site.css`: nền giấy ấm, mực cobalt, tiêu đề serif Newsreader; màu chức năng (tím = thuật ngữ, hổ phách = số liệu) chỉ dùng trong nội dung.
+- **Điều khoản**: mục 2 nêu rõ bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn; mục 4 "Quyền sở hữu và bản quyền tài liệu" — người dùng tự chịu trách nhiệm về quyền với tài liệu tải lên, không phát tán bản dịch tài liệu có bản quyền, quy trình khiếu nại bản quyền. Nhắc lại trên trang chủ, chân trang, bài viết, màn hình đăng nhập.
+
+## Phân quyền và bảo mật
+- **Rules**: Quản trị viên **không còn đọc/sửa** tài liệu, bản dịch, tóm tắt, thư mục của người dùng (trước đây đọc được tất cả); chỉ còn quyền xoá. Thêm test.
+- **Xoá tài khoản** (`/api/admin/delete-user`) nay xoá toàn bộ dữ liệu: hồ sơ + mọi nhánh con (tài liệu, bản dịch, tóm tắt, thư mục, cài đặt, lượt dùng), key cá nhân, bộ đếm AI. Trước đây chỉ xoá hồ sơ, key và bản dịch còn lại.
+- **Đổi mật khẩu**: Quản trị viên (Level 5) thường không đổi được mật khẩu của Quản trị viên khác (chống chiếm tài khoản); chỉ quản trị viên chính được.
+- Gọi nhà cung cấp AI không theo chuyển hướng (`redirect: "error"`) — chống SSRF qua redirect.
+- Lưu tóm tắt trên tài liệu được chia sẻ (chỉ xem) báo hướng dẫn thay vì lỗi quyền.
+- Chính sách riêng tư thêm: ai xem được tài liệu, xoá tài khoản xoá những gì.
+
 # v11.9 — Chuẩn bị xác minh ứng dụng Google (12/12/2026)
 
 - **Trang giới thiệu tĩnh** `public/gioi-thieu.html` (`https://www.medtran.top/gioi-thieu.html`): mô tả chức năng, cách dùng dữ liệu Google, liên kết Chính sách riêng tư/Điều khoản. Google yêu cầu trang chủ ứng dụng mô tả chức năng và không chỉ là trang đăng nhập; trang này đọc được cả khi không chạy JavaScript. Dùng làm "Application home page" khi xác minh.

@@ -19,6 +19,8 @@ export default async function handler(req: CustomRequest, res: any) {
       return res.status(403).json({ error: "Không được đổi mật khẩu của quản trị viên chính." });
     }
 
+    // Quản trị viên (Level 5) đổi được mật khẩu mọi tài khoản, kể cả Quản trị viên khác; riêng quản trị viên chính chỉ tự đổi.
+
     const currentAdminApp = getAdminApp();
     if (currentAdminApp) {
       console.log(`[Server] Admin changing password for user ${uid} (${email})...`);

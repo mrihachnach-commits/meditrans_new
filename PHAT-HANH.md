@@ -27,6 +27,26 @@ Phần mã nguồn đã sẵn sàng; các bước dưới đây phải làm trê
 - [ ] **v11.8 — hạn mức key hệ thống fail-closed**: nếu Firestore lỗi, máy chủ trả 503 thay vì cho dùng key hệ thống không giới hạn. Chỉ đặt biến môi trường `AI_QUOTA_FAIL_OPEN=1` khi cần tạm thời nới (không khuyến nghị).
 - [ ] Chuyển Firebase sang gói **Blaze** + đặt **cảnh báo ngân sách** (Google Cloud Billing → Budgets & alerts). Gói miễn phí chỉ có 50.000 lượt đọc / 20.000 lượt ghi Firestore mỗi ngày — không đủ khi có nhiều người dùng.
 
+### SEO (v11.10)
+- [ ] Google Search Console (thuộc tính `medtran.top` đã xác minh) → **Sitemaps** → gửi `https://www.medtran.top/sitemap.xml`.
+- [ ] URL Inspection → kiểm tra `https://www.medtran.top/` và từng bài viết → **Request indexing**.
+- [ ] (Tuỳ chọn) Google Auth Platform → Branding → đổi *Application home page* sang `https://www.medtran.top/` (trang mới đã có mô tả + liên kết chính sách); `gioi-thieu.html` vẫn giữ nên không bắt buộc đổi.
+- [ ] Thêm bài mới: tạo `content/bai-viet/<slug>.md` (title, description, date) rồi đẩy lên — Vercel build tự dựng trang, sitemap, RSS.
+- [ ] Bookmark cũ của người dùng: ứng dụng nay ở `/app/`.
+
+### Kiểm tra SEO sau khi triển khai (v11.12)
+- [ ] Search Console → Sitemaps → gửi lại `sitemap.xml`; URL Inspection → Request indexing cho trang chủ, `/bai-viet/`, `/nang-cap/`, `/lien-he/`.
+- [ ] Rich Results Test (search.google.com/test/rich-results) cho 1 bài viết: phải nhận BlogPosting, BreadcrumbList.
+- [ ] PageSpeed Insights cho trang chủ và 1 bài viết (di động).
+- [ ] Bing Webmaster Tools: thêm site, gửi sitemap (Copilot/ChatGPT tìm kiếm dựa một phần vào chỉ mục Bing).
+
+### Quản trị nội dung web (v11.11)
+- [ ] Vercel → Project → Settings → Git → **Deploy Hooks** → tạo hook (nhánh `main`) → sao chép URL.
+- [ ] Vercel → Settings → Environment Variables → thêm `VERCEL_DEPLOY_HOOK_URL` = URL vừa tạo → Redeploy. Từ đó nút "Cập nhật lên web" trong Trang quản trị hoạt động.
+- [ ] Biến `FIREBASE_CLIENT_EMAIL` và `FIREBASE_PRIVATE_KEY` phải bật cho môi trường **Production** (cả lúc build) để bài viết / trang / bình luận từ Firestore được dựng vào trang tĩnh.
+- [ ] (Tuỳ chọn) Firestore → TTL policies → collection `rateLimits`, trường `expireAt` để tự xoá bộ đếm chống spam.
+- [ ] Thêm tác giả thật (ví dụ bác sĩ thẩm định nội dung chuyên môn) trong tab Tác giả, gán vào bài viết y khoa.
+
 ### Kiểm thử thủ công (tài khoản thật)
 - [ ] Level 1: thêm được 1 key, key thứ 2 bị chặn; hết 100/20/20 trang thì bị chặn; dịch 2 luồng.
 - [ ] Level 2: nhiều key Gemini, key `sk-...` bị từ chối; key hệ thống dùng được; tuỳ chỉnh luồng ≤ 16.
