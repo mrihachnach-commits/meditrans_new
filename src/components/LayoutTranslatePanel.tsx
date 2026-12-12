@@ -577,7 +577,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const [reviewAgain, setReviewAgain] = useState(false);
   const [reviewFix, setReviewFix] = useState(() => { try { return localStorage.getItem('mediTrans_reviewFix') !== '0'; } catch { return true; } });
   const [reviewCondense, setReviewCondense] = useState(() => { try { return localStorage.getItem('mediTrans_reviewCondense') !== '0'; } catch { return true; } });
-  const [reviewLearn, setReviewLearn] = useState(() => { try { return localStorage.getItem('mediTrans_reviewLearn') !== '0'; } catch { return true; } });
+  const [reviewLearn, setReviewLearn] = useState(() => { try { return localStorage.getItem('mediTrans_reviewLearn') === '1'; } catch { return false; } });
   const [reviewModel, setReviewModel] = useState(() => {
     if (proxyReviewModel !== undefined) return proxyReviewModel;
     try { return localStorage.getItem('mediTrans_proxyModelReview') || ''; } catch { return ''; }

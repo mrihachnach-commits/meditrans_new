@@ -1,7 +1,8 @@
 import { FieldValue } from "firebase-admin/firestore";
+import { isSafeBaseUrlResolved } from "../../api/_safeUrl.js";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
-import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_providers";
+import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_providers.js";
 
 /**
  * Kho key hệ thống — CHỈ Quản trị viên (Level 5).
@@ -27,15 +28,8 @@ const TEST_MODEL: Record<string, string> = {
 
 const cleanStr = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-const validBaseUrl = (raw: string): boolean => {
-  if (!raw) return true;
-  try {
-    const u = new URL(raw);
-    return u.protocol === "https:" && !u.username && !u.password;
-  } catch {
-    return false;
-  }
-};
+// v11.8: chống SSRF — https công khai, không trỏ vào localhost / IP nội bộ / metadata (kể cả sau khi tra DNS)
+const validBaseUrl = (raw: string): Promise<boolean> => isSafeBaseUrlResolved(raw);
 
 const toPublic = (id: string, d: any) => ({
   id,
@@ -73,7 +67,7 @@ export default async function handler(req: CustomRequest, res: any) {
       if (!value || /\s/.test(value)) return res.status(400).json({ error: "Giá trị key không hợp lệ." });
       const provider = PROVIDERS.has(String(body.provider)) ? String(body.provider) : "shopaikey";
       const baseUrl = cleanStr(body.baseUrl, 512).replace(/\/+$/, "");
-      if (!validBaseUrl(baseUrl)) return res.status(400).json({ error: "Base URL phải là địa chỉ https hợp lệ." });
+      if (!(await validBaseUrl(baseUrl))) return res.status(400).json({ error: "Base URL phải là địa chỉ https công khai hợp lệ (không dùng localhost, IP nội bộ hay cổng lạ)." });
       if (provider === "custom" && !baseUrl) return res.status(400).json({ error: "Nhà cung cấp tuỳ chỉnh cần Base URL." });
       const dup = await col.where("value", "==", value).limit(1).get();
       if (!dup.empty) return res.status(409).json({ error: "Key này đã có trong kho hệ thống." });
@@ -127,7 +121,7 @@ export default async function handler(req: CustomRequest, res: any) {
       if (typeof body.provider === "string") patch.provider = PROVIDERS.has(body.provider) ? body.provider : "shopaikey";
       if (typeof body.baseUrl === "string") {
         const b = cleanStr(body.baseUrl, 512).replace(/\/+$/, "");
-        if (!validBaseUrl(b)) return res.status(400).json({ error: "Base URL phải là địa chỉ https hợp lệ." });
+        if (!(await validBaseUrl(b))) return res.status(400).json({ error: "Base URL phải là địa chỉ https công khai hợp lệ (không dùng localhost, IP nội bộ hay cổng lạ)." });
         patch.baseUrl = b;
       }
       if (typeof body.isActive === "boolean") patch.isActive = body.isActive;

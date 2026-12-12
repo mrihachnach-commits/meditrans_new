@@ -4,7 +4,7 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import fs from 'fs';
 
 let testEnv: RulesTestEnvironment;
@@ -318,6 +318,20 @@ describe('Firestore Security Rules', () => {
     await assertFails(setDoc(quota, { pages: ['d1/8'] }));
     const db2 = testEnv.authenticatedContext('l2', { email: 'l2@test.com', email_verified: true }).firestore();
     await assertSucceeds(setDoc(doc(db2, 'users/l2/documents/d1/pages', '250'), page));
+  });
+
+  it('v11.8: levelExpiresAt must be a timestamp — legacy/forged strings do not grant Level 2', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'ls'), { uid: 'ls', email: 'ls@test.com', role: 'user', level: 2, levelExpiresAt: 'not-a-date-at-all' });
+      await setDoc(doc(ctx.firestore(), 'users', 'lp'), { uid: 'lp', email: 'lp@test.com', role: 'user', level: 2, levelExpiresAt: Timestamp.fromDate(new Date(Date.now() - 86400000)) });
+      await setDoc(doc(ctx.firestore(), 'users', 'lf'), { uid: 'lf', email: 'lf@test.com', role: 'user', level: 2, levelExpiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)) });
+    });
+    const page = { content: 'x', status: 'success', updatedAt: serverTimestamp() };
+    for (const [uid, ok] of [['ls', false], ['lp', false], ['lf', true]] as const) {
+      const db = testEnv.authenticatedContext(uid, { email: `${uid}@test.com`, email_verified: true }).firestore();
+      const w = setDoc(doc(db, `users/${uid}/documents/d1/pages`, '99'), page);
+      if (ok) await assertSucceeds(w); else await assertFails(w);
+    }
   });
 
 });

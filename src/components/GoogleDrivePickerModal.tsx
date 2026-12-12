@@ -12,7 +12,8 @@ import {
   ExternalLink,
   Plus,
   FolderPlus,
-  Download
+  Download,
+  FileSearch
 } from 'lucide-react';
 import { 
   listUserDriveFiles, 
@@ -20,6 +21,7 @@ import {
   getGoogleOAuthToken, 
   connectGoogleDrive,
   downloadDriveFileAsArrayBuffer,
+  pickDriveFiles,
   DriveFileMetadata 
 } from '../services/googleDriveService';
 import { saveAs } from 'file-saver';
@@ -67,6 +69,26 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
       fetchDriveFiles();
     }
   }, [isOpen]);
+
+  // Chọn PDF bất kỳ trong Google Drive (kể cả tệp được người khác chia sẻ) qua Google Picker.
+  // Web chỉ có quyền drive.file nên danh sách bên dưới chỉ gồm tệp do MedTran tải lên.
+  const [isPicking, setIsPicking] = useState(false);
+  const handlePickFromDrive = async () => {
+    setIsPicking(true);
+    setError(null);
+    try {
+      const picked = await pickDriveFiles({ title: 'Chọn tệp PDF để mở trong MedTran' });
+      const f = picked[0];
+      if (f) {
+        onOpenDriveFile({ id: f.id, name: f.name, mimeType: f.mimeType || 'application/pdf', size: f.sizeBytes });
+        onClose();
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Không mở được Google Picker.');
+    } finally {
+      setIsPicking(false);
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +175,17 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
             title="Làm mới"
           >
             <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePickFromDrive}
+            disabled={isPicking}
+            className="px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+            title="Chọn một tệp PDF bất kỳ trong Google Drive của bạn, kể cả tệp được chia sẻ"
+          >
+            {isPicking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSearch className="w-3.5 h-3.5" />}
+            <span>Chọn PDF khác trong Drive</span>
           </button>
 
           <label className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-md flex items-center gap-2 cursor-pointer active:scale-[0.98]">

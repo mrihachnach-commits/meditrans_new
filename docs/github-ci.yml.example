@@ -1,0 +1,26 @@
+# v11.8: CI tối thiểu — chạy khi push / mở pull request
+# Mẫu GitHub Actions. Muốn dùng: tạo thư mục .github/workflows/ trực tiếp trên GitHub rồi chép nội dung file này vào ci.yml.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run lint          # eslint + tsc --noEmit
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high || true
+      - name: Firestore rules tests (emulator)
+        run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-medtran "npm run test:rules"

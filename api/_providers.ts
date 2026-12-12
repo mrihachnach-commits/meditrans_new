@@ -1,3 +1,4 @@
+import { isSafeBaseUrl } from "./_safeUrl.js";
 /**
  * Preset nhà cung cấp phía MÁY CHỦ (bản sao tối thiểu của src/services/providers.ts,
  * để api/ai/chat không phải nhập module trình duyệt). Mỗi key hệ thống PHẢI thuộc một
@@ -22,14 +23,16 @@ export function normalizeServerBaseUrl(input: string): string {
 
 /** Base URL máy chủ có chấp nhận cho key này không (https, hoặc localhost khi chạy thử). */
 export function resolveSystemKeyBaseUrl(keyObj: any): string {
-  const fromKey = normalizeServerBaseUrl(String(keyObj?.baseUrl || ''));
+  // v11.8: Base URL lưu trên tài liệu key phải là https công khai (chống SSRF); localhost chỉ chấp nhận từ biến môi trường
+  let fromKey = normalizeServerBaseUrl(String(keyObj?.baseUrl || ''));
+  if (fromKey && !isSafeBaseUrl(fromKey)) fromKey = '';
   const fromProvider = SERVER_PROVIDER_PRESETS[String(keyObj?.provider || '').trim().toLowerCase()] || '';
   const fromEnv = normalizeServerBaseUrl(String(process.env.SYSTEM_AI_BASE_URL || ''));
   const raw = fromKey || fromProvider || fromEnv;
   if (!raw) return '';
   try {
     const u = new URL(raw);
-    const ok = u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    const ok = u.protocol === 'https:' || (raw === fromEnv && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
     if (!ok || u.username || u.password) return '';
     return u.toString().replace(/\/+$/, '');
   } catch {

@@ -2016,11 +2016,12 @@ export default function App() {
     // Level 1–3 cho thành viên; Level 4/5 đặt qua vai trò (chỉ Quản trị viên)
     level = Math.min(3, Math.max(1, Math.floor(level) || 1));
     try {
-      let levelExpiresAt: string | null = null;
+      // v11.8: lưu dạng Firestore Timestamp (rules chỉ chấp nhận timestamp để so với request.time)
+      let levelExpiresAt: Timestamp | null = null;
       if (durationDays && durationDays > 0) {
         const expDate = new Date();
         expDate.setDate(expDate.getDate() + durationDays);
-        levelExpiresAt = expDate.toISOString();
+        levelExpiresAt = Timestamp.fromDate(expDate);
       } else if (durationDays === null) {
         levelExpiresAt = null; // Vĩnh viễn
       }
@@ -2105,7 +2106,7 @@ export default function App() {
     setAuthError(null);
     try {
       const provider = new GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/drive.readonly');
+      // Chỉ drive.file (không nhạy cảm) — tệp ngoài web tạo được mở qua Google Picker
       provider.addScope('https://www.googleapis.com/auth/drive.file');
       provider.setCustomParameters({ include_granted_scopes: 'true' });
       const result = await signInWithPopup(auth, provider);
@@ -2538,6 +2539,27 @@ export default function App() {
       
       setAllUsers(fetchedUsers);
       dlog(`[MedTran] Directly fetched ${fetchedUsers.length} users from Firestore.`);
+
+      // v11.8: chuyển hạn Level dạng chuỗi ISO (bản cũ) sang Timestamp để rules kiểm tra được hạn dùng.
+      // Chạy nền, bỏ qua lỗi (vd. Quản trị phụ không sửa được tài khoản quản trị).
+      const legacy = fetchedUsers.filter((u: any) => typeof u.levelExpiresAt === 'string' && u.levelExpiresAt);
+      if (legacy.length) {
+        Promise.allSettled(legacy.map(async (u: any) => {
+          const d = new Date(u.levelExpiresAt);
+          const next = isNaN(d.getTime()) ? Timestamp.fromDate(new Date(0)) : Timestamp.fromDate(d);
+          await updateDoc(doc(db, 'users', u.uid), { levelExpiresAt: next, updatedAt: serverTimestamp() });
+          return { uid: u.uid, next };
+        })).then(results => {
+          const done = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+          if (done.length) {
+            dlog(`[MedTran] Migrated levelExpiresAt → Timestamp for ${done.length} user(s).`);
+            setAllUsers(prev => prev.map(u => {
+              const m = done.find(x => x.uid === u.uid);
+              return m ? { ...u, levelExpiresAt: m.next } : u;
+            }));
+          }
+        });
+      }
       
       // Stop here if successful to avoid redundant REST calls that might 403
       setIsFetchingUsers(false);
@@ -2818,7 +2840,7 @@ export default function App() {
     if (driveId) {
       setIsDownloadingPdf(true);
       try {
-        const buf = await downloadDriveFileAsArrayBuffer(driveId);
+        const buf = await downloadDriveFileAsArrayBuffer(driveId, { interactive: false });
         activeFileBufferRef.current = buf;
         const blob = new Blob([buf], { type: 'application/pdf' });
         saveAs(blob, currentFileName || 'document.pdf');
@@ -3203,7 +3225,7 @@ export default function App() {
       let pdf;
       if (fileData.driveFileId) {
         // Fetch ArrayBuffer directly from Google Drive API
-        const arrayBuffer = await downloadDriveFileAsArrayBuffer(fileData.driveFileId);
+        const arrayBuffer = await downloadDriveFileAsArrayBuffer(fileData.driveFileId, { name: fileData.name });
         activeFileBufferRef.current = arrayBuffer;
         activeFileDataRef.current = fileData;
         pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
@@ -3288,7 +3310,7 @@ export default function App() {
 
     try {
       dlog(`[MedTran] Opening Google Drive File (No Auto-Save): ${driveFile.name} (${driveFile.id})`);
-      const arrayBuffer = await downloadDriveFileAsArrayBuffer(driveFile.id);
+      const arrayBuffer = await downloadDriveFileAsArrayBuffer(driveFile.id, { name: driveFile.name });
       activeFileBufferRef.current = arrayBuffer;
       activeDriveFileRef.current = driveFile;
       

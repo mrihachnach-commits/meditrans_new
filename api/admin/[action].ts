@@ -2,14 +2,14 @@
 // (gói Vercel Hobby giới hạn 12 function mỗi deployment).
 // URL không đổi: /api/admin/create-user, /api/admin/list-users, ...
 // Mã xử lý từng route nằm ở lib/admin/*.ts (ngoài thư mục api/ nên không bị tính là function).
-import changePasswordHandler from "../../lib/admin/change-password";
-import createUserHandler from "../../lib/admin/create-user";
-import deleteUserHandler from "../../lib/admin/delete-user";
-import diagnosticsHandler from "../../lib/admin/diagnostics";
-import factoryResetHandler from "../../lib/admin/factory-reset";
-import listUsersHandler from "../../lib/admin/list-users";
-import systemKeysHandler from "../../lib/admin/system-keys";
-import userKeysHandler from "../../lib/admin/user-keys";
+import changePasswordHandler from "../../lib/admin/change-password.js";
+import createUserHandler from "../../lib/admin/create-user.js";
+import deleteUserHandler from "../../lib/admin/delete-user.js";
+import diagnosticsHandler from "../../lib/admin/diagnostics.js";
+import factoryResetHandler from "../../lib/admin/factory-reset.js";
+import listUsersHandler from "../../lib/admin/list-users.js";
+import systemKeysHandler from "../../lib/admin/system-keys.js";
+import userKeysHandler from "../../lib/admin/user-keys.js";
 
 const ROUTES: Record<string, (req: any, res: any) => any> = {
   "change-password": changePasswordHandler,

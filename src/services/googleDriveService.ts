@@ -101,8 +101,9 @@ function formatDriveAuthError(error: any): string {
  */
 export async function connectGoogleDrive(): Promise<string> {
   const provider = new GoogleAuthProvider();
+  // Chỉ xin quyền drive.file (không nhạy cảm): web chỉ thấy tệp do chính nó tạo
+  // hoặc tệp người dùng tự chọn qua Google Picker. KHÔNG xin drive.readonly (quyền "restricted").
   provider.addScope('https://www.googleapis.com/auth/drive.file');
-  provider.addScope('https://www.googleapis.com/auth/drive.readonly');
   provider.setCustomParameters({
     prompt: 'consent',
     include_granted_scopes: 'true',
@@ -454,7 +455,7 @@ export async function uploadFileToDrive(
  * 2. Dual-Channel Racing (Google CDN Direct vs Server Streaming Proxy /api/drive/download):
  *    Fires both streams simultaneously, picks the fastest channel, and aborts the loser stream.
  */
-export async function downloadDriveFileAsArrayBuffer(fileId: string): Promise<ArrayBuffer> {
+async function downloadDriveFileRaw(fileId: string): Promise<ArrayBuffer> {
   // Step 1: Check Multi-Layer Smart Cache (RAM + IndexedDB)
   const cachedBuffer = await getFileBufferCache(fileId);
   if (cachedBuffer && cachedBuffer.byteLength > 0) {
@@ -666,4 +667,107 @@ export async function trashMedTranDriveFolders(): Promise<number> {
   }
   clearCachedMedTranFolderId();
   return n;
+}
+
+
+/* ======================================================================================
+ * GOOGLE PICKER — thay cho quyền drive.readonly
+ * Với drive.file, web chỉ đọc được tệp nó tạo ra. Tệp người khác chia sẻ, hoặc tệp người dùng
+ * tự đưa vào Drive, cần được NGƯỜI DÙNG CHỌN qua Google Picker: chọn xong, Google cấp cho web
+ * quyền với đúng tệp đó (theo setAppId = số hiệu dự án).
+ * ==================================================================================== */
+
+export interface PickedDriveFile { id: string; name: string; mimeType: string; sizeBytes?: number }
+
+let pickerApiPromise: Promise<void> | null = null;
+function loadPickerApi(): Promise<void> {
+  if (pickerApiPromise) return pickerApiPromise;
+  pickerApiPromise = new Promise<void>((resolve, reject) => {
+    const w = window as any;
+    const ready = () => w.gapi.load('picker', { callback: () => resolve(), onerror: () => reject(new Error('Không tải được Google Picker')) });
+    if (w.gapi?.load) { ready(); return; }
+    const sc = document.createElement('script');
+    sc.src = 'https://apis.google.com/js/api.js';
+    sc.async = true;
+    sc.onload = ready;
+    sc.onerror = () => { pickerApiPromise = null; reject(new Error('Không tải được Google Picker (kiểm tra kết nối mạng)')); };
+    document.head.appendChild(sc);
+  });
+  return pickerApiPromise;
+}
+
+/**
+ * Mở Google Picker cho người dùng chọn tệp PDF trong Google Drive.
+ * - fileIds: chỉ hiện đúng các tệp này (dùng khi cần xin quyền mở một tài liệu được chia sẻ).
+ * Trả danh sách tệp đã chọn (rỗng nếu người dùng đóng Picker).
+ */
+export async function pickDriveFiles(opts: { fileIds?: string[]; title?: string; multiselect?: boolean } = {}): Promise<PickedDriveFile[]> {
+  let token: string;
+  try {
+    token = await getGoogleOAuthToken();
+  } catch (err: any) {
+    if (err?.message === "CHUA_KET_NOI_DRIVE") token = await getGoogleOAuthToken(true);
+    else throw err;
+  }
+  await loadPickerApi();
+  const g = (window as any).google;
+  const cfg: any = firebaseConfig;
+  return new Promise<PickedDriveFile[]>((resolve) => {
+    const pdfView = new g.picker.DocsView(g.picker.ViewId.DOCS)
+      .setMimeTypes('application/pdf')
+      .setIncludeFolders(true)
+      .setSelectFolderEnabled(false);
+    if (opts.fileIds?.length && typeof pdfView.setFileIds === 'function') pdfView.setFileIds(opts.fileIds.join(','));
+    const sharedView = new g.picker.DocsView(g.picker.ViewId.DOCS)
+      .setMimeTypes('application/pdf')
+      .setOwnedByMe(false);
+    const builder = new g.picker.PickerBuilder()
+      .setOAuthToken(token)
+      .setDeveloperKey(cfg.apiKey)
+      .setAppId(String(cfg.messagingSenderId || ''))
+      .setLocale('vi')
+      .setTitle(opts.title || 'Chọn tệp PDF trong Google Drive')
+      .addView(pdfView)
+      .setCallback((data: any) => {
+        const action = data?.[g.picker.Response.ACTION];
+        if (action === g.picker.Action.PICKED) {
+          const docs = (data[g.picker.Response.DOCUMENTS] || []).map((d: any) => ({
+            id: d[g.picker.Document.ID],
+            name: d[g.picker.Document.NAME],
+            mimeType: d[g.picker.Document.MIME_TYPE],
+            sizeBytes: Number(d.sizeBytes) || undefined,
+          }));
+          resolve(docs);
+        } else if (action === g.picker.Action.CANCEL) {
+          resolve([]);
+        }
+      });
+    if (!opts.fileIds?.length) builder.addView(sharedView);
+    if (opts.multiselect) builder.enableFeature(g.picker.Feature.MULTISELECT_ENABLED);
+    builder.build().setVisible(true);
+  });
+}
+
+/** Lỗi do web chưa có quyền với tệp (drive.file chỉ thấy tệp web tạo hoặc người dùng đã chọn qua Picker) */
+const isNoAccessError = (e: any) => /status (403|404)\b/.test(String(e?.message || ''));
+
+/**
+ * Tải tệp PDF từ Google Drive.
+ * Nếu web chưa có quyền với tệp (ví dụ tài liệu người khác chia sẻ), mở Google Picker để người dùng chọn đúng tệp
+ * → Google cấp quyền cho tệp đó → tải lại. Đặt interactive=false để không mở Picker (tải nền).
+ */
+export async function downloadDriveFileAsArrayBuffer(fileId: string, opts: { name?: string; interactive?: boolean } = {}): Promise<ArrayBuffer> {
+  try {
+    return await downloadDriveFileRaw(fileId);
+  } catch (e: any) {
+    if (opts.interactive === false || !isNoAccessError(e)) throw e;
+    const picked = await pickDriveFiles({
+      fileIds: [fileId],
+      title: opts.name ? `Bấm chọn "${opts.name}" để cho phép MedTran mở tệp này` : 'Bấm chọn tệp để cho phép MedTran mở',
+    });
+    if (!picked.some(p => p.id === fileId)) {
+      throw new Error('Chưa cấp quyền mở tệp: hãy chọn đúng tệp trong cửa sổ Google Drive. Nếu không thấy tệp, nhờ người chia sẻ bấm Chia sẻ lại cho email của bạn.');
+    }
+    return await downloadDriveFileRaw(fileId);
+  }
 }

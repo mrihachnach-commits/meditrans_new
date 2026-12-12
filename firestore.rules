@@ -104,8 +104,8 @@ service cloud.firestore {
           get(p).data.get('level', 1) is number && get(p).data.get('level', 1) >= 2 &&
           (
             get(p).data.get('levelExpiresAt', null) == null ||
-            (get(p).data.get('levelExpiresAt', null) is timestamp && get(p).data.get('levelExpiresAt', null) > request.time) ||
-            (get(p).data.get('levelExpiresAt', null) is string && get(p).data.get('levelExpiresAt', null).size() >= 10)
+            (get(p).data.get('levelExpiresAt', null) is timestamp && get(p).data.get('levelExpiresAt', null) > request.time)
+            // v11.8: chỉ chấp nhận timestamp; chuỗi ISO cũ coi như hết hạn (bản cũ chấp nhận MỌI chuỗi ≥10 ký tự = không bao giờ hết hạn)
           )
         )
       );
@@ -130,8 +130,7 @@ service cloud.firestore {
             get(userDocPath).data.get('level', 1) >= 2 &&
             (
               get(userDocPath).data.get('levelExpiresAt', null) == null ||
-              (get(userDocPath).data.get('levelExpiresAt', null) is timestamp && get(userDocPath).data.get('levelExpiresAt', null) > request.time) ||
-              (get(userDocPath).data.get('levelExpiresAt', null) is string && get(userDocPath).data.get('levelExpiresAt', null).size() >= 10)
+              (get(userDocPath).data.get('levelExpiresAt', null) is timestamp && get(userDocPath).data.get('levelExpiresAt', null) > request.time)
             )
           )
         )
@@ -293,7 +292,7 @@ service cloud.firestore {
         existing().get('role', 'user') == 'user' &&
         incoming().diff(existing()).affectedKeys().hasOnly(['level', 'levelExpiresAt', 'isBlocked', 'updatedAt', 'blockedAt', 'blockedBy']) &&
         incoming().get('level', 1) in [1, 2, 3] &&
-        (incoming().get('levelExpiresAt', null) == null || incoming().levelExpiresAt is timestamp || incoming().levelExpiresAt is string) &&
+        (incoming().get('levelExpiresAt', null) == null || incoming().levelExpiresAt is timestamp) &&
         incoming().get('isBlocked', false) is bool
       ) || (
         isOwner(userId) && 

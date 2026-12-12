@@ -1,3 +1,27 @@
+# v11.8.1 — Sửa lỗi 500 ở mọi chức năng quản trị trên Vercel (12/12/2026)
+
+- **Lỗi 1** `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/lib/admin/change-password'`: dự án chạy dạng ES module (`"type": "module"`), Node bắt buộc ghi đuôi `.js` trong lệnh import tương đối, nhưng `api/admin/[action].ts` (từ v11.6) và vài file khác import không có đuôi. Function quản trị chết ngay khi khởi động nên mọi nút quản trị (đặt lại hệ thống, danh sách tài khoản, kho key...) đều lỗi 500. Đã thêm `.js` cho toàn bộ import phía máy chủ (`api/`, `lib/`, và `src/types.ts`, `src/services/levels.ts`, `src/services/pricing.ts` mà máy chủ dùng).
+- **Lỗi 2** `ERR_REQUIRE_ESM: require() of ES Module .../jose/...`: `firebase-admin` 14 kéo theo `jwks-rsa` 4 → `jose` 6 (chỉ có bản ES module), runtime Vercel không nạp được. Hạ về `firebase-admin` ^13.10 (cùng API, dùng `jose` 4 nạp được bằng require). Ghim Node `22.x` trong `package.json`.
+- Kiểm tra: dịch từng file máy chủ sang ES module như Vercel rồi nạp cả 7 function với Node tắt require(esm) → đều nạp được; gọi `/api/admin/factory-reset` không token trả 401 đúng thay vì 500.
+- Quy ước: import tương đối trong `api/` và `lib/` **luôn ghi đuôi `.js`** (kể cả khi file nguồn là `.ts`).
+
+# v11.8 — Bỏ quyền drive.readonly, mở tài liệu chia sẻ bằng Google Picker, vá bảo mật theo bản kế hoạch (12/12/2026)
+
+## Google Drive (để qua xác minh Google không cần CASA)
+- **Bỏ `drive.readonly`** ở cả `connectGoogleDrive` và đăng nhập Google (`handleGoogleAuth`). Web chỉ xin `openid/email/profile` + `drive.file`.
+- **Google Picker** (`pickDriveFiles` trong `googleDriveService.ts`): khi mở tài liệu người khác chia sẻ (hoặc tệp web chưa có quyền), Drive trả 403/404 → web tự mở hộp chọn Google Picker chỉ hiện đúng tệp đó; người dùng bấm chọn → Google cấp quyền `drive.file` cho tệp → web tải lại. Áp dụng ở: mở tài liệu được chia sẻ, lưu bản sao vào "Của tôi", mở từ hộp Google Drive. Tải nền (xuất PDF) không bật Picker.
+- Hộp "Google Drive" có thêm nút **Chọn PDF khác trong Drive** để mở bất kỳ PDF nào của người dùng (kể cả "Được chia sẻ với tôi").
+- Hộp Picker luôn nằm trên các cửa sổ khác (`index.css`).
+- **Chính sách riêng tư** thêm mục 2a "Dữ liệu người dùng Google": quyền đang dùng, cách dùng, không bán/không quảng cáo/không huấn luyện AI, cách thu hồi, và đoạn **Limited Use** đúng mẫu của Google (tiếng Anh + bản dịch).
+- `PHAT-HANH.md`: bật Google Picker API, cho API key dùng Picker, xoá `drive.readonly` trong Data access, xác minh thương hiệu `medtran.top`.
+
+## Bảo mật (theo bản kế hoạch nâng cấp, các điểm đã xác nhận đúng với mã)
+- **Hạn Level (3.1)**: rules trước đây coi MỌI chuỗi ≥10 ký tự trong `levelExpiresAt` là "còn hạn" (hạn dạng chuỗi không bao giờ hết). Nay rules chỉ chấp nhận Timestamp; web ghi hạn bằng `Timestamp`; trang Quản lý tài khoản tự chuyển hạn dạng chuỗi cũ sang Timestamp. Thêm test rules.
+- **Hạn mức key hệ thống fail-closed (3.2)**: Firestore lỗi → trả 503 thay vì dùng bộ đếm trong bộ nhớ (mỗi instance serverless một bộ đếm, không chặn được hạn mức ngày/tháng). Bật lại kiểu cũ bằng `AI_QUOTA_FAIL_OPEN=1`.
+- **Chống SSRF cho Base URL key hệ thống (3.6)**: `api/_safeUrl.ts` — chỉ https công khai, cổng 443/8443, chặn localhost, IP nội bộ, 169.254.x, metadata đám mây, IPv6 nội bộ; khi thêm/sửa key còn tra DNS. Áp dụng ở `lib/admin/system-keys.ts`, `api/_providers.ts`, `api/ai/chat.ts`. Sửa lỗi cũ: nhánh *sửa* key không kiểm tra Base URL đúng cách.
+- **Học thuật ngữ (4.2)**: mục "Học thuật ngữ" khi kiểm duyệt trang nay **mặc định tắt**; thuật ngữ học được vẫn chỉ áp cho bảng thuật ngữ riêng của tài liệu đó, không áp toàn cục.
+- **Version (7.2)**: `package.json` 11.2.0 → 11.8.0. Mẫu GitHub Actions để ở `docs/github-ci.yml.example` (AI Studio không đẩy được thư mục `.github/workflows`; muốn dùng thì tạo trực tiếp trên GitHub).
+
 # v11.7 — Đổi tên thương hiệu thành MedTran, tên miền www.medtran.top (12/12/2026)
 
 - **Thương hiệu**: MediTran → **MedTran** ở mọi nơi người dùng nhìn thấy: tiêu đề trang, logo (`Med` + `Tran`), trang đăng nhập, chân trang, thông báo, nút/mục Google Drive, quản trị, tên tệp tải về (`MedTran_...`), đầu trang Word xuất ra ("... — MEDTRAN"), tên tác giả PDF, header gửi tới OpenRouter/proxy (`X-Title`), điều khoản, chính sách riêng tư, `site.webmanifest`, `metadata.json`, tài liệu `.md`, tên gói `medtran` trong `package.json`.

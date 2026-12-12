@@ -36,10 +36,10 @@ export interface QuotaTicket {
   mode: "firestore" | "memory";
 }
 export interface QuotaDenied {
-  status: 429;
+  status: 429 | 503;
   retryAfter: number;
   error: string;
-  reason: "rate" | "concurrency" | "daily" | "monthly" | "busy";
+  reason: "rate" | "concurrency" | "daily" | "monthly" | "busy" | "unavailable";
 }
 
 /** Ngày theo giờ Việt Nam (UTC+7) — hạn mức ngày đặt lại lúc 0 giờ Việt Nam. */
@@ -154,7 +154,13 @@ export async function acquireQuota(
       if (attempt < 10) { await new Promise(r => setTimeout(r, 40 + Math.random() * 120 * (attempt + 1))); continue; }
       return deny("busy", 1);
     }
-    console.warn(`[aiQuota] Firestore không dùng được (${e?.code || ""} ${String(e?.message || e).slice(0, 120)}) → dùng bộ đếm trong bộ nhớ.`);
+    // v11.8: mặc định FAIL-CLOSED — không ghi nhận được hạn mức thì từ chối (503) thay vì để key hệ thống chạy không giới hạn.
+    // Bộ đếm trong bộ nhớ (mỗi instance serverless một bản, không chặn được hạn mức ngày/tháng) chỉ bật khi đặt AI_QUOTA_FAIL_OPEN=1.
+    if (process.env.AI_QUOTA_FAIL_OPEN !== "1") {
+      console.error(`[aiQuota] Firestore không dùng được (${e?.code || ""} ${String(e?.message || e).slice(0, 120)}) → từ chối (fail-closed).`);
+      return { status: 503, retryAfter: 30, reason: "unavailable", error: "Hệ thống tạm thời không kiểm tra được hạn mức dùng key hệ thống. Vui lòng thử lại sau ít phút hoặc dùng key cá nhân." };
+    }
+    console.warn(`[aiQuota] Firestore không dùng được (${e?.code || ""} ${String(e?.message || e).slice(0, 120)}) → AI_QUOTA_FAIL_OPEN=1, dùng bộ đếm trong bộ nhớ.`);
     const d = memAcquire(uid, now, maxConc, rateLimit);
     if (d) return d;
     return { uid, reserved: 0, mode: "memory" };

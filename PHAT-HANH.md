@@ -15,10 +15,16 @@ Phần mã nguồn đã sẵn sàng; các bước dưới đây phải làm trê
 - [ ] Firebase Console → Authentication → Settings → **Authorized domains**: thêm `www.medtran.top` và `medtran.top` (thiếu bước này đăng nhập Google sẽ báo lỗi `auth/unauthorized-domain`).
 - [ ] Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client (web): thêm **Authorized JavaScript origins** `https://www.medtran.top`.
 - [ ] **OAuth consent screen**: tên ứng dụng `MedTran`, logo (`public/icon-512.png`), trang chủ `https://www.medtran.top`, chính sách `https://www.medtran.top/privacy.html`, điều khoản `https://www.medtran.top/terms.html`, authorized domain `medtran.top`, email hỗ trợ. Chuyển trạng thái từ *Testing* sang *In production*.
-- [ ] **Xác minh quyền Google Drive (quan trọng)**: web đang xin quyền `drive.file` (không nhạy cảm) và `drive.readonly` (thuộc nhóm *restricted* của Google). Ứng dụng công khai dùng quyền restricted phải qua xác minh của Google (có thể kèm đánh giá bảo mật bên thứ ba); chưa xác minh thì người dùng thấy cảnh báo "Google chưa xác minh ứng dụng này" và có giới hạn số người dùng. `drive.readonly` hiện cần cho việc người nhận mở/lưu tài liệu được chia sẻ. Hai lựa chọn: (1) nộp xác minh; (2) bỏ `drive.readonly` và chuyển chia sẻ tệp sang Google Picker — cần sửa mã thêm.
+- [ ] **Quyền Google (v11.8)**: web chỉ còn xin `openid`, `email`, `profile` và `https://www.googleapis.com/auth/drive.file` (không nhạy cảm). Đã **bỏ `drive.readonly`** (nhóm *restricted*, phải qua đánh giá bảo mật CASA). Trong **Google Auth Platform → Data access**, xoá `drive.readonly` nếu đã khai báo, chỉ để lại `drive.file`. Sau đó chỉ cần **xác minh thương hiệu (Branding verification)** — không cần CASA.
+- [ ] **Bật Google Picker API**: Google Cloud (project `gen-lang-client-0499211734`) → APIs & Services → Library → **Google Picker API** → Enable. Picker dùng chính API key Firebase (`apiKey`) và số dự án (`messagingSenderId` = `597685123179`) làm App ID.
+- [ ] **API key cho Picker**: nếu Browser key có *API restrictions*, thêm **Google Picker API** (và giữ Google Drive API) vào danh sách được phép; *HTTP referrers* phải có `https://www.medtran.top/*`.
+- [ ] **Xác minh thương hiệu**: Google Search Console → xác minh quyền sở hữu tên miền `medtran.top` bằng **cùng tài khoản** `hoanghiep1296@gmail.com` (bản ghi TXT tại nhà cung cấp DNS); trang chủ phải nêu rõ tên MedTran và liên kết tới `/privacy.html`; chính sách riêng tư đã có đoạn *Limited Use* (mục 2a). Bấm **Verify branding** rồi **Publish app**.
+- [ ] Kiểm thử chia sẻ: tài khoản B nhận tài liệu → bấm mở → hộp Google Picker hiện ra với đúng tệp → bấm chọn → tệp mở được. Mở lại lần sau không phải chọn lại (quyền `drive.file` đã cấp cho tệp đó).
 - [ ] **Giới hạn API key Firebase**: Google Cloud → Credentials → Browser key → Application restrictions = HTTP referrers `https://www.medtran.top/*`, `https://medtran.top/*` (+ địa chỉ thử nghiệm nếu cần); API restrictions = chỉ các API Firebase đang dùng.
 - [ ] **Deploy Firestore rules**: `npx firebase-tools deploy --only firestore:rules` (rules mới chứa toàn bộ phân quyền Level 1–5 và bảo vệ key).
-- [ ] Chạy `npm run test:rules` với Firebase Emulator — phải pass hết.
+- [ ] Chạy `npm run test:rules` với Firebase Emulator — phải pass hết (hoặc dùng mẫu GitHub Actions trong `docs/github-ci.yml.example`).
+- [ ] **v11.8 — hạn Level**: sau khi deploy rules, Quản trị viên mở trang Quản lý tài khoản một lần để web tự chuyển hạn Level dạng chuỗi cũ sang Timestamp. Trước bước này thành viên Level 2–3 có hạn dạng chuỗi sẽ bị rules coi như hết hạn khi lưu bản dịch online.
+- [ ] **v11.8 — hạn mức key hệ thống fail-closed**: nếu Firestore lỗi, máy chủ trả 503 thay vì cho dùng key hệ thống không giới hạn. Chỉ đặt biến môi trường `AI_QUOTA_FAIL_OPEN=1` khi cần tạm thời nới (không khuyến nghị).
 - [ ] Chuyển Firebase sang gói **Blaze** + đặt **cảnh báo ngân sách** (Google Cloud Billing → Budgets & alerts). Gói miễn phí chỉ có 50.000 lượt đọc / 20.000 lượt ghi Firestore mỗi ngày — không đủ khi có nhiều người dùng.
 
 ### Kiểm thử thủ công (tài khoản thật)
@@ -27,7 +33,7 @@ Phần mã nguồn đã sẵn sàng; các bước dưới đây phải làm trê
 - [ ] Level 3: thêm hàng loạt key nhiều hệ thống, dịch thử với mỗi hệ thống.
 - [ ] Level 4: xem danh sách, đổi Level 1–3, khoá/mở; KHÔNG thấy kho key hệ thống, KHÔNG xoá/đổi mật khẩu/đổi vai trò.
 - [ ] Level 5: kho key hệ thống (thêm, bật/tắt, thử, xem/sao chép), đổi vai trò, xoá tài khoản, đổi mật khẩu.
-- [ ] Chia sẻ tài liệu → người nhận mở được và lưu bản sao vào "Của tôi".
+- [ ] Chia sẻ tài liệu → người nhận mở được (qua hộp chọn Google Picker ở lần đầu) và lưu bản sao vào "Của tôi".
 - [ ] Đăng nhập trên Safari iPhone và Chrome Android.
 
 ## B. Pháp lý (Việt Nam) — nên hỏi luật sư trước khi thu phí

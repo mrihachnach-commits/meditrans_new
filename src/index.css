@@ -217,3 +217,7 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* v11.8: hộp chọn Google Picker luôn nằm trên các cửa sổ của MedTran */
+.picker-dialog-bg { z-index: 2147483000 !important; }
+.picker-dialog { z-index: 2147483001 !important; }

@@ -1,11 +1,12 @@
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
-import { getEffectiveUserLevel } from "../../src/types";
-import { monthlyTokenLimitFor } from "../../src/services/pricing";
-import { capsFor } from "../../src/services/levels";
-import { resolveSystemKeyBaseUrl } from "../_providers";
+import { getEffectiveUserLevel } from "../../src/types.js";
+import { monthlyTokenLimitFor } from "../../src/services/pricing.js";
+import { capsFor } from "../../src/services/levels.js";
+import { resolveSystemKeyBaseUrl } from "../_providers.js";
 import { isPrimaryAdminToken } from "../_utils.js";
-import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota";
+import { isSafeBaseUrl } from "../_safeUrl.js";
+import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota.js";
 
 let roundRobinCounter = 0;
 
@@ -221,7 +222,7 @@ export default async function handler(req: any, res: any) {
   });
   if (isDenied(ticket)) {
     res.setHeader?.("Retry-After", String(ticket.retryAfter));
-    return res.status(429).json({ error: ticket.error, reason: ticket.reason });
+    return res.status(ticket.status).json({ error: ticket.error, reason: ticket.reason });
   }
   let usage: { input: number; output: number } | null = null;
   // v10.6: trả slot "đang chạy" NGAY TRƯỚC khi gửi kết quả về trình duyệt. Trước đây trả slot sau khi đã gửi →
@@ -254,8 +255,7 @@ export default async function handler(req: any, res: any) {
     if (!raw) return defaultBaseUrl;
     try {
       const u = new URL(raw);
-      const okHost = u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
-      if (!okHost || u.username || u.password) return defaultBaseUrl;
+      if (!isSafeBaseUrl(raw)) return defaultBaseUrl; // v11.8: chống SSRF
       return u.toString().replace(/\/+$/, "");
     } catch { return defaultBaseUrl; }
   };

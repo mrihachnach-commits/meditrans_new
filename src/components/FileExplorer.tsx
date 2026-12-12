@@ -336,7 +336,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       let copiedToMyDrive = false;
       if (file.driveFileId) {
         try {
-          const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId);
+          const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId, { name: file.name });
           const uploaded = await uploadFileToDrive(new File([buf], file.name, { type: file.type || 'application/pdf' }));
           driveFileId = uploaded.id;
           downloadUrl = (uploaded as any).webViewLink || '';
@@ -855,7 +855,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           setDownloadingFileId(file.id);
                           try {
                             if (file.driveFileId) {
-                              const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId);
+                              const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId, { name: file.name });
                               const blob = new Blob([buf], { type: 'application/pdf' });
                               saveAs(blob, file.name);
                             } else if (file.downloadUrl) {
