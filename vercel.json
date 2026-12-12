@@ -6,10 +6,7 @@
     "api/ai/gemini.ts": {
       "maxDuration": 60
     },
-    "api/admin/system-keys.ts": {
-      "maxDuration": 30
-    },
-    "api/admin/factory-reset.ts": {
+    "api/admin/*.ts": {
       "maxDuration": 60
     }
   },

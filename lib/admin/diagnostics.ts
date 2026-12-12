@@ -1,5 +1,5 @@
-import { firebaseConfig, getAdminApp, CustomRequest } from "../../lib/firebaseAdmin.js";
-import { checkAdmin, sendApiError } from "../_utils.js";
+import { firebaseConfig, getAdminApp, CustomRequest } from "../firebaseAdmin.js";
+import { checkAdmin, sendApiError } from "../../api/_utils.js";
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });

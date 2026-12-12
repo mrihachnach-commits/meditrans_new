@@ -1,6 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
-import { CustomRequest, getAdminApp } from "../../lib/firebaseAdmin.js";
+import { CustomRequest, getAdminApp } from "../firebaseAdmin.js";
 import {
   verifyUserToken,
   isPrimaryAdminToken,
@@ -8,7 +8,7 @@ import {
   sendApiError,
   PRIMARY_ADMIN_UIDS,
   PRIMARY_ADMIN_EMAILS,
-} from "../_utils.js";
+} from "../../api/_utils.js";
 
 /**
  * ĐẶT LẠI TOÀN BỘ HỆ THỐNG — chỉ QUẢN TRỊ VIÊN CHÍNH. Không thể hoàn tác.

@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
-import { CustomRequest } from "../../lib/firebaseAdmin.js";
-import { checkStaff, maskKeyServer, requireAdminDb, sendApiError } from "../_utils.js";
+import { CustomRequest } from "../firebaseAdmin.js";
+import { checkStaff, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
 
 /**
  * Key cá nhân của thành viên — dành cho nhân sự quản trị.

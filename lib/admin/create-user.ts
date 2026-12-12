@@ -1,6 +1,6 @@
 import { getAuth } from "firebase-admin/auth";
-import { firebaseConfig, getAdminApp, firestoreRest, CustomRequest } from "../../lib/firebaseAdmin.js";
-import { checkStaff, isPrimaryAdminToken, sendApiError, requireAdminDb, PRIMARY_ADMIN_EMAILS } from "../_utils.js";
+import { firebaseConfig, getAdminApp, firestoreRest, CustomRequest } from "../firebaseAdmin.js";
+import { checkStaff, isPrimaryAdminToken, sendApiError, requireAdminDb, PRIMARY_ADMIN_EMAILS } from "../../api/_utils.js";
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

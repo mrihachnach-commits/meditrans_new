@@ -1,7 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
-import { CustomRequest } from "../../lib/firebaseAdmin.js";
-import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../_utils.js";
-import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../_providers";
+import { CustomRequest } from "../firebaseAdmin.js";
+import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
+import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_providers";
 
 /**
  * Kho key hệ thống — CHỈ Quản trị viên (Level 5).

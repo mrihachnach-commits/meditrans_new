@@ -5,18 +5,18 @@ import { firebaseConfig } from "./lib/firebaseAdmin.js";
 
 // Import handlers for local mapping
 import pingHandler from "./api/ping";
-import diagnosticsHandler from "./api/admin/diagnostics";
-import createUserHandler from "./api/admin/create-user";
-import listUsersHandler from "./api/admin/list-users";
-import deleteUserHandler from "./api/admin/delete-user";
-import changePasswordHandler from "./api/admin/change-password";
+import diagnosticsHandler from "./lib/admin/diagnostics";
+import createUserHandler from "./lib/admin/create-user";
+import listUsersHandler from "./lib/admin/list-users";
+import deleteUserHandler from "./lib/admin/delete-user";
+import changePasswordHandler from "./lib/admin/change-password";
 import driveDownloadHandler from "./api/drive/download";
 import aiChatHandler from "./api/ai/chat";
 import aiGeminiHandler from "./api/ai/gemini";
 import aiStatusHandler from "./api/ai/status";
-import systemKeysHandler from "./api/admin/system-keys";
-import userKeysHandler from "./api/admin/user-keys";
-import factoryResetHandler from "./api/admin/factory-reset";
+import systemKeysHandler from "./lib/admin/system-keys";
+import userKeysHandler from "./lib/admin/user-keys";
+import factoryResetHandler from "./lib/admin/factory-reset";
 import indexHandler from "./api/index";
 
 const PORT = Number(process.env.PORT) || 3000;

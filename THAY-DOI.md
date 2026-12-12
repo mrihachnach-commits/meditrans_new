@@ -1,3 +1,11 @@
+# v11.6 — Sửa lỗi triển khai Vercel Hobby: vượt 12 Serverless Functions (12/12/2026)
+
+- **Lỗi**: `No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan` — thư mục `api/` có 14 route, mỗi file là một function.
+- **Cách sửa**: gộp 8 route quản trị (`change-password`, `create-user`, `delete-user`, `diagnostics`, `factory-reset`, `list-users`, `system-keys`, `user-keys`) vào **một** function `api/admin/[action].ts`. Mã xử lý từng route chuyển sang `lib/admin/*.ts` (ngoài `api/` nên không bị tính là function), nội dung giữ nguyên. Còn **7 function** (`admin/[action]`, `ai/chat`, `ai/gemini`, `ai/status`, `drive/download`, `index`, `ping`).
+- **URL không đổi** (`/api/admin/...`), không phải sửa phần web. Mỗi route vẫn tự kiểm tra method và quyền như cũ; action lạ trả 404.
+- `vercel.json`: `maxDuration` của nhóm admin = 60 giây (trước đây `system-keys` 30 giây, `factory-reset` 60 giây). `server.ts` (chạy local/AI Studio) trỏ import sang `lib/admin/`.
+- Quy ước từ nay: **không thêm file mới vào `api/`** nếu không cần; thêm route admin mới thì khai báo trong `api/admin/[action].ts`.
+
 # v11.5 — Level 1 lưu online 5 trang/tài khoản, nút đặt lại toàn bộ hệ thống (12/12/2026)
 
 - **Level 1 chỉ lưu online bản dịch của 5 trang cho cả tài khoản** (dùng thử; thay cho 20 trang/tài liệu ở v11.4). Suất đã dùng ghi ở `users/{uid}/cloudQuota/pages` (trường `pages`, chỉ thêm, không xoá được). Trang khác vẫn dịch, chỉ lưu trên máy đang dùng. Chặn ở web và Firestore rules (`pageHasCloudSlot`); test mới.
