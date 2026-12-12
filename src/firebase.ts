@@ -39,7 +39,11 @@ import { noteFirestoreError, onFirestoreQuota } from './services/firestoreQuota'
 import firebaseConfig from '../firebase-applet-config.json';
 
 // Initialize Firebase SDK
-const app = initializeApp(firebaseConfig);
+// v11.9: cho phép đổi authDomain sang tên miền riêng (www.medtran.top) bằng biến môi trường khi build,
+// để màn hình đăng nhập Google và xác minh ứng dụng không dính tên miền *.firebaseapp.com.
+// Cần đi kèm rewrite /__/auth/* trong vercel.json và redirect URI https://<tên miền>/__/auth/handler trong OAuth client.
+const authDomainOverride = String((import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
+const app = initializeApp(authDomainOverride ? { ...firebaseConfig, authDomain: authDomainOverride } : firebaseConfig);
 const firestoreDbId = (firebaseConfig as any).firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
 export const db = firestoreDbId && firestoreDbId !== '(default)'
   ? getFirestore(app, firestoreDbId)

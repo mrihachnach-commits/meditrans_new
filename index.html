@@ -33,7 +33,14 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Nội dung tĩnh cho trình thu thập/Google kiểm tra trang chủ; React thay thế khi ứng dụng chạy -->
+      <main style="max-width:640px;margin:48px auto;padding:0 20px;font-family:system-ui,sans-serif;color:#1e293b;line-height:1.6">
+        <h1 style="font-size:28px;font-weight:600">MedTran — Dịch tài liệu y khoa Anh–Việt</h1>
+        <p>Dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt, giữ nguyên bố cục trang, tóm tắt và chuẩn hoá thuật ngữ chuyên ngành. Đăng nhập bằng tài khoản Google để bắt đầu.</p>
+        <p><a href="/gioi-thieu.html">Giới thiệu MedTran</a> · <a href="/privacy.html">Chính sách riêng tư</a> · <a href="/terms.html">Điều khoản sử dụng</a></p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

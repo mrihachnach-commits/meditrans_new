@@ -1,3 +1,11 @@
+# v11.9 — Chuẩn bị xác minh ứng dụng Google (12/12/2026)
+
+- **Trang giới thiệu tĩnh** `public/gioi-thieu.html` (`https://www.medtran.top/gioi-thieu.html`): mô tả chức năng, cách dùng dữ liệu Google, liên kết Chính sách riêng tư/Điều khoản. Google yêu cầu trang chủ ứng dụng mô tả chức năng và không chỉ là trang đăng nhập; trang này đọc được cả khi không chạy JavaScript. Dùng làm "Application home page" khi xác minh.
+- `index.html`: thêm nội dung tĩnh (mô tả + liên kết chính sách) trong `#root` cho trình kiểm tra của Google; React thay thế khi ứng dụng chạy.
+- `vercel.json`: chuyển tiếp `/__/auth/*` và `/__/firebase/*` tới `gen-lang-client-0499211734.firebaseapp.com` (cách Firebase hướng dẫn để đăng nhập qua tên miền riêng).
+- `src/firebase.ts`: biến môi trường tuỳ chọn `VITE_FIREBASE_AUTH_DOMAIN` để đổi authDomain sang `www.medtran.top`. Không đặt thì giữ nguyên như cũ.
+- `sitemap.xml` thêm trang giới thiệu.
+
 # v11.8.1 — Sửa lỗi 500 ở mọi chức năng quản trị trên Vercel (12/12/2026)
 
 - **Lỗi 1** `ERR_MODULE_NOT_FOUND: Cannot find module '/var/task/lib/admin/change-password'`: dự án chạy dạng ES module (`"type": "module"`), Node bắt buộc ghi đuôi `.js` trong lệnh import tương đối, nhưng `api/admin/[action].ts` (từ v11.6) và vài file khác import không có đuôi. Function quản trị chết ngay khi khởi động nên mọi nút quản trị (đặt lại hệ thống, danh sách tài khoản, kho key...) đều lỗi 500. Đã thêm `.js` cho toàn bộ import phía máy chủ (`api/`, `lib/`, và `src/types.ts`, `src/services/levels.ts`, `src/services/pricing.ts` mà máy chủ dùng).
