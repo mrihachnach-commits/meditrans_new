@@ -14,7 +14,7 @@ import { Logo, LogoWithText } from './components/Logo';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
-import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMediTransFolder, clearCachedMediTransFolderId, DriveFileMetadata } from './services/googleDriveService';
+import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMedTranFolder, clearCachedMedTranFolderId, DriveFileMetadata } from './services/googleDriveService';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
@@ -947,7 +947,7 @@ export default function App() {
           showToast(`Đã lập dự thảo bảng thuật ngữ (${lines.length} thuật ngữ). Mở Cài đặt \u2192 Bảng thuật ngữ để xem và bấm Duyệt trước khi dùng cho bản dịch.`, 'info');
         }
       } catch (e: any) {
-        console.warn('[MediTran] Lập bảng thuật ngữ tài liệu thất bại:', e);
+        console.warn('[MedTran] Lập bảng thuật ngữ tài liệu thất bại:', e);
         if (force) showToast(`Chưa lập được bảng thuật ngữ: ${e?.message || e}`, 'error');
       } finally {
         setDocGlossaryBusy(null);
@@ -1104,7 +1104,7 @@ export default function App() {
       const url = URL.createObjectURL(localFile);
       setFileUrl(url);
       
-      dlog(`[MediTran] Loading local PDF: ${localFile.name}`);
+      dlog(`[MedTran] Loading local PDF: ${localFile.name}`);
 
       const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
         url,
@@ -1664,7 +1664,7 @@ export default function App() {
       const usableKeys = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel));
       const exists = usableKeys.some(k => k.id === selectedKeyId);
       if ((!selectedKeyId || !exists) && usableKeys.length > 0) {
-        dlog(`[MediTran] Auto-selecting first available key: ${usableKeys[0].name}`);
+        dlog(`[MedTran] Auto-selecting first available key: ${usableKeys[0].name}`);
         setSelectedKeyId(usableKeys[0].id);
       } else if (usableKeys.length === 0 && selectedKeyId) {
         setSelectedKeyId(null);
@@ -1776,7 +1776,7 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       setIsAuthReady(true);
-      clearCachedMediTransFolderId();
+      clearCachedMedTranFolderId();
       
       if (currentUser) {
         // Ensure user profile exists in Firestore
@@ -2079,7 +2079,7 @@ export default function App() {
       return;
     }
     
-    dlog(`[MediTran] Listening for shared keys for: ${userEmail}`);
+    dlog(`[MedTran] Listening for shared keys for: ${userEmail}`);
     const q = query(
       collection(db, 'apiKeys'), 
       where('sharedWith', 'array-contains', userEmail)
@@ -2087,7 +2087,7 @@ export default function App() {
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const keys = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      dlog(`[MediTran] Found ${keys.length} shared keys`);
+      dlog(`[MedTran] Found ${keys.length} shared keys`);
       setSharedKeys(keys);
       setIsSharedKeysLoaded(true);
     }, (error) => {
@@ -2132,10 +2132,10 @@ export default function App() {
       if (credential?.accessToken) {
         setGoogleOAuthToken(credential.accessToken);
         try {
-          await getOrCreateMediTransFolder(credential.accessToken);
-          dlog('[MediTran] MediTran folder verified/created on Google Drive.');
+          await getOrCreateMedTranFolder(credential.accessToken);
+          dlog('[MedTran] MedTran folder verified/created on Google Drive.');
         } catch (folderErr) {
-          console.warn('[MediTran] Could not verify/create MediTran folder on Drive during login:', folderErr);
+          console.warn('[MedTran] Could not verify/create MedTran folder on Drive during login:', folderErr);
         }
       }
 
@@ -2248,7 +2248,7 @@ export default function App() {
       await signOut(auth);
       localStorage.removeItem('mediTrans_selectedKeyId');
       clearGoogleOAuthToken();
-      clearCachedMediTransFolderId();
+      clearCachedMedTranFolderId();
       setSelectedKeyId(null);
       clearActiveDocSession();
       clearFile();
@@ -2537,7 +2537,7 @@ export default function App() {
       });
       
       setAllUsers(fetchedUsers);
-      dlog(`[MediTran] Directly fetched ${fetchedUsers.length} users from Firestore.`);
+      dlog(`[MedTran] Directly fetched ${fetchedUsers.length} users from Firestore.`);
       
       // Stop here if successful to avoid redundant REST calls that might 403
       setIsFetchingUsers(false);
@@ -2568,7 +2568,7 @@ export default function App() {
             }));
           } else {
             // Case B: Fallback - use data from Backend if Firestore fetch failed
-            dlog(`[MediTran] Using backend list-users as fallback.`);
+            dlog(`[MedTran] Using backend list-users as fallback.`);
             const backendUsers = data.users.map((u: any) => ({
               ...u,
               uid: u.uid || u.localId,
@@ -2868,7 +2868,7 @@ export default function App() {
       // Fallback to markdown if docx fails
       const firstPageContent = translations[availablePages[0]]?.content || "";
       const blob = new Blob([firstPageContent], { type: 'text/markdown' });
-      saveAs(blob, `MediTrans_Trang_${availablePages[0]}.md`);
+      saveAs(blob, `MedTran_Trang_${availablePages[0]}.md`);
       showToast("Tải bản Word thất bại, đã tải bản Markdown dự phòng.", "info");
     }
   };
@@ -3169,7 +3169,7 @@ export default function App() {
 
   // Pre-load PDF worker
   useEffect(() => {
-    dlog(`[MediTran] Pre-loading PDF worker v${pdfjs.version}...`);
+    dlog(`[MedTran] Pre-loading PDF worker v${pdfjs.version}...`);
   }, []);
 
   const handleFileSelectFromExplorer = async (fileData: FileData, isAutoRestore = false) => {
@@ -3198,7 +3198,7 @@ export default function App() {
     setFile(null); // We don't have a local File object
 
     try {
-      dlog(`[MediTran] Loading PDF document: ${fileData.name}`);
+      dlog(`[MedTran] Loading PDF document: ${fileData.name}`);
       setCurrentFileName(fileData.name);
       let pdf;
       if (fileData.driveFileId) {
@@ -3287,7 +3287,7 @@ export default function App() {
     loadCachedTranslationsFor([driveFile.name, driveFile.id], gen);
 
     try {
-      dlog(`[MediTran] Opening Google Drive File (No Auto-Save): ${driveFile.name} (${driveFile.id})`);
+      dlog(`[MedTran] Opening Google Drive File (No Auto-Save): ${driveFile.name} (${driveFile.id})`);
       const arrayBuffer = await downloadDriveFileAsArrayBuffer(driveFile.id);
       activeFileBufferRef.current = arrayBuffer;
       activeDriveFileRef.current = driveFile;
@@ -3440,7 +3440,7 @@ export default function App() {
         const url = URL.createObjectURL(selectedFile);
         setFileUrl(url);
         
-        dlog(`[MediTran] Loading PDF: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`);
+        dlog(`[MedTran] Loading PDF: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`);
 
         const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
           url,
@@ -3488,7 +3488,7 @@ export default function App() {
 
     // Bounds check to prevent "Invalid page request"
     if (pageNum < 1 || pageNum > pdfDoc.numPages) {
-      console.warn(`[MediTran] Invalid page request: ${pageNum}. Document has ${pdfDoc.numPages} pages.`);
+      console.warn(`[MedTran] Invalid page request: ${pageNum}. Document has ${pdfDoc.numPages} pages.`);
       return;
     }
 
@@ -3497,7 +3497,7 @@ export default function App() {
     // 1. Instant Cache Check - If we have this page rendered at this zoom, show it immediately!
     const cached = pageCacheRef.current.get(pageNum);
     if (cached && Math.abs(cached.zoom - zoom) < 0.01) {
-      dlog(`[MediTran] Instant Cache Hit for page ${pageNum}`);
+      dlog(`[MedTran] Instant Cache Hit for page ${pageNum}`);
       const canvas = canvasRef.current;
       const context = canvas.getContext('2d', { alpha: false });
       if (context) {
@@ -3565,7 +3565,7 @@ export default function App() {
       
       if (baseViewport.width * renderScale > MAX_CANVAS_DIMENSION || baseViewport.height * renderScale > MAX_CANVAS_DIMENSION) {
         renderScale = Math.min(MAX_CANVAS_DIMENSION / baseViewport.width, MAX_CANVAS_DIMENSION / baseViewport.height);
-        dlog(`[MediTran] Đã giới hạn tỉ lệ render cho mobile: ${renderScale}`);
+        dlog(`[MedTran] Đã giới hạn tỉ lệ render cho mobile: ${renderScale}`);
       }
       
       const viewport = page.getViewport({ scale: renderScale });
@@ -3675,7 +3675,7 @@ export default function App() {
                  }).promise;
                }
              } catch (err) {
-               console.warn("[MediTran] Lazy post-render failed:", err);
+               console.warn("[MedTran] Lazy post-render failed:", err);
              } finally {
                // Crucial for memory: cleanup page resources
                page.cleanup();
@@ -3827,12 +3827,12 @@ export default function App() {
             return finalized;
           }
         } else {
-          dlog(`[MediTran] Trang ${targetPage}: dùng ảnh (${md.reason}).`);
+          dlog(`[MedTran] Trang ${targetPage}: dùng ảnh (${md.reason}).`);
         }
       } catch (e: any) {
         if (signal.aborted || e?.name === 'AbortError' || e?.message === 'Translation aborted') return null;
         if (started) throw e;
-        console.warn(`[MediTran] Dịch theo lớp chữ thất bại ở trang ${targetPage}, chuyển sang đọc ảnh:`, e);
+        console.warn(`[MedTran] Dịch theo lớp chữ thất bại ở trang ${targetPage}, chuyển sang đọc ảnh:`, e);
       }
     }
 
@@ -4224,7 +4224,7 @@ export default function App() {
       // Level 2+: theo số luồng người dùng tuỳ chỉnh, nhưng không quá 2 trang/key để tránh 429
       concurrentLimit = Math.max(1, Math.min(getProxyMaxConcurrent(), levelCaps.maxThreads, Math.max(2, googleKeys * 2)));
     }
-    dlog(`[MediTran] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
+    dlog(`[MedTran] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
 
     // Hàng đợi liên tục (trang nào xong thì lấy trang tiếp) thay vì chạy theo mẻ phải chờ trang chậm nhất
     const bulkQueue = [...pagesToTranslate];
@@ -4260,7 +4260,7 @@ export default function App() {
           if (content === null && !signal.aborted) {
             await new Promise(r => setTimeout(r, 1500));
             if (!signal.aborted) {
-              dlog(`[MediTran] Auto-retrying page ${pageNum} in bulk mode...`);
+              dlog(`[MedTran] Auto-retrying page ${pageNum} in bulk mode...`);
               content = await performTranslation(pageNum, signal, activeBulkEngine);
             }
           }
@@ -4331,7 +4331,7 @@ export default function App() {
 
   useEffect(() => {
     if (user && fileId && fileOwnerId) {
-      dlog(`[MediTran] Listening for translations for document: ${fileId} owned by: ${fileOwnerId}`);
+      dlog(`[MedTran] Listening for translations for document: ${fileId} owned by: ${fileOwnerId}`);
       const q = query(collection(db, 'users', fileOwnerId, 'documents', fileId, 'pages'));
       const unsubscribe = onSnapshot(q, (snapshot) => {
         const remoteTranslations: TranslationState = {};
@@ -4370,18 +4370,18 @@ export default function App() {
   useEffect(() => {
     // Wait for keys to load if we have a user
     if (user && isKeysLoading) {
-      dlog(`[MediTran] Postponing key sync - waiting for Vault keys to load...`);
+      dlog(`[MedTran] Postponing key sync - waiting for Vault keys to load...`);
       return;
     }
 
     const currentEngineType = selectedEngine.startsWith('gemini') ? 'gemini' : selectedEngine;
     
     // Enhanced logging for diagnostics
-    dlog(`[MediTran] Syncing keys for engine: ${selectedEngine}. UserKeys count: ${userKeys.length}`);
+    dlog(`[MedTran] Syncing keys for engine: ${selectedEngine}. UserKeys count: ${userKeys.length}`);
     
     // Enhanced logging for chuyển đổi key
     if (userKeys.length > 0) {
-      dlog(`[MediTran] Processing Vault Keys:`, userKeys.map(k => ({ id: k.id, name: k.name, engine: k.engine })));
+      dlog(`[MedTran] Processing Vault Keys:`, userKeys.map(k => ({ id: k.id, name: k.name, engine: k.engine })));
     }
     
     // 1. Build list of keys from vault filtered by activeKeyFolder
@@ -4404,7 +4404,7 @@ export default function App() {
         primaryKey = vaultKey.value.trim();
         selectedVaultKeyName = vaultKey.name;
         allKeys.push(primaryKey);
-        dlog(`[MediTran] Selected primary key from vault (${activeKeyFolder}): ${vaultKey.name}`);
+        dlog(`[MedTran] Selected primary key from vault (${activeKeyFolder}): ${vaultKey.name}`);
       }
     }
 
@@ -4430,7 +4430,7 @@ export default function App() {
 
       const otherVaultKeys = [...otherActiveKeys, ...otherFallbackKeys];
       if (otherVaultKeys.length > 0) {
-        dlog(`[MediTran] Found ${otherVaultKeys.length} additional compatible keys in folder '${activeKeyFolder}'`);
+        dlog(`[MedTran] Found ${otherVaultKeys.length} additional compatible keys in folder '${activeKeyFolder}'`);
       }
       allKeys = [...allKeys, ...otherVaultKeys];
     }
@@ -4468,9 +4468,9 @@ export default function App() {
     // Enhanced logging for diagnostics
     const vaultKeyCount = allKeys.filter(k => userKeys.some(vk => vk.value === k)).length;
     if (allKeys.length > 0) {
-      dlog(`[MediTran] Engine: ${selectedEngine} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder}) | Keys: ${allKeys.length} (${vaultKeyCount} from Vault) | Active: ${selectedVaultKeyName || "Primary"}`);
+      dlog(`[MedTran] Engine: ${selectedEngine} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder}) | Keys: ${allKeys.length} (${vaultKeyCount} from Vault) | Active: ${selectedVaultKeyName || "Primary"}`);
     } else {
-      console.warn(`[MediTran] Engine: ${selectedEngine} - NO API KEYS AVAILABLE FOR LEVEL ${effectiveUserLevel}`);
+      console.warn(`[MedTran] Engine: ${selectedEngine} - NO API KEYS AVAILABLE FOR LEVEL ${effectiveUserLevel}`);
     }
   }, [selectedEngine, engineKeys, user, selectedKeyId, userKeys, isKeysLoading, activeKeyFolder, effectiveUserLevel]);
 
@@ -4591,7 +4591,7 @@ export default function App() {
                 textContent 
               });
               
-              dlog(`[MediTran] Prefetched page ${nextP}`);
+              dlog(`[MedTran] Prefetched page ${nextP}`);
               
               if (pageCacheRef.current.size > CACHE_SIZE_LIMIT) {
                 const oldestKey = pageCacheRef.current.keys().next().value;
@@ -4904,7 +4904,7 @@ export default function App() {
             <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
               <Logo size={56} />
             </div>
-            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">Medi<span className="text-indigo-700">Tran</span></h1>
+            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">Med<span className="text-indigo-700">Tran</span></h1>
             <p className="text-slate-500 text-sm mt-2 text-center">Dịch tài liệu y khoa Anh – Việt, giữ nguyên bố cục trang</p>
             <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-[12px]">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
@@ -4943,7 +4943,7 @@ export default function App() {
             <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo bằng hệ thống bạn cấu hình (ShopAIKey, OpenRouter, Coarena...); tài liệu y khoa cần người có chuyên môn soát lại trước khi sử dụng lâm sàng.</p>
             <p className="text-[10px] mb-3"><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Chính sách riêng tư</a></p>
             <p className="text-[10px] text-slate-300 font-semibold">
-              © {new Date().getFullYear()} MediTran
+              © {new Date().getFullYear()} MedTran
             </p>
           </div>
         </div>
@@ -8235,7 +8235,7 @@ export default function App() {
               <li>Mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-semibold hover:underline">aistudio.google.com/apikey</a> và đăng nhập bằng tài khoản Google.</li>
               <li>Bấm <strong>Create API key</strong> (Tạo khóa API). Nếu được hỏi dự án, chọn dự án có sẵn hoặc tạo dự án mới.</li>
               <li>Bấm biểu tượng sao chép để copy key (thường bắt đầu bằng <span className="font-mono">AIza…</span>).</li>
-              <li>Quay lại MediTran → <strong>Cài đặt → API Key</strong> → <strong>Thêm Key mới</strong>, dán key vào ô.</li>
+              <li>Quay lại MedTran → <strong>Cài đặt → API Key</strong> → <strong>Thêm Key mới</strong>, dán key vào ô.</li>
               <li>Bấm <strong>Dịch thử 1 đoạn</strong> để kiểm tra, rồi bấm <strong>Lưu vào Vault</strong>.</li>
             </ol>
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-[12px] text-slate-600 space-y-1.5">
@@ -8282,7 +8282,7 @@ export default function App() {
       {!pdfDoc && (
         <footer className="h-12 border-t border-slate-200 bg-white flex items-center justify-center px-6 shrink-0">
           <p className="text-[10px] text-slate-400 font-medium">
-            © {new Date().getFullYear()} MediTran · Dịch tài liệu y khoa Anh – Việt
+            © {new Date().getFullYear()} MedTran · Dịch tài liệu y khoa Anh – Việt
           </p>
         </footer>
       )}

@@ -1,4 +1,4 @@
-# Gói cước & hạn mức — MediTran
+# Gói cước & hạn mức — MedTran
 
 > Nguyên tắc: **bán theo trang cho khách dễ hiểu, tính token ở máy chủ cho khỏi lỗ.**
 > Khách thấy "trang chuẩn"; hệ thống trừ token thật do nhà cung cấp trả về. 1 trang chuẩn = 2.500 token (vào + ra).

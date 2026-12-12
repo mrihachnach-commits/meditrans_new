@@ -263,7 +263,7 @@ export default async function handler(req: any, res: any) {
     let host = '';
     try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
     if (host === 'openrouter.ai') {
-      return { 'HTTP-Referer': process.env.SYSTEM_AI_HTTP_REFERER || String((req as any).headers?.origin || 'https://meditran.click'), 'X-Title': 'MediTran' };
+      return { 'HTTP-Referer': process.env.SYSTEM_AI_HTTP_REFERER || String((req as any).headers?.origin || 'https://www.medtran.top'), 'X-Title': 'MedTran' };
     }
     return {};
   };

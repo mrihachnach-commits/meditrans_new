@@ -1,6 +1,6 @@
 {
-  "name": "MediTran",
-  "description": "MediTran - Giải pháp dịch thuật tài liệu y khoa chuyên sâu bằng AI, hỗ trợ file lớn và tra cứu thuật ngữ chuyên ngành.",
+  "name": "MedTran",
+  "description": "MedTran - Giải pháp dịch thuật tài liệu y khoa chuyên sâu bằng AI, hỗ trợ file lớn và tra cứu thuật ngữ chuyên ngành.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

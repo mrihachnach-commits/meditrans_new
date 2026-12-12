@@ -98,10 +98,10 @@ export async function fixUntranslatedLines(md: string, svc: LayoutTranslator | n
         lines[t.idx] = t.prefix + (t.bold ? `**${v}**` : v);
       }
     });
-    console.log(`[MediTran] Đã dịch bù ${todo.length} dòng còn sót tiếng Anh.`);
+    console.log(`[MedTran] Đã dịch bù ${todo.length} dòng còn sót tiếng Anh.`);
   } catch (e) {
     if (signal?.aborted) throw e;
-    console.warn('[MediTran] Dịch bù dòng sót tiếng Anh thất bại:', e);
+    console.warn('[MedTran] Dịch bù dòng sót tiếng Anh thất bại:', e);
   }
   return lines.join('\n');
 }

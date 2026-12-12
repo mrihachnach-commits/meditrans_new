@@ -170,7 +170,7 @@ class ProxyGate {
     this.holdUntil = now + 150_000;
     this.slowRampUntil = now + 10 * 60_000;
     this.lastRaise = now;
-    console.warn(`[MediTran] Proxy quá tải → tạm dừng ${Math.round(backoff / 1000)} giây, giảm còn ${this.limit} yêu cầu/lần (giữ 2,5 phút rồi tăng dần lại).`);
+    console.warn(`[MedTran] Proxy quá tải → tạm dừng ${Math.round(backoff / 1000)} giây, giảm còn ${this.limit} yêu cầu/lần (giữ 2,5 phút rồi tăng dần lại).`);
   }
 }
 const proxyGate = new ProxyGate();
@@ -331,7 +331,7 @@ export class GeminiService implements TranslationService {
     if (msg.startsWith('proxy_model_unavailable')) return true;
     if (msg.includes('reasoning') && !msg.includes('proxy error') && !GeminiService.reasoningUnsupported) {
       GeminiService.reasoningUnsupported = true;
-      console.warn('[MediTran] Proxy không hỗ trợ reasoning_effort → bỏ tham số này.');
+      console.warn('[MedTran] Proxy không hỗ trợ reasoning_effort → bỏ tham số này.');
       return true;
     }
     const m = (model || '').toLowerCase();
@@ -339,11 +339,11 @@ export class GeminiService implements TranslationService {
       const ver = m.match(/gemini-(\d+(?:\.\d+)?)/);
       if (ver && parseFloat(ver[1]) >= 3 && !m.includes('pro') && !GeminiService.thinkingLowOnly.has(m)) {
         GeminiService.thinkingLowOnly.add(m);
-        console.warn(`[MediTran] Model ${model} không nhận thinkingLevel "minimal" → dùng "low".`);
+        console.warn(`[MedTran] Model ${model} không nhận thinkingLevel "minimal" → dùng "low".`);
         return true;
       }
       GeminiService.thinkingUnsupported.add(m);
-      console.warn(`[MediTran] Model ${model} không nhận thinkingConfig → bỏ tham số này.`);
+      console.warn(`[MedTran] Model ${model} không nhận thinkingConfig → bỏ tham số này.`);
       return true;
     }
     return false;
@@ -373,7 +373,7 @@ export class GeminiService implements TranslationService {
     const next = order.slice(pos + 1).find(v => !listed.length || listed.includes(v))
       ?? (listed.includes('low') && tried !== 'low' ? 'low' : null);
     GeminiService.reasoningChoice.set(model, next);
-    console.warn(`[MediTran] Proxy không nhận reasoning_effort="${tried}" cho ${model} → ${next ? `dùng "${next}"` : 'bỏ tham số'}.`);
+    console.warn(`[MedTran] Proxy không nhận reasoning_effort="${tried}" cho ${model} → ${next ? `dùng "${next}"` : 'bỏ tham số'}.`);
     return true;
   }
 
@@ -425,7 +425,7 @@ export class GeminiService implements TranslationService {
       }
     });
     
-    dlog(`[MediTran] GeminiService: ${this.apiKeys.length} keys loaded. Model: ${this.modelName}`);
+    dlog(`[MedTran] GeminiService: ${this.apiKeys.length} keys loaded. Model: ${this.modelName}`);
   }
 
   /** Loại key theo kho key của người dùng ("Google Gemini Free" / "Proxy / Hệ thống"). */
@@ -558,14 +558,14 @@ export class GeminiService implements TranslationService {
   private async acquireKeyAndInstance(): Promise<{ ai: any, key: string }> {
     const key = this.getBestAvailableKey();
     if (!key) {
-      console.error("[MediTran] No available API keys for GeminiService.");
+      console.error("[MedTran] No available API keys for GeminiService.");
       throw new Error("Không có API Key khả dụng (Tất cả đang bảo trì hoặc hết hạn mức).");
     }
 
     await this.waitForKeyRateLimit(key);
     
     const isProxy = this.isCurrentKeyProxy(key);
-    dlog(`[MediTran] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini 3.1 Flash-Lite'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+    dlog(`[MedTran] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini 3.1 Flash-Lite'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
     return { ai: null, key };
   }
 
@@ -588,18 +588,18 @@ export class GeminiService implements TranslationService {
     if (this.apiKeys.length <= 1) {
       // Single Key mode: Never permanently ban the single key!
       // Return true so exponential backoff will retry with the single key without crashing multithreading.
-      console.warn(`[MediTran] Single key ${isQuotaError ? 'quota/rate-limit' : 'temporary error'}. Will retry with exponential backoff.`);
+      console.warn(`[MedTran] Single key ${isQuotaError ? 'quota/rate-limit' : 'temporary error'}. Will retry with exponential backoff.`);
       return true;
     }
 
     if (exhaustedKey) {
       const waitTime = isQuotaError ? 20000 : 5000;
-      console.warn(`[MediTran] Key ...${exhaustedKey.slice(-4)} ${isQuotaError ? 'QUOTA EXHAUSTED' : 'ERROR'}. Cooldown: ${waitTime}ms`);
+      console.warn(`[MedTran] Key ...${exhaustedKey.slice(-4)} ${isQuotaError ? 'QUOTA EXHAUSTED' : 'ERROR'}. Cooldown: ${waitTime}ms`);
       this.exhaustedKeys.add(exhaustedKey);
       
       setTimeout(() => {
         this.exhaustedKeys.delete(exhaustedKey);
-        dlog(`[MediTran] Key ...${exhaustedKey.slice(-4)} recovered.`);
+        dlog(`[MedTran] Key ...${exhaustedKey.slice(-4)} recovered.`);
       }, waitTime);
     }
     
@@ -694,7 +694,7 @@ export class GeminiService implements TranslationService {
       const code = GeminiService.shortGoogleError(raw);
       throw new Error(`Key Google Gemini ...${key.slice(-4)} bị từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, đã bật "Generative Language API", hoặc dùng key khác.`);
     }
-    console.warn(`[MediTran] Key Google ...${key.slice(-4)} bị từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
+    console.warn(`[MedTran] Key Google ...${key.slice(-4)} bị từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
   }
 
   private isKeyDead(key: string): boolean {
@@ -962,7 +962,7 @@ export class GeminiService implements TranslationService {
       authHeaderValue = `Bearer ${token}`;
     }
 
-    dlog(`[MediTran] Calling Stream (${requestUrl}) using model: ${mappedModel}`);
+    dlog(`[MedTran] Calling Stream (${requestUrl}) using model: ${mappedModel}`);
 
     const sentEpoch = await proxyGate.acquire(signal, isSystemProxy);
     const t0 = Date.now();
@@ -1130,7 +1130,7 @@ export class GeminiService implements TranslationService {
       authHeaderValue = `Bearer ${token}`;
     }
 
-    dlog(`[MediTran] Calling Non-Stream (${requestUrl}) using model: ${mappedModel}`);
+    dlog(`[MedTran] Calling Non-Stream (${requestUrl}) using model: ${mappedModel}`);
 
     const sentEpoch = await proxyGate.acquire(signal, isSystemProxy);
     const t0 = Date.now();
@@ -1169,7 +1169,7 @@ export class GeminiService implements TranslationService {
         // Proxy không nhận response_format → ghi nhớ, gửi lại ngay không kèm tham số này (chỉ mất 1 yêu cầu mỗi phiên)
         if (response.status === 400 && body.response_format && !/api.?key|unauthor|invalid.*key/i.test(errText)) {
           GeminiService.jsonModeUnsupported = true;
-          console.warn('[MediTran] Proxy không nhận response_format → bỏ tham số này.');
+          console.warn('[MedTran] Proxy không nhận response_format → bỏ tham số này.');
           throw new Error('PROXY_MODEL_UNAVAILABLE (400): bỏ response_format');
         }
         if (GeminiService.noteProxyModelError(mappedModel, response.status, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (${response.status}): ${errText.slice(0, 200)}`);
@@ -1182,7 +1182,7 @@ export class GeminiService implements TranslationService {
       proxyGate.onSuccess(Date.now() - t0, Number(u?.completion_tokens) || 0);
       rec(200, { tin: Number(u?.prompt_tokens) || 0, tout: Number(u?.completion_tokens) || 0, treason: Number(u?.completion_tokens_details?.reasoning_tokens) || 0, finish });
       if (meta) meta.finish = finish;
-      if (u) console.log(`[MediTran] Token (${mappedModel}): vào ${u.prompt_tokens ?? '?'}, ra ${u.completion_tokens ?? '?'}${u.completion_tokens_details?.reasoning_tokens ? ` (trong đó suy nghĩ ${u.completion_tokens_details.reasoning_tokens})` : ''}.`);
+      if (u) console.log(`[MedTran] Token (${mappedModel}): vào ${u.prompt_tokens ?? '?'}, ra ${u.completion_tokens ?? '?'}${u.completion_tokens_details?.reasoning_tokens ? ` (trong đó suy nghĩ ${u.completion_tokens_details.reasoning_tokens})` : ''}.`);
     } finally {
       proxyGate.release();
     }
@@ -1355,7 +1355,7 @@ Example of the expected shape:
     const { imageBuffer, pageNumber, signal, model } = options;
     const requestModel = model || this.modelName;
     
-    dlog(`[MediTran] Starting stream translation for page: ${pageNumber} using model: ${requestModel}`);
+    dlog(`[MedTran] Starting stream translation for page: ${pageNumber} using model: ${requestModel}`);
     const totalStartTime = Date.now();
 
     if (signal?.aborted) {
@@ -1398,7 +1398,7 @@ Example of the expected shape:
           
           if (!fullText) {
             // Auto fallback to non-stream if stream ended with 0 text
-            console.warn(`[MediTran] Stream returned empty for page ${pageNumber}. Retrying non-stream...`);
+            console.warn(`[MedTran] Stream returned empty for page ${pageNumber}. Retrying non-stream...`);
             const fallbackText = await this.callOpenAINonStream(key, requestModel, systemInstruction, prompt, imageBuffer, signal);
             if (fallbackText) {
               fullText = fallbackText;
@@ -1408,7 +1408,7 @@ Example of the expected shape:
             }
           }
           
-          dlog(`[MediTran] Translation for page: ${pageNumber} finished via Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+          dlog(`[MedTran] Translation for page: ${pageNumber} finished via Proxy in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
           return;
         } catch (error: any) {
           if (signal?.aborted || error.message === "Translation aborted") {
@@ -1421,7 +1421,7 @@ Example of the expected shape:
           if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
             retryCount++;
             const delay = Math.min(8000, Math.pow(1.5, retryCount) * 800 + Math.random() * 500);
-            console.warn(`[MediTran] Retrying page ${pageNumber} (attempt ${retryCount}/${MAX_RETRIES}) after ${delay.toFixed(0)}ms...`);
+            console.warn(`[MedTran] Retrying page ${pageNumber} (attempt ${retryCount}/${MAX_RETRIES}) after ${delay.toFixed(0)}ms...`);
             await sleepAbortable(GeminiService.retryDelay(error, delay), signal);
             continue;
           }
@@ -1432,7 +1432,7 @@ Example of the expected shape:
       // Handle Standard Google Gemini Key (all prefixes) via server-side Gemini 3.1 Flash-Lite
       try {
         const thinkingLevel = GeminiService.isDeepEngine(requestModel) ? 'HIGH' : 'LOW';
-        dlog(`[MediTran] API request sent via server Gemini 3.1 Flash-Lite (thinking=${thinkingLevel}).`);
+        dlog(`[MedTran] API request sent via server Gemini 3.1 Flash-Lite (thinking=${thinkingLevel}).`);
         let fullText = "";
         for await (const chunkText of this.callGeminiBackendStream(key, {
           systemInstruction,
@@ -1442,7 +1442,7 @@ Example of the expected shape:
           kind: 'dich-thuong',
         }, signal)) {
           if (signal?.aborted) {
-            dlog("[MediTran] Stream aborted by signal");
+            dlog("[MedTran] Stream aborted by signal");
             break;
           }
           if (chunkText) {
@@ -1457,7 +1457,7 @@ Example of the expected shape:
           throw new Error("Model returned no text.");
         }
         
-        dlog(`[MediTran] Translation for page: ${pageNumber} finished via Gemini 3.1 Flash-Lite in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        dlog(`[MedTran] Translation for page: ${pageNumber} finished via Gemini 3.1 Flash-Lite in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         break;
 
       } catch (error: any) {
@@ -1504,7 +1504,7 @@ Example of the expected shape:
     const { imageBuffer, pageNumber, signal, model } = options;
     const requestModel = model || this.modelName;
     
-    dlog(`[MediTran] Starting non-stream translation for page: ${pageNumber} using model: ${requestModel}`);
+    dlog(`[MedTran] Starting non-stream translation for page: ${pageNumber} using model: ${requestModel}`);
     const totalStartTime = Date.now();
     
     if (signal?.aborted) throw new Error("Translation aborted");
@@ -1556,7 +1556,7 @@ Example of the expected shape:
         }, signal);
         const resultText = text.replace(/(\s*\.\s*){4,}/g, ' ... ');
         GeminiService.lastSuccessfulKey = key;
-        dlog(`[MediTran] Translation for page: ${pageNumber} finished via Gemini 3.1 Flash-Lite in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
+        dlog(`[MedTran] Translation for page: ${pageNumber} finished via Gemini 3.1 Flash-Lite in ${((Date.now() - totalStartTime) / 1000).toFixed(2)}s`);
         return resultText;
       } catch (error: any) {
         if (signal?.aborted) throw new Error("Translation aborted");
@@ -2112,14 +2112,14 @@ Boxes must enclose the text itself: a caption below a picture gets the box of th
           parsed = parse(raw);
         } catch (pe) {
           // AI trả JSON hỏng (thường do bị cắt cụt) → thử lại cùng key tối đa 2 lần trước khi bỏ cuộc
-          if (parseFails++ < 2) { console.warn('[MediTran] OCR trả JSON lỗi, thử lại…', String(raw).slice(0, 200)); continue; }
+          if (parseFails++ < 2) { console.warn('[MedTran] OCR trả JSON lỗi, thử lại…', String(raw).slice(0, 200)); continue; }
           throw pe;
         }
         GeminiService.lastSuccessfulKey = key;
         // v11: khối có nhiều khung không tách được theo đoạn → gộp khung bao, chữ dịch dồn sai chỗ (BI-RADS tr.16) → đọc lại 1 lần
         if (nestedMismatch > 0 && !nestedRetried) {
           nestedRetried = true;
-          console.warn(`[MediTran] OCR trả ${nestedMismatch} khối có nhiều khung → đọc lại 1 lần.`);
+          console.warn(`[MedTran] OCR trả ${nestedMismatch} khối có nhiều khung → đọc lại 1 lần.`);
           firstParsed = parsed;
           continue;
         }
@@ -2259,7 +2259,7 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
         const cand = blocks.filter(b => !out[b.id] && keyMatches(it.k, b.id) && (srcKey.get(b.id) || '').length > 0);
         if (cand.length === 1) { out[cand[0].id] = it.v; moved++; } else dropped++;
       }
-      if (moved || dropped) console.warn(`[MediTran] Bản dịch trượt mã khối: chuyển đúng chỗ ${moved}, bỏ ${dropped} (sẽ dịch bù).`);
+      if (moved || dropped) console.warn(`[MedTran] Bản dịch trượt mã khối: chuyển đúng chỗ ${moved}, bỏ ${dropped} (sẽ dịch bù).`);
       // model chỉ trả "k" mà quên "v" (gpt-4.1-nano thỉnh thoảng hiểu nhầm yêu cầu) → báo để gửi lại không kèm "k"
       if (!items.length && arr.some((it: any) => typeof it?.k === 'string')) throw new Error('LAYOUT_NO_V');
       if (Object.keys(out).length === 0) throw new Error('Phản hồi dịch không có khối nào hợp lệ.');
@@ -2315,7 +2315,7 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
           const lastDone = [...blocks].reverse().find(b => got[b.id]);
           if (lastDone) delete got[lastDone.id];
           const rest = blocks.filter(b => !got[b.id]);
-          console.warn(`[MediTran] Bản dịch bị cắt cụt (hết max_tokens) → dịch tiếp ${rest.length}/${blocks.length} khối thành 2 phần.`);
+          console.warn(`[MedTran] Bản dịch bị cắt cụt (hết max_tokens) → dịch tiếp ${rest.length}/${blocks.length} khối thành 2 phần.`);
           if (rest.length) {
             const mid = Math.ceil(rest.length / 2);
             const parts = rest.length > 1 ? [rest.slice(0, mid), rest.slice(mid)] : [rest];
@@ -2334,7 +2334,7 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
       } catch (error: any) {
         if (signal?.aborted) throw new Error('Translation aborted');
         // v11: model trả "k" mà bỏ "v" → gửi lại ngay bằng định dạng cũ (không "k"), không tính là lỗi key
-        if (String(error?.message) === 'LAYOUT_NO_V' && useKey) { useKey = false; console.info('[MediTran] Model trả thiếu bản dịch ("k" không có "v") → gửi lại định dạng cũ.'); continue; }
+        if (String(error?.message) === 'LAYOUT_NO_V' && useKey) { useKey = false; console.info('[MedTran] Model trả thiếu bản dịch ("k" không có "v") → gửi lại định dạng cũ.'); continue; }
         if (!this.isCurrentKeyProxy(key)) {
           if (GeminiService.handleThinkingError(this.googleModel(key, this.modelName), error)) continue;
           const ge = this.onGoogleError(key, this.modelName, error);

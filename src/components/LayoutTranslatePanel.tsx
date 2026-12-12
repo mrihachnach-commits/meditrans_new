@@ -780,7 +780,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       // Ảnh trang được đọc lần lượt từ ổ đĩa và nhúng thẳng vào PDF nên vẫn nhẹ bộ nhớ.
       if (pages.length > 60) showToast(`Đang ghép ${pages.length} trang thành 1 file PDF, vui lòng chờ…`, 'info');
       const blob = await exportLayoutPdf(pages);
-      saveAs(blob, `MediTrans_${baseName}_ban-dich-giu-dinh-dang.pdf`);
+      saveAs(blob, `MedTran_${baseName}_ban-dich-giu-dinh-dang.pdf`);
       showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
     } catch (e: any) {
       showToast(`Lỗi xuất PDF: ${e?.message || e}`, 'error');
@@ -966,7 +966,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
             <span className={`text-[10px] font-semibold ${ocrFigures ? 'text-amber-600' : 'text-slate-400'}`}>{ocrFigures ? 'BẬT' : 'TẮT'}</span>
           </button>
           {current && (
-            <button onClick={() => { setShowMore(false); saveAs(current.blob, `MediTrans_${baseName}_trang-${currentPage}_ban-dich.jpg`); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
+            <button onClick={() => { setShowMore(false); saveAs(current.blob, `MedTran_${baseName}_trang-${currentPage}_ban-dich.jpg`); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
               <ImageDown className="w-3.5 h-3.5 text-slate-500" />Tải ảnh trang này
             </button>
           )}
@@ -1114,7 +1114,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           </div>
           <div className="flex gap-1.5 justify-end">
             <button onClick={() => { clearAiTelemetry(); setStatsTick(x => x + 1); }} className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Xoá số liệu</button>
-            <button onClick={() => saveAs(new Blob([aiTelemetryCsv()], { type: 'text/csv;charset=utf-8' }), `MediTrans_thong-ke-AI_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`)}
+            <button onClick={() => saveAs(new Blob([aiTelemetryCsv()], { type: 'text/csv;charset=utf-8' }), `MedTran_thong-ke-AI_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`)}
               disabled={!stats.total.requests}
               className={`${iconBtn} bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50`}>
               <Download className="w-3.5 h-3.5" /><span>Xuất CSV</span>

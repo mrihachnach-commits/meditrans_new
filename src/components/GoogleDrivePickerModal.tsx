@@ -121,8 +121,8 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-semibold text-slate-800 text-base">Google Drive (Thư mục "MediTran")</h3>
-              <p className="text-xs text-slate-500">Quản lý và chọn tệp PDF trong thư mục MediTran trên Google Drive</p>
+              <h3 className="font-semibold text-slate-800 text-base">Google Drive (Thư mục "MedTran")</h3>
+              <p className="text-xs text-slate-500">Quản lý và chọn tệp PDF trong thư mục MedTran trên Google Drive</p>
             </div>
           </div>
           <button 
@@ -139,7 +139,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input 
               type="text"
-              placeholder="Tìm kiếm tài liệu PDF trong thư mục MediTran..."
+              placeholder="Tìm kiếm tài liệu PDF trong thư mục MedTran..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
@@ -242,9 +242,9 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
               <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
                 <FileText className="w-6 h-6" />
               </div>
-              <h4 className="font-semibold text-slate-700 text-sm mb-1">Chưa có tài liệu PDF trong thư mục "MediTran"</h4>
+              <h4 className="font-semibold text-slate-700 text-sm mb-1">Chưa có tài liệu PDF trong thư mục "MedTran"</h4>
               <p className="text-xs text-slate-400 max-w-sm mb-4">
-                Hãy dùng nút "Tải tệp mới lên Drive" ở trên để đưa tài liệu y khoa vào thư mục "MediTran" trên Google Drive.
+                Hãy dùng nút "Tải tệp mới lên Drive" ở trên để đưa tài liệu y khoa vào thư mục "MedTran" trên Google Drive.
               </p>
             </div>
           ) : (

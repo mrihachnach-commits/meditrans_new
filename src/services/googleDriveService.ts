@@ -28,8 +28,8 @@ const DRIVE_HELPER_APP_NAME = 'drive-oauth-helper';
 let cachedToken: string | null = null;
 let tokenExpiresAt: number = 0;
 
-// Cache MediTran folder ID in RAM and localStorage
-let cachedMediTransFolderId: string | null = null;
+// Cache MedTran folder ID in RAM and localStorage
+let cachedMedTranFolderId: string | null = null;
 
 function getDriveHelperAuth(): Auth {
   const existingApp = getApps().find((a) => a.name === DRIVE_HELPER_APP_NAME);
@@ -58,8 +58,8 @@ export function getUserFolderStorageKey(): string {
   return user ? `meditrans_folder_id_${user.uid}` : 'meditrans_folder_id';
 }
 
-export function clearCachedMediTransFolderId() {
-  cachedMediTransFolderId = null;
+export function clearCachedMedTranFolderId() {
+  cachedMedTranFolderId = null;
   try {
     localStorage.removeItem('meditrans_folder_id');
     const user = auth.currentUser;
@@ -211,15 +211,17 @@ export interface DriveFileMetadata {
 }
 
 /**
- * Get or create the "MediTran" folder on Google Drive.
+ * Get or create the "MedTran" folder on Google Drive.
  * Caches folder ID in RAM and user-scoped localStorage to eliminate unnecessary search queries,
  * and validates folder accessibility against Google Drive API.
  */
 /** Tên thư mục trên Google Drive của người dùng */
-export const DRIVE_FOLDER_NAME = 'MediTran';
-const LEGACY_DRIVE_FOLDER_NAME = 'MediTrans' + ' AI'; // tên cũ trước khi đổi thương hiệu
+export const DRIVE_FOLDER_NAME = 'MedTran';
+// Các tên cũ trước khi đổi thương hiệu: tự nhận ra và đổi tên thành DRIVE_FOLDER_NAME
+const LEGACY_DRIVE_FOLDER_NAMES = ['MediTran', 'MediTrans' + ' AI'];
+const DRIVE_FOLDER_NAMES_QUERY = [DRIVE_FOLDER_NAME, ...LEGACY_DRIVE_FOLDER_NAMES].map(n => `name='${n}'`).join(' or ');
 
-export async function getOrCreateMediTransFolder(token?: string): Promise<string> {
+export async function getOrCreateMedTranFolder(token?: string): Promise<string> {
   const authToken = token || await getGoogleOAuthToken();
   const folderKey = getUserFolderStorageKey();
 
@@ -240,12 +242,12 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
   };
 
   // 1. Check RAM memory cache
-  if (cachedMediTransFolderId) {
-    const isValid = await verifyFolder(cachedMediTransFolderId);
+  if (cachedMedTranFolderId) {
+    const isValid = await verifyFolder(cachedMedTranFolderId);
     if (isValid) {
-      return cachedMediTransFolderId;
+      return cachedMedTranFolderId;
     }
-    cachedMediTransFolderId = null;
+    cachedMedTranFolderId = null;
   }
 
   // 2. Check localStorage with user-scoped key
@@ -254,19 +256,19 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
     if (savedFolderId) {
       const isValid = await verifyFolder(savedFolderId);
       if (isValid) {
-        cachedMediTransFolderId = savedFolderId;
+        cachedMedTranFolderId = savedFolderId;
         try { localStorage.setItem(folderKey, savedFolderId); } catch {}
         return savedFolderId;
       } else {
-        clearCachedMediTransFolderId();
+        clearCachedMedTranFolderId();
       }
     }
   } catch {}
 
   const folderName = DRIVE_FOLDER_NAME;
 
-  // 3. Tìm thư mục "MediTran" (hoặc thư mục cũ "MediTran" từ trước khi đổi tên → tự đổi tên cho đồng bộ)
-  const q = `mimeType='application/vnd.google-apps.folder' and (name='${DRIVE_FOLDER_NAME}' or name='${LEGACY_DRIVE_FOLDER_NAME}') and trashed=false`;
+  // 3. Tìm thư mục "MedTran" (hoặc thư mục cũ "MedTran"/"MedTran AI" từ trước khi đổi tên → tự đổi tên cho đồng bộ)
+  const q = `mimeType='application/vnd.google-apps.folder' and (${DRIVE_FOLDER_NAMES_QUERY}) and trashed=false`;
   const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5`;
 
   try {
@@ -280,14 +282,14 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
         const hit = data.files.find((f: any) => f.name === DRIVE_FOLDER_NAME) || data.files[0];
         const folderId = hit.id;
         if (hit.name !== DRIVE_FOLDER_NAME) {
-          // Thư mục cũ do web tạo → đổi tên thành "MediTran" (lỗi thì bỏ qua, vẫn dùng được)
+          // Thư mục cũ do web tạo → đổi tên thành "MedTran" (lỗi thì bỏ qua, vẫn dùng được)
           fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}`, {
             method: 'PATCH',
             headers: { 'Authorization': `Bearer ${authToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: DRIVE_FOLDER_NAME, description: 'Thư mục chứa tài liệu dịch thuật của MediTran' })
+            body: JSON.stringify({ name: DRIVE_FOLDER_NAME, description: 'Thư mục chứa tài liệu dịch thuật của MedTran' })
           }).catch(() => {});
         }
-        cachedMediTransFolderId = folderId;
+        cachedMedTranFolderId = folderId;
         try {
           localStorage.setItem(folderKey, folderId);
         } catch {}
@@ -315,7 +317,7 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
     body: JSON.stringify({
       name: folderName,
       mimeType: 'application/vnd.google-apps.folder',
-      description: 'Thư mục chứa tài liệu dịch thuật của MediTran'
+      description: 'Thư mục chứa tài liệu dịch thuật của MedTran'
     })
   });
 
@@ -330,12 +332,12 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
       clearGoogleOAuthToken();
       throw new Error("Tài khoản chưa được cấp quyền tạo thư mục trên Google Drive. Vui lòng bấm 'Cấp quyền lại' và tích chọn quyền Google Drive.");
     }
-    throw new Error('Không thể tạo thư mục "MediTran" trên Google Drive');
+    throw new Error('Không thể tạo thư mục "MedTran" trên Google Drive');
   }
 
   const folderData = await createRes.json();
   const newFolderId = folderData.id;
-  cachedMediTransFolderId = newFolderId;
+  cachedMedTranFolderId = newFolderId;
   try {
     localStorage.setItem(folderKey, newFolderId);
   } catch (e) {}
@@ -343,7 +345,7 @@ export async function getOrCreateMediTransFolder(token?: string): Promise<string
 }
 
 /**
- * Upload a file to Google Drive using multipart upload into "MediTran" folder.
+ * Upload a file to Google Drive using multipart upload into "MedTran" folder.
  * Automatically handles token prompts and folder ID invalidation & retries.
  */
 export async function uploadFileToDrive(
@@ -362,8 +364,8 @@ export async function uploadFileToDrive(
   }
 
   const performUpload = async (authToken: string, retryCount = 0): Promise<DriveFileMetadata> => {
-    // Get or create MediTran folder ID on Drive
-    const folderId = await getOrCreateMediTransFolder(authToken);
+    // Get or create MedTran folder ID on Drive
+    const folderId = await getOrCreateMedTranFolder(authToken);
 
     // Create boundary for multipart upload
     const boundary = 'foo_bar_baz_' + Math.random().toString(36).substring(2);
@@ -373,7 +375,7 @@ export async function uploadFileToDrive(
     const metadata = {
       name: file.name,
       mimeType: file.type || 'application/pdf',
-      description: 'Uploaded via MediTran Medical Translator',
+      description: 'Uploaded via MedTran Medical Translator',
       parents: [folderId]
     };
 
@@ -425,7 +427,7 @@ export async function uploadFileToDrive(
       // Folder invalid/forbidden (404/403)
       if ((response.status === 404 || response.status === 403) && retryCount === 0) {
         console.warn('[GoogleDriveService] Parent folder invalid/forbidden, resetting folder ID and retrying...');
-        clearCachedMediTransFolderId();
+        clearCachedMedTranFolderId();
         return performUpload(authToken, 1);
       }
 
@@ -456,7 +458,7 @@ export async function downloadDriveFileAsArrayBuffer(fileId: string): Promise<Ar
   // Step 1: Check Multi-Layer Smart Cache (RAM + IndexedDB)
   const cachedBuffer = await getFileBufferCache(fileId);
   if (cachedBuffer && cachedBuffer.byteLength > 0) {
-    dlog(`[MediTran] Instantaneous load from Multi-Layer Cache for file ${fileId} (<10ms)`);
+    dlog(`[MedTran] Instantaneous load from Multi-Layer Cache for file ${fileId} (<10ms)`);
     return cachedBuffer;
   }
 
@@ -562,19 +564,19 @@ export async function downloadDriveFileAsArrayBuffer(fileId: string): Promise<Ar
 
     return arrayBuffer;
   } catch (error: any) {
-    console.error(`[MediTran] Error in Dual-Channel Racing for file ${fileId}:`, error);
+    console.error(`[MedTran] Error in Dual-Channel Racing for file ${fileId}:`, error);
     throw error;
   }
 }
 
 /**
- * List PDF files strictly inside the user's "MediTran" Google Drive folder
+ * List PDF files strictly inside the user's "MedTran" Google Drive folder
  */
 export async function listUserDriveFiles(searchQuery = ''): Promise<DriveFileMetadata[]> {
   const token = await getGoogleOAuthToken();
 
-  // 1. Get or create the MediTran folder
-  const folderId = await getOrCreateMediTransFolder(token);
+  // 1. Get or create the MedTran folder
+  const folderId = await getOrCreateMedTranFolder(token);
 
   // 2. Query files strictly inside this parent folder
   let q = `'${folderId}' in parents and mimeType='application/pdf' and trashed=false`;
@@ -615,7 +617,7 @@ export async function listUserDriveFiles(searchQuery = ''): Promise<DriveFileMet
 }
 
 /**
- * Cấp quyền XEM tệp Drive cho một email (dùng khi chia sẻ tài liệu trong MediTran).
+ * Cấp quyền XEM tệp Drive cho một email (dùng khi chia sẻ tài liệu trong MedTran).
  * Không gửi email thông báo của Google. Tệp do web tải lên nên quyền drive.file đủ để cấp.
  */
 export async function shareDriveFileWithEmail(fileId: string, email: string): Promise<void> {
@@ -641,13 +643,13 @@ export async function shareDriveFileWithEmail(fileId: string, email: string): Pr
 }
 
 /**
- * Chuyển thư mục MediTran (và thư mục cũ "MediTrans AI") trên Google Drive của CHÍNH người đang đăng nhập vào thùng rác.
+ * Chuyển thư mục MedTran (và các thư mục cũ "MedTran", "MedTran AI") trên Google Drive của CHÍNH người đang đăng nhập vào thùng rác.
  * Dùng khi quản trị viên đặt lại toàn bộ hệ thống. Thùng rác Google Drive giữ 30 ngày nên vẫn khôi phục được nếu bấm nhầm.
  * Trả số thư mục đã chuyển vào thùng rác.
  */
-export async function trashMediTranDriveFolders(): Promise<number> {
+export async function trashMedTranDriveFolders(): Promise<number> {
   const token = await getGoogleOAuthToken();
-  const q = `mimeType='application/vnd.google-apps.folder' and (name='${DRIVE_FOLDER_NAME}' or name='${LEGACY_DRIVE_FOLDER_NAME}') and trashed=false`;
+  const q = `mimeType='application/vnd.google-apps.folder' and (${DRIVE_FOLDER_NAMES_QUERY}) and trashed=false`;
   const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=20`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -662,6 +664,6 @@ export async function trashMediTranDriveFolders(): Promise<number> {
     });
     if (r.ok) n++;
   }
-  clearCachedMediTransFolderId();
+  clearCachedMedTranFolderId();
   return n;
 }

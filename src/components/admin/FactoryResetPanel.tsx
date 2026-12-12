@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { GoogleAuthProvider, EmailAuthProvider, reauthenticateWithPopup, reauthenticateWithCredential } from 'firebase/auth';
 import { AlertTriangle, Loader2, Trash2, ShieldAlert, Check } from 'lucide-react';
 import { auth } from '../../firebase';
-import { trashMediTranDriveFolders } from '../../services/googleDriveService';
+import { trashMedTranDriveFolders } from '../../services/googleDriveService';
 
 const CONFIRM_PHRASE = 'XÓA TOÀN BỘ';
 
@@ -61,13 +61,13 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
       }
       log(`Đã xoá ${total.docs} mục dữ liệu và ${total.accounts} tài khoản đăng nhập.`);
 
-      // 3. Thư mục MediTran trên Google Drive của chính quản trị viên → thùng rác
+      // 3. Thư mục MedTran trên Google Drive của chính quản trị viên → thùng rác
       if (trashDrive) {
         try {
-          const n = await trashMediTranDriveFolders();
-          log(n ? `Đã chuyển ${n} thư mục MediTran trên Google Drive của bạn vào thùng rác.` : 'Không tìm thấy thư mục MediTran trên Google Drive của bạn.');
+          const n = await trashMedTranDriveFolders();
+          log(n ? `Đã chuyển ${n} thư mục MedTran trên Google Drive của bạn vào thùng rác.` : 'Không tìm thấy thư mục MedTran trên Google Drive của bạn.');
         } catch (e: any) {
-          log(`Chưa xoá được thư mục Google Drive: ${e?.message || 'chưa kết nối Drive'}. Bạn có thể xoá tay thư mục "MediTran".`);
+          log(`Chưa xoá được thư mục Google Drive: ${e?.message || 'chưa kết nối Drive'}. Bạn có thể xoá tay thư mục "MedTran".`);
         }
       }
 
@@ -123,7 +123,7 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
 
         <label className="flex items-center gap-2 text-[13px] text-slate-700">
           <input type="checkbox" checked={trashDrive} onChange={e => setTrashDrive(e.target.checked)} disabled={running} className="w-4 h-4 accent-rose-600" />
-          Chuyển thư mục "MediTran" trên Google Drive của tôi vào thùng rác (khôi phục được trong 30 ngày)
+          Chuyển thư mục "MedTran" trên Google Drive của tôi vào thùng rác (khôi phục được trong 30 ngày)
         </label>
         <label className="flex items-center gap-2 text-[13px] text-slate-700">
           <input type="checkbox" checked={keepSystemKeys} onChange={e => setKeepSystemKeys(e.target.checked)} disabled={running} className="w-4 h-4 accent-rose-600" />

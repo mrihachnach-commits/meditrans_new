@@ -25,7 +25,7 @@ import {
  *
  * Dữ liệu lớn có thể vượt thời gian của một lần gọi → API làm theo từng đợt, trả { done:false } để trình duyệt gọi tiếp.
  * Tệp PDF nằm trên Google Drive của TỪNG người dùng: máy chủ không có quyền xoá (chỉ trình duyệt của quản trị viên
- * xoá được thư mục MediTran trong Drive của chính mình).
+ * xoá được thư mục MedTran trong Drive của chính mình).
  */
 export const RESET_CONFIRM_PHRASE = "XÓA TOÀN BỘ";
 const TIME_BUDGET_MS = 45_000; // mỗi đợt; trình duyệt gọi lại tới khi xong

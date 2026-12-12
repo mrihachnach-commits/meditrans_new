@@ -285,7 +285,7 @@ export function normalizeMarkdownLists(input: string): string {
 }
 
 /**
- * Full pre-processing pipeline for rendering medical markdown content in MediTran.
+ * Full pre-processing pipeline for rendering medical markdown content in MedTran.
  */
 export function prepareMedicalContent(content: string): string {
   if (!content) return '';

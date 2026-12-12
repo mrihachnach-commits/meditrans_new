@@ -1,3 +1,13 @@
+# v11.7 — Đổi tên thương hiệu thành MedTran, tên miền www.medtran.top (12/12/2026)
+
+- **Thương hiệu**: MediTran → **MedTran** ở mọi nơi người dùng nhìn thấy: tiêu đề trang, logo (`Med` + `Tran`), trang đăng nhập, chân trang, thông báo, nút/mục Google Drive, quản trị, tên tệp tải về (`MedTran_...`), đầu trang Word xuất ra ("... — MEDTRAN"), tên tác giả PDF, header gửi tới OpenRouter/proxy (`X-Title`), điều khoản, chính sách riêng tư, `site.webmanifest`, `metadata.json`, tài liệu `.md`, tên gói `medtran` trong `package.json`.
+- **Tên miền**: chính thức `https://www.medtran.top/` — cập nhật canonical, Open Graph/Twitter, `sitemap.xml`, `robots.txt`, điều khoản/chính sách, referer mặc định (`providers.ts`, `api/ai/chat.ts`). `vercel.json` chuyển `medtran.top` và các tên miền cũ (`meditran.click`, `www.meditran.click`, `medi-trans-ai.vercel.app`) về `www.medtran.top`.
+- **Ảnh chia sẻ** `public/og-image.png` vẽ lại với chữ "MedTran" và "www.medtran.top".
+- **Google Drive**: thư mục mới tên `MedTran`; thư mục cũ `MediTran` / `MediTrans AI` của người dùng vẫn được nhận ra và tự đổi tên thành `MedTran` ở lần kết nối kế tiếp. Nút "Đặt lại toàn bộ hệ thống" đưa cả thư mục tên cũ lẫn mới vào thùng rác. Hàm đổi tên: `getOrCreateMedTranFolder`, `clearCachedMedTranFolderId`, `trashMedTranDriveFolders`.
+- **Giữ nguyên có chủ ý** (đổi sẽ làm mất dữ liệu đã lưu): các khoá `localStorage` (`mediTrans_*`, `meditrans_*`), tên sự kiện nội bộ (`meditrans:*`), CSDL IndexedDB (`MediTransCacheDB`, `MediTransLayoutDB`), id phần tử HTML. Người dùng không nhìn thấy các tên này.
+- **Việc phải làm trên bảng điều khiển** (xem `PHAT-HANH.md`): thêm `www.medtran.top` + `medtran.top` vào Vercel Domains; Firebase → Authorized domains; Google Cloud → OAuth origins, OAuth consent screen và hạn chế referrer của API key; đặt `SYSTEM_AI_HTTP_REFERER=https://www.medtran.top`.
+- **Lưu ý**: cài đặt/bộ đệm lưu trong trình duyệt gắn với từng tên miền nên khi sang tên miền mới người dùng sẽ thấy trình duyệt trống; dữ liệu trên Firebase không mất.
+
 # v11.6 — Sửa lỗi triển khai Vercel Hobby: vượt 12 Serverless Functions (12/12/2026)
 
 - **Lỗi**: `No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan` — thư mục `api/` có 14 route, mỗi file là một function.

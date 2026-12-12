@@ -37,7 +37,7 @@ export const LogoWithText: React.FC<{ className?: string; onClick?: () => void }
       {/* v10.6: chữ logo không xuống dòng, không bị cắt đầu chữ trên điện thoại / máy tính bảng */}
       <div className="flex flex-col justify-center min-w-0">
         <span className="font-display font-semibold text-lg sm:text-xl text-slate-800 tracking-tight leading-tight whitespace-nowrap">
-          Medi<span className="text-indigo-700">Tran</span>
+          Med<span className="text-indigo-700">Tran</span>
         </span>
         <span className="hidden sm:block text-[9px] font-medium text-slate-500 leading-none whitespace-nowrap">
           Medical Translation

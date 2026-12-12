@@ -1,4 +1,4 @@
-# Security Specification for MediTran
+# Security Specification for MedTran
 
 ## 1. Data Invariants
 

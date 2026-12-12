@@ -42,7 +42,7 @@ export function noteFirestoreError(e: any): boolean {
   if (!wasBlocked) for (const cb of quotaListeners) { try { cb(); } catch { /* */ } }
   if (!notified) {
     notified = true;
-    console.warn('[MediTran] Firestore đã hết hạn mức ghi miễn phí trong ngày → tạm ngừng lưu lên đám mây, bản dịch vẫn lưu trên máy.');
+    console.warn('[MedTran] Firestore đã hết hạn mức ghi miễn phí trong ngày → tạm ngừng lưu lên đám mây, bản dịch vẫn lưu trên máy.');
     try { window.dispatchEvent(new CustomEvent(FIRESTORE_QUOTA_EVENT)); } catch { /* môi trường không có window */ }
   }
   return true;

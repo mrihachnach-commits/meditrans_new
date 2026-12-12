@@ -1,6 +1,6 @@
-# MediTran — Dịch thuật tài liệu y khoa bằng AI
+# MedTran — Dịch thuật tài liệu y khoa bằng AI
 
-Website: https://meditran.click · Danh sách việc trước khi phát hành: `PHAT-HANH.md`
+Website: https://www.medtran.top · Danh sách việc trước khi phát hành: `PHAT-HANH.md`
 
 Ứng dụng React + Vite dịch PDF Anh → Việt: dịch song song gốc/bản dịch, dịch giữ định dạng (vẽ lại chữ Việt vào đúng khung trên ảnh trang), tóm tắt, tra cứu thuật ngữ, thư viện file trên Google Drive/Firestore, xuất Word/PDF.
 

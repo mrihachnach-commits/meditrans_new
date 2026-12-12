@@ -74,10 +74,32 @@
       "has": [
         {
           "type": "host",
+          "value": "medtran.top"
+        }
+      ],
+      "destination": "https://www.medtran.top/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "meditran.click"
+        }
+      ],
+      "destination": "https://www.medtran.top/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
           "value": "www.meditran.click"
         }
       ],
-      "destination": "https://meditran.click/:path*",
+      "destination": "https://www.medtran.top/:path*",
       "permanent": true
     },
     {
@@ -88,7 +110,7 @@
           "value": "medi-trans-ai.vercel.app"
         }
       ],
-      "destination": "https://meditran.click/:path*",
+      "destination": "https://www.medtran.top/:path*",
       "permanent": true
     }
   ]

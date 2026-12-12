@@ -1,5 +1,5 @@
 /**
- * MediTran - Bộ đếm hạn mức trang/ngày cho Level 1 (xem services/levels.ts)
+ * MedTran - Bộ đếm hạn mức trang/ngày cho Level 1 (xem services/levels.ts)
  *
  * Level 1 (Thành viên), mỗi ngày:
  * - Dịch thường (kể cả dịch chuyên sâu): 100 trang

@@ -1,5 +1,5 @@
 /**
- * MediTran Professional Word (.docx) Exporter
+ * MedTran Professional Word (.docx) Exporter
  * Formats translated medical documents with elegant covers, document headers,
  * clean typography, medical tables, callouts, and section headers.
  */
@@ -204,7 +204,7 @@ function createDocumentHeaderBlock(docTitle: string, subtitleBadge: string, page
     spacing: { before: 100, after: 100 },
     children: [
       new TextRun({
-        text: subtitleBadge || "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRAN",
+        text: subtitleBadge || "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDTRAN",
         font: "Times New Roman",
         size: 18,
         bold: true,
@@ -304,7 +304,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
   const allElements: (Paragraph | Table)[] = [];
 
   // Add Document Title / Header Block
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRAN", pageRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDTRAN", pageRangeText));
 
   // Process each page content
   for (let i = 0; i < availablePages.length; i++) {
@@ -483,7 +483,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         },
         children: [
           new TextRun({
-            text: `MediTran  |  ${titleWithoutExt}`,
+            text: `MedTran  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
             color: "64748B",
@@ -552,8 +552,8 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
 
   const blob = await Packer.toBlob(doc);
   const outFileName = availablePages.length === 1 
-    ? `BanDich_MediTrans_${titleWithoutExt}_Trang_${availablePages[0]}.docx` 
-    : `BanDich_MediTrans_${titleWithoutExt}_${availablePages.length}_Trang.docx`;
+    ? `BanDich_MedTran_${titleWithoutExt}_Trang_${availablePages[0]}.docx` 
+    : `BanDich_MedTran_${titleWithoutExt}_${availablePages.length}_Trang.docx`;
 
   saveAs(blob, outFileName);
 }
@@ -571,7 +571,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
   const docTitle = currentFileName || "Tai_Lieu_Y_Khoa.pdf";
   const allElements: (Paragraph | Table)[] = [];
 
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN TÓM TẮT Y KHOA — MEDITRAN", summaryRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN TÓM TẮT Y KHOA — MEDTRAN", summaryRangeText));
 
   const preparedContent = prepareMedicalContent(summaryText);
   const lines = preparedContent.split('\n');
@@ -682,7 +682,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
         },
         children: [
           new TextRun({
-            text: `MediTran Tóm Tắt  |  ${titleWithoutExt}`,
+            text: `MedTran Tóm Tắt  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
             color: "64748B",
@@ -750,5 +750,5 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
   });
 
   const blob = await Packer.toBlob(doc);
-  saveAs(blob, `TomTat_MediTrans_${titleWithoutExt}.docx`);
+  saveAs(blob, `TomTat_MedTran_${titleWithoutExt}.docx`);
 }

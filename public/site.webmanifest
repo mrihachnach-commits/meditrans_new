@@ -1,6 +1,6 @@
 {
-  "name": "MediTran - Dịch tài liệu y khoa bằng AI",
-  "short_name": "MediTran",
+  "name": "MedTran - Dịch tài liệu y khoa bằng AI",
+  "short_name": "MedTran",
   "lang": "vi",
   "start_url": "/",
   "display": "standalone",
