@@ -1,3 +1,9 @@
+# v11.12.5 — Hết màn hình "Google chưa xác minh ứng dụng này" khi mở tài liệu (12/12/2026)
+
+- Bỏ tham số `include_granted_scopes: 'true'` khi đăng nhập Google và khi kết nối Drive. Tham số này khiến Google gộp mọi quyền tài khoản từng cấp cho MedTran — gồm `drive.readonly` (quyền "restricted") của các bản trước v11.8 — vào yêu cầu mới, nên tài khoản từng dùng bản cũ vẫn thấy cảnh báo dù thương hiệu đã xác minh.
+- Người dùng từng cấp quyền cũ nên thu hồi một lần tại myaccount.google.com/permissions (MedTran → Xoá quyền truy cập), rồi đăng nhập lại.
+- Giữ nguyên thay đổi email liên hệ công khai `lienhe@medtran.top` (bản v11.12.4 của người dùng).
+
 # v11.12.4 — Chính sách riêng tư & Điều khoản cùng giao diện website; favicon thống nhất (12/12/2026)
 
 - `/privacy.html` và `/terms.html` (giữ nguyên địa chỉ — Google đã xác minh) nay dựng bằng cùng khung với trang web: logo + menu (cả menu điện thoại), đường dẫn breadcrumb, tiêu đề serif, mục lục có liên kết tới từng mục, khối "miễn trừ y khoa" nổi bật, khối liên hệ cuối trang, chân trang tối; JSON-LD WebPage + BreadcrumbList.

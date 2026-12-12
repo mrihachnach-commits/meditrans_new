@@ -35,7 +35,7 @@ const SRC = path.join(CONTENT, "bai-viet");
 const PUB = path.join(ROOT, "public");
 const OUT = path.join(PUB, "bai-viet");
 const TODAY = new Date().toISOString().slice(0, 10);
-const CONTACT_EMAIL = "hoanghiep1296@gmail.com";
+const CONTACT_EMAIL = "lienhe@medtran.top";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const jsonLd = (o) => JSON.stringify(o, null, 2).replace(/</g, "\\u003c");

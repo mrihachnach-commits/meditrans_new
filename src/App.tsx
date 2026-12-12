@@ -2108,7 +2108,7 @@ export default function App() {
       const provider = new GoogleAuthProvider();
       // Chỉ drive.file (không nhạy cảm) — tệp ngoài web tạo được mở qua Google Picker
       provider.addScope('https://www.googleapis.com/auth/drive.file');
-      provider.setCustomParameters({ include_granted_scopes: 'true' });
+      // v11.12.5: không gộp quyền đã cấp trước đây (drive.readonly của bản cũ) — xem googleDriveService.connectGoogleDrive
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 

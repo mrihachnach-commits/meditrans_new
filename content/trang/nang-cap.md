@@ -20,7 +20,7 @@ description: So sánh các cấp tài khoản MedTran và cách nâng cấp lên
 ## Cách nâng cấp
 
 1. Đăng nhập [ứng dụng MedTran](/app/) ít nhất một lần để tạo tài khoản.
-2. Gửi yêu cầu qua [trang Liên hệ](/lien-he/) hoặc email hoanghiep1296@gmail.com, ghi rõ **email tài khoản** và **cấp muốn nâng** (Level 2 hoặc Level 3).
+2. Gửi yêu cầu qua [trang Liên hệ](/lien-he/) hoặc email lienhe@medtran.top, ghi rõ **email tài khoản** và **cấp muốn nâng** (Level 2 hoặc Level 3).
 3. MedTran gửi thông tin thanh toán và thời hạn sử dụng.
 4. Sau khi xác nhận thanh toán, tài khoản được nâng cấp. Đăng xuất rồi đăng nhập lại để thấy cấp mới.
 

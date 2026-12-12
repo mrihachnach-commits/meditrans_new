@@ -10,7 +10,7 @@ Bạn có thể liên hệ MedTran về:
 - **Báo lỗi**: lỗi dịch, lỗi hiển thị, lỗi số liệu.
 - **Bản quyền và dữ liệu cá nhân**: khiếu nại bản quyền, yêu cầu xoá dữ liệu tài khoản.
 
-**Email:** hoanghiep1296@gmail.com
+**Email:** lienhe@medtran.top
 
 Chúng tôi thường phản hồi trong 1–2 ngày làm việc. Khi báo lỗi, hãy ghi rõ email tài khoản, tên tài liệu và số trang.
 

@@ -104,10 +104,9 @@ export async function connectGoogleDrive(): Promise<string> {
   // Chỉ xin quyền drive.file (không nhạy cảm): web chỉ thấy tệp do chính nó tạo
   // hoặc tệp người dùng tự chọn qua Google Picker. KHÔNG xin drive.readonly (quyền "restricted").
   provider.addScope('https://www.googleapis.com/auth/drive.file');
-  provider.setCustomParameters({
-    prompt: 'consent',
-    include_granted_scopes: 'true',
-  });
+  // v11.12.5: KHÔNG dùng include_granted_scopes — tham số này gộp cả các quyền đã cấp trước đây
+  // (vd. drive.readonly của bản cũ) vào yêu cầu, khiến Google hiện màn hình "chưa xác minh ứng dụng".
+  provider.setCustomParameters({ prompt: 'consent' });
 
   const activeUser = auth.currentUser;
 
