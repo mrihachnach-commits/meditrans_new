@@ -231,14 +231,14 @@ export function SynthesisReportViewer({
     <div className="flex flex-col h-full bg-slate-50/50 rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
       {/* 1. STATUS HEADER BARS */}
       {isSummarizing && (
-        <div className="bg-gradient-to-r from-indigo-600 to-indigo-700 text-white px-4 py-2.5 flex items-center justify-between gap-3 text-xs shadow-md shrink-0">
+        <div className="bg-indigo-700 text-white px-4 py-2.5 flex items-center justify-between gap-3 text-xs shadow-md shrink-0">
           <div className="flex items-center gap-2 overflow-hidden">
             <Loader2 className="w-4 h-4 animate-spin shrink-0 text-amber-300" />
             <span className="font-semibold truncate">
               {parsed.statusHeader ? parsed.statusHeader.replace(/^>\s*⚡\s*/, '').replace(/\*\*/g, '') : "Notebook AI đang tổng hợp kiến thức y khoa..."}
             </span>
           </div>
-          <span className="bg-indigo-800/80 text-amber-200 text-[10px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider shrink-0">
+          <span className="bg-indigo-800/80 text-amber-200 text-[10px] px-2 py-0.5 rounded-full font-semibold shrink-0">
             Đang xử lý
           </span>
         </div>
@@ -251,7 +251,7 @@ export function SynthesisReportViewer({
           <button
             onClick={() => setActiveTab('master')}
             disabled={!hasMaster && isSummarizing}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
               effectiveTab === 'master'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : hasMaster 
@@ -268,7 +268,7 @@ export function SynthesisReportViewer({
 
           <button
             onClick={() => setActiveTab('groups')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
               effectiveTab === 'groups'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : 'text-slate-600 hover:text-indigo-600'
@@ -277,7 +277,7 @@ export function SynthesisReportViewer({
             <Layers className="w-3.5 h-3.5 text-indigo-500" />
             <span>Báo cáo Nhóm</span>
             {hasGroups && (
-              <span className="px-1.5 py-0.2 bg-indigo-100 text-indigo-700 text-[10px] rounded-full font-black">
+              <span className="px-1.5 py-0.2 bg-indigo-100 text-indigo-700 text-[10px] rounded-full font-semibold">
                 {parsed.groupReports.length}
               </span>
             )}
@@ -285,7 +285,7 @@ export function SynthesisReportViewer({
 
           <button
             onClick={() => setActiveTab('chunks')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
               effectiveTab === 'chunks'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : 'text-slate-600 hover:text-indigo-600'
@@ -294,7 +294,7 @@ export function SynthesisReportViewer({
             <BookOpen className="w-3.5 h-3.5 text-emerald-500" />
             <span>Phân đoạn</span>
             {hasChunks && (
-              <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-700 text-[10px] rounded-full font-black">
+              <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-700 text-[10px] rounded-full font-semibold">
                 {parsed.chunkSummaries.length}
               </span>
             )}
@@ -302,7 +302,7 @@ export function SynthesisReportViewer({
 
           <button
             onClick={() => setActiveTab('full')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
               effectiveTab === 'full'
                 ? 'bg-white text-indigo-700 shadow-xs'
                 : 'text-slate-600 hover:text-indigo-600'
@@ -318,7 +318,7 @@ export function SynthesisReportViewer({
         <div className="flex items-center gap-2">
           <button
             onClick={handleCopy}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
             title="Sao chép toàn bộ báo cáo"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
@@ -340,7 +340,7 @@ export function SynthesisReportViewer({
                       <Sparkles className="w-5 h-5 text-amber-600" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-slate-800">Báo cáo Tổng hợp Tri thức Y khoa (Master Brief)</h3>
+                      <h3 className="text-sm font-semibold text-slate-800">Báo cáo Tổng hợp Tri thức Y khoa (Master Brief)</h3>
                       <p className="text-[11px] text-slate-400">Tóm tắt toàn diện từ tất cả các phân đoạn tài liệu</p>
                     </div>
                   </div>
@@ -355,7 +355,7 @@ export function SynthesisReportViewer({
             ) : (
               <div className="bg-white p-8 rounded-2xl border border-dashed border-slate-300 text-center space-y-3">
                 <Loader2 className="w-8 h-8 text-indigo-500 animate-spin mx-auto" />
-                <p className="text-xs font-bold text-slate-700">Đang tóm tắt các nhóm phân đoạn trước khi tạo Báo cáo Cuối cùng...</p>
+                <p className="text-xs font-semibold text-slate-700">Đang tóm tắt các nhóm phân đoạn trước khi tạo Báo cáo Cuối cùng...</p>
                 <p className="text-[11px] text-slate-400">Bạn có thể chuyển qua thẻ "Báo cáo Nhóm" hoặc "Phân đoạn" ở trên để xem từng phần đã hoàn thành.</p>
               </div>
             )}
@@ -382,7 +382,7 @@ export function SynthesisReportViewer({
                 <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
                   <button
                     onClick={() => setSelectedGroupIndex('all')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       selectedGroupIndex === 'all' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -392,7 +392,7 @@ export function SynthesisReportViewer({
                     <button
                       key={g.id}
                       onClick={() => setSelectedGroupIndex(idx)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                         selectedGroupIndex === idx ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -422,7 +422,7 @@ export function SynthesisReportViewer({
                         >
                           <div className="flex items-center gap-2">
                             <Layers className="w-4 h-4 text-indigo-600 shrink-0" />
-                            <span className="text-xs font-bold text-slate-800">{group.title}</span>
+                            <span className="text-xs font-semibold text-slate-800">{group.title}</span>
                           </div>
                           {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                         </button>
@@ -462,7 +462,7 @@ export function SynthesisReportViewer({
                 <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 no-scrollbar">
                   <button
                     onClick={() => setSelectedChunkIndex('all')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
                       selectedChunkIndex === 'all' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -472,7 +472,7 @@ export function SynthesisReportViewer({
                     <button
                       key={c.id}
                       onClick={() => setSelectedChunkIndex(idx)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer shrink-0 ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
                         selectedChunkIndex === idx ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                       }`}
                       title={`${c.docName} (Trang ${c.pageRange})`}
@@ -503,7 +503,7 @@ export function SynthesisReportViewer({
                         >
                           <div className="flex items-center gap-2">
                             <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span className="text-xs font-bold text-slate-800">{chunk.title}</span>
+                            <span className="text-xs font-semibold text-slate-800">{chunk.title}</span>
                           </div>
                           {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-400" /> : <ChevronRight className="w-4 h-4 text-slate-400" />}
                         </button>

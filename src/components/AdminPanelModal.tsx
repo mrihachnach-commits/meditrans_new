@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { UserProfile } from '../types';
 import { UserAccountsManager } from './admin/UserAccountsManager';
 import { SystemShopAiKeyManager } from './admin/SystemShopAiKeyManager';
-import { X, Users, KeyRound, Shield, Sparkles, Activity } from 'lucide-react';
+import { FactoryResetPanel } from './admin/FactoryResetPanel';
+import { X, Users, KeyRound, Shield, Sparkles, Activity, ShieldAlert } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -10,13 +11,17 @@ interface AdminPanelModalProps {
   onClose: () => void;
   onUpdateLevel: (uid: string, level: number, durationDays?: number | null) => Promise<void>;
   onToggleBlock: (uid: string, email: string, isBlocked: boolean) => Promise<void>;
-  onUpdateRole: (uid: string, email: string, role: 'admin' | 'user') => Promise<void>;
+  onUpdateRole: (uid: string, email: string, role: 'admin' | 'deputy' | 'user') => Promise<void>;
   onDeleteUser: (uid: string, email: string) => Promise<void>;
   onChangePasswordDirect: (uid: string, email: string, newPass: string) => Promise<void>;
   onSendResetEmail: (email: string) => Promise<void>;
   onCreateNewUser: (data: any) => Promise<void>;
   onRefresh: () => void;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  /** 4 = Quản trị phụ, 5 = Quản trị viên */
+  staffLevel: number;
+  isPrimaryAdmin: boolean;
+  getIdToken: () => Promise<string>;
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -31,13 +36,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onSendResetEmail,
   onCreateNewUser,
   onRefresh,
-  showToast
+  showToast,
+  staffLevel,
+  isPrimaryAdmin,
+  getIdToken
 }) => {
-  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys'>('users');
+  const isFull = staffLevel >= 5;
+  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys' | 'danger'>('users');
 
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-6xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+      <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
         
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
@@ -46,8 +55,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <Shield className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="font-black text-slate-800 text-lg">Trang Quản Trị Hệ Thống</h2>
-              <p className="text-xs text-slate-400">Quản lý cấp độ tài khoản, thời hạn sử dụng, key thành viên và kho Key hệ thống</p>
+              <h2 className="font-semibold text-slate-800 text-lg">Trang Quản Trị Hệ Thống</h2>
+              <p className="text-xs text-slate-400">
+                {isFull
+                  ? 'Quản trị viên (Level 5): toàn quyền tài khoản, vai trò và kho key hệ thống'
+                  : 'Quản trị phụ (Level 4): quản lý Level, thời hạn và khóa/mở khóa thành viên. Key luôn được che.'}
+              </p>
             </div>
           </div>
 
@@ -65,7 +78,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         <div className="px-6 pt-3 bg-slate-50/30 border-b border-slate-100 flex items-center gap-2">
           <button
             onClick={() => setActiveTab('users')}
-            className={`px-5 py-3 rounded-t-2xl font-bold text-xs transition-all flex items-center gap-2 border-t border-x ${
+            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
               activeTab === 'users'
                 ? 'bg-white border-slate-200 text-indigo-600 shadow-sm -mb-px'
                 : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
@@ -75,9 +88,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             Quản Lý Tài Khoản & Level & Keys
           </button>
 
+          {isFull && (
           <button
             onClick={() => setActiveTab('systemShopKeys')}
-            className={`px-5 py-3 rounded-t-2xl font-bold text-xs transition-all flex items-center gap-2 border-t border-x ${
+            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
               activeTab === 'systemShopKeys'
                 ? 'bg-white border-slate-200 text-purple-600 shadow-sm -mb-px'
                 : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
@@ -86,11 +100,28 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <Sparkles className="w-4 h-4" />
             Kho Key Hệ Thống (Pool)
           </button>
+          )}
+
+          {isPrimaryAdmin && (
+          <button
+            onClick={() => setActiveTab('danger')}
+            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
+              activeTab === 'danger'
+                ? 'bg-white border-slate-200 text-rose-600 -mb-px'
+                : 'border-transparent text-slate-500 hover:text-rose-700 hover:bg-slate-100/50'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4" />
+            Vùng nguy hiểm
+          </button>
+          )}
         </div>
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 bg-white">
-          {activeTab === 'users' ? (
+          {activeTab === 'danger' && isPrimaryAdmin ? (
+            <FactoryResetPanel showToast={showToast} />
+          ) : activeTab === 'users' || !isFull ? (
             <UserAccountsManager
               allUsers={allUsers}
               userKeysMap={userKeysMap}
@@ -103,9 +134,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               onCreateNewUser={onCreateNewUser}
               onRefresh={onRefresh}
               showToast={showToast}
+              staffLevel={staffLevel}
+              isPrimaryAdmin={isPrimaryAdmin}
+              getIdToken={getIdToken}
             />
           ) : (
-            <SystemShopAiKeyManager showToast={showToast} />
+            <SystemShopAiKeyManager showToast={showToast} getIdToken={getIdToken} />
           )}
         </div>
 

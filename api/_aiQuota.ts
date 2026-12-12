@@ -39,11 +39,13 @@ export interface QuotaDenied {
   status: 429;
   retryAfter: number;
   error: string;
-  reason: "rate" | "concurrency" | "daily" | "busy";
+  reason: "rate" | "concurrency" | "daily" | "monthly" | "busy";
 }
 
 /** Ngày theo giờ Việt Nam (UTC+7) — hạn mức ngày đặt lại lúc 0 giờ Việt Nam. */
 export const vnDay = (now: number) => new Date(now + 7 * 3600_000).toISOString().slice(0, 10);
+/** Tháng theo giờ Việt Nam, dạng YYYY-MM. */
+export const vnMonth = (now: number) => vnDay(now).slice(0, 7);
 const secondsToVnMidnight = (now: number) => {
   const vn = now + 7 * 3600_000;
   const next = Math.floor(vn / 86_400_000 + 1) * 86_400_000;
@@ -82,6 +84,7 @@ function deny(reason: QuotaDenied["reason"], retryAfter: number, extra = ""): Qu
   const msg = reason === "rate" ? "Bạn gửi quá nhiều yêu cầu trong một phút. Vui lòng thử lại sau ít giây."
     : reason === "concurrency" ? "Đang có quá nhiều yêu cầu dịch chạy cùng lúc. Vui lòng chờ vài giây."
     : reason === "busy" ? "Máy chủ đang bận ghi nhận lượt dùng, thử lại sau 1 giây."
+    : reason === "monthly" ? `Bạn đã dùng hết hạn mức AI hệ thống của gói trong tháng này${extra}. Hạn mức đặt lại vào đầu tháng sau hoặc hãy nâng cấp gói.`
     : `Bạn đã dùng hết hạn mức AI hệ thống hôm nay${extra}. Hạn mức đặt lại lúc 0 giờ (giờ Việt Nam).`;
   return { status: 429, retryAfter: Math.max(1, retryAfter), error: msg, reason };
 }
@@ -93,10 +96,12 @@ export async function acquireQuota(
   db: any,
   uid: string,
   estTotal: number,
-  opts: { unlimitedDaily?: boolean; maxConcurrent?: number; ratePerMin?: number } = {}
+  opts: { unlimitedDaily?: boolean; maxConcurrent?: number; ratePerMin?: number; monthlyLimit?: number } = {}
 ): Promise<QuotaTicket | QuotaDenied> {
   const now = Date.now();
   const today = vnDay(now);
+  const thisMonth = vnMonth(now);
+  const monthlyLimit = Math.max(0, Number(opts.monthlyLimit) || 0);
   const ref = db.collection("aiUsage").doc(uid);
   const maxConc = Math.max(1, opts.maxConcurrent ?? MAX_CONCURRENT);
   const rateLimit = Math.max(1, opts.ratePerMin ?? RATE_PER_MIN);
@@ -112,12 +117,17 @@ export async function acquireQuota(
       if (now - minuteStart >= RATE_WINDOW_MS) { minuteStart = now; minuteCount = 0; }
       const sameDay = d.day === today;
       const dayTokens = sameDay ? Number(d.dayTokens) || 0 : 0;
+      const sameMonth = d.month === thisMonth;
+      const monthTokens = sameMonth ? Number(d.monthTokens) || 0 : 0;
       let inflight = Number(d.inflight) || 0;
       if (inflight > 0 && now - (Number(d.inflightAt) || 0) > INFLIGHT_STALE_MS) inflight = 0; // yêu cầu treo / instance chết
       if (minuteCount >= rateLimit) return deny("rate", Math.ceil((minuteStart + RATE_WINDOW_MS - now) / 1000));
       if (inflight >= maxConc) return deny("concurrency", 3);
       if (!opts.unlimitedDaily && DAILY_TOKENS > 0 && dayTokens + estTotal > DAILY_TOKENS) {
         return deny("daily", secondsToVnMidnight(now), ` (${Math.round(dayTokens / 1000)}k/${Math.round(DAILY_TOKENS / 1000)}k token)`);
+      }
+      if (monthlyLimit > 0 && monthTokens + estTotal > monthlyLimit) {
+        return deny("monthly", 3600, ` (${Math.round(monthTokens / 1000)}k/${Math.round(monthlyLimit / 1000)}k token)`);
       }
       const update: any = {
         minuteStart, minuteCount: minuteCount + 1,
@@ -130,6 +140,8 @@ export async function acquireQuota(
       } else {
         Object.assign(update, { day: today, dayRequests: 1, dayTokens: estTotal, dayInputTokens: 0, dayOutputTokens: 0 });
       }
+      if (sameMonth) update.monthTokens = FieldValue.increment(estTotal);
+      else Object.assign(update, { month: thisMonth, monthTokens: estTotal });
       tx.set(ref, update, { merge: true });
       return null;
     });
@@ -160,6 +172,7 @@ export async function releaseQuota(db: any, ticket: QuotaTicket, usage: { input:
   const update: any = {
     inflight: FieldValue.increment(-1),
     dayTokens: FieldValue.increment(used - ticket.reserved),
+    monthTokens: FieldValue.increment(used - ticket.reserved),
     dayInputTokens: FieldValue.increment(usage ? usage.input : estInput),
     dayOutputTokens: FieldValue.increment(usage ? usage.output : 0),
   };

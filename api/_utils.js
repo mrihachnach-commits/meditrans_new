@@ -4,7 +4,7 @@ import {
   getAdminFirestore,
   firestoreRest, 
 } from "../lib/firebaseAdmin.js";
-import admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
 
 // In-memory cache for verified tokens
 // v10.3: giới hạn kích thước cache (tránh phình bộ nhớ) + không giữ quá hạn token
@@ -42,7 +42,7 @@ export const isPrimaryAdminTarget = async (uid, emailHint) => {
   try {
     const adminApp = getAdminApp();
     if (adminApp) {
-      const rec = await admin.auth(adminApp).getUser(uid);
+      const rec = await getAuth(adminApp).getUser(uid);
       const email = String(rec?.email || "").toLowerCase();
       return email !== "" && PRIMARY_ADMIN_EMAILS.includes(email);
     }
@@ -78,7 +78,7 @@ export const verifyUserToken = async (req) => {
   const adminApp = getAdminApp();
   if (adminApp) {
     try {
-      decodedToken = await admin.auth(adminApp).verifyIdToken(idToken);
+      decodedToken = await getAuth(adminApp).verifyIdToken(idToken);
     } catch (e) {
       console.warn("[Server] verifyUserToken: Admin SDK verification failed:", e.message);
     }
@@ -151,7 +151,7 @@ export const checkAdmin = async (req) => {
           const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
           const adminDb = getAdminFirestore(adminApp, dbId);
           const snap = await adminDb.collection("users").doc(userUid).get();
-          if (snap.exists && snap.data()?.role === "admin") {
+          if (snap.exists && snap.data()?.role === "admin" && snap.data()?.isBlocked !== true) {
             roleIsAdmin = true;
           }
         } catch (e) {
@@ -160,7 +160,7 @@ export const checkAdmin = async (req) => {
       }
       if (!roleIsAdmin) {
         const userDoc = await firestoreRest.getDoc("users", userUid, idToken);
-        if (userDoc.exists && userDoc.data.role === "admin") {
+        if (userDoc.exists && userDoc.data.role === "admin" && userDoc.data.isBlocked !== true) {
           roleIsAdmin = true;
         }
       }
@@ -169,7 +169,7 @@ export const checkAdmin = async (req) => {
         req.user = decodedToken;
         return decodedToken;
       }
-      throw { status: 403, error: "Bạn không có quyền quản trị (Admin)" };
+      throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5)." };
     }
 
     let decodedToken = null;
@@ -178,7 +178,7 @@ export const checkAdmin = async (req) => {
     if (adminApp) {
       try {
         console.log("[Server] checkAdmin: Verifying ID token via Admin SDK...");
-        decodedToken = await admin.auth(adminApp).verifyIdToken(idToken);
+        decodedToken = await getAuth(adminApp).verifyIdToken(idToken);
       } catch (e) {
         console.warn("[Server] checkAdmin: Admin SDK verification failed, falling back to REST API:", e.message);
       }
@@ -226,7 +226,7 @@ export const checkAdmin = async (req) => {
         const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
         const adminDb = getAdminFirestore(adminApp, dbId);
         const snap = await adminDb.collection("users").doc(userUid).get();
-        if (snap.exists && snap.data()?.role === "admin") {
+        if (snap.exists && snap.data()?.role === "admin" && snap.data()?.isBlocked !== true) {
           roleIsAdmin = true;
         }
       } catch (e) {
@@ -235,7 +235,7 @@ export const checkAdmin = async (req) => {
     }
     if (!roleIsAdmin) {
       const userDoc = await firestoreRest.getDoc("users", userUid, idToken);
-      if (userDoc.exists && userDoc.data.role === "admin") {
+      if (userDoc.exists && userDoc.data.role === "admin" && userDoc.data.isBlocked !== true) {
         roleIsAdmin = true;
       }
     }
@@ -244,7 +244,7 @@ export const checkAdmin = async (req) => {
       req.user = decodedToken;
       return decodedToken;
     }
-    throw { status: 403, error: "Bạn không có quyền quản trị (Admin)" };
+    throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5)." };
   } catch (err) {
     if (err.status) throw err;
     // v10.3: không trả chi tiết lỗi nội bộ cho client (chỉ ghi log)
@@ -263,4 +263,61 @@ export const sendApiError = (res, err, fallback = "Lỗi hệ thống") => {
   }
   const msg = err?.status && typeof err?.error === "string" ? err.error : fallback;
   if (!res.headersSent) return res.status(status).json({ error: msg });
+};
+
+/**
+ * Vai trò của một tài khoản trong hồ sơ users/{uid}: 'user' | 'deputy' | 'admin' (+ isBlocked).
+ * Ưu tiên Admin SDK (không phụ thuộc rules); không có thì đọc qua REST bằng token của chính người gọi.
+ */
+export const getProfileRole = async (uid, idToken) => {
+  const adminApp = getAdminApp();
+  if (adminApp && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+    try {
+      const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
+      const snap = await getAdminFirestore(adminApp, dbId).collection("users").doc(uid).get();
+      const d = snap.exists ? snap.data() || {} : {};
+      return { role: String(d.role || "user"), isBlocked: d.isBlocked === true, exists: snap.exists };
+    } catch (e) {
+      console.warn("[getProfileRole] Admin Firestore lookup error:", e?.message);
+    }
+  }
+  try {
+    const r = await firestoreRest.getDoc("users", uid, idToken);
+    const d = r.exists ? r.data || {} : {};
+    return { role: String(d.role || "user"), isBlocked: d.isBlocked === true, exists: !!r.exists };
+  } catch (e) {
+    console.warn("[getProfileRole] REST lookup error:", e?.message);
+    return { role: "user", isBlocked: false, exists: false };
+  }
+};
+
+/**
+ * Nhân sự quản trị: Level 5 (admin) hoặc Level 4 (deputy — quản trị phụ). Trả { user, level }.
+ * Level 4 chỉ được dùng các API ít rủi ro (xem danh sách, tạo thành viên thường, xem key ĐÃ CHE).
+ */
+export const checkStaff = async (req) => {
+  const decoded = await verifyUserToken(req);
+  if (isPrimaryAdminToken(decoded)) return { user: decoded, level: 5 };
+  const p = await getProfileRole(decoded.uid, req.idToken);
+  if (p.isBlocked) throw { status: 403, error: "Tài khoản của bạn đã bị khóa." };
+  if (p.role === "admin") return { user: decoded, level: 5 };
+  if (p.role === "deputy") return { user: decoded, level: 4 };
+  throw { status: 403, error: "Bạn không có quyền quản trị." };
+};
+
+/** Che key: chỉ trả 4 ký tự cuối (máy chủ KHÔNG BAO GIỜ trả giá trị key đầy đủ cho trình duyệt). */
+export const maskKeyServer = (value) => {
+  const s = String(value ?? "").trim();
+  if (!s) return "";
+  return s.length <= 8 ? "••••" : `••••••••${s.slice(-4)}`;
+};
+
+/** Firestore Admin (bắt buộc cho các API quản lý key — rules đã chặn trình duyệt). */
+export const requireAdminDb = () => {
+  const adminApp = getAdminApp();
+  if (!adminApp || !process.env.FIREBASE_CLIENT_EMAIL || !process.env.FIREBASE_PRIVATE_KEY) {
+    throw { status: 500, error: "Chưa cấu hình Firebase Admin SDK (Service Account) trên máy chủ." };
+  }
+  const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
+  return getAdminFirestore(adminApp, dbId);
 };

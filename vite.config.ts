@@ -12,6 +12,22 @@ export default defineConfig(({mode}) => {
     },
     build: {
       cssMinify: 'lightningcss',
+      chunkSizeWarningLimit: 1500,
+      rollupOptions: {
+        output: {
+          // Tách thư viện lớn thành tệp riêng: trình duyệt lưu đệm lâu dài, cập nhật web không phải tải lại toàn bộ
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+            if (id.includes('/pdfjs-dist/')) return 'vendor-pdfjs';
+            if (id.includes('/docx/') || id.includes('/file-saver/')) return 'vendor-docx';
+            if (id.includes('/react-markdown/') || id.includes('/remark') || id.includes('/rehype') || id.includes('/micromark') || id.includes('/mdast') || id.includes('/hast') || id.includes('/unified/')) return 'vendor-markdown';
+            if (id.includes('/@google/genai/')) return 'vendor-genai';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
+            return undefined;
+          },
+        },
+      },
     },
     define: {
       'process.env': 'window.process.env',

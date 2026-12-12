@@ -18,6 +18,8 @@ export interface LayoutCloudTarget {
   ownerId: string;
   fileId: string;
   canWrite: boolean;
+  /** Level 1: xin một suất trong hạn mức lưu online của tài khoản; trả false = trang này chỉ lưu trên máy */
+  reserve?: (page: number) => Promise<boolean>;
 }
 
 export const LAYOUT_DOC_PREFIX = 'layout-';
@@ -101,6 +103,8 @@ export function splitPairsForCloud(pairs: LayoutPair[]): string[] {
 
 export async function saveCloudLayoutPage(target: LayoutCloudTarget, page: number, pairs: LayoutPair[]): Promise<void> {
   if (!target.canWrite || pairs.length === 0) return;
+  // Level 1: hết suất lưu online → trang này chỉ lưu trên máy
+  if (target.reserve && !(await target.reserve(page))) return;
   // v10.4: không cắt bớt cặp dịch nữa (trước đây cắt còn 3000 cặp / dưới 1 MB → mất bản dịch không báo). Trang lớn được
   // chia nhiều phần; phần phụ ghi TRƯỚC, phần chính (mang số phần) ghi SAU CÙNG → đọc lại không bao giờ ghép nửa vời.
   const parts = splitPairsForCloud(pairs);

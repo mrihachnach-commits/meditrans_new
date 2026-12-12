@@ -1,5 +1,4 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
-import admin from "firebase-admin";
 import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
@@ -32,6 +31,19 @@ const parseErrorStatus = (err: any): number => {
   return 502;
 };
 
+// Giới hạn tần suất thô cho đường chuyển tiếp Gemini (key riêng của người dùng): chống dùng máy chủ làm proxy hàng loạt.
+// Theo từng instance serverless; hạn mức thật do Google áp lên key của người dùng.
+const GEMINI_RATE_PER_MIN = Number(process.env.GEMINI_PROXY_RATE_PER_MIN || 120);
+const geminiHits = new Map<string, { start: number; n: number }>();
+const geminiRateOk = (uid: string): boolean => {
+  const now = Date.now();
+  if (geminiHits.size > 5000) for (const [k, v] of geminiHits) if (now - v.start > 60_000) geminiHits.delete(k);
+  const h = geminiHits.get(uid);
+  if (!h || now - h.start > 60_000) { geminiHits.set(uid, { start: now, n: 1 }); return true; }
+  h.n++;
+  return h.n <= GEMINI_RATE_PER_MIN;
+};
+
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -48,6 +60,10 @@ export default async function handler(req: any, res: any) {
 
   const uid = decodedToken?.uid || decodedToken?.localId;
   const isPrimaryAdmin = isPrimaryAdminToken(decodedToken);
+  if (uid && !isPrimaryAdmin && !geminiRateOk(String(uid))) {
+    res.setHeader?.("Retry-After", "10");
+    return res.status(429).json({ error: "Bạn gửi quá nhiều yêu cầu trong một phút. Vui lòng thử lại sau ít giây.", reason: "rate" });
+  }
 
   // Kiểm tra tài khoản có bị khóa hay không (nếu có Admin SDK)
   try {

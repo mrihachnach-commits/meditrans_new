@@ -1,0 +1,110 @@
+import { FieldValue } from "firebase-admin/firestore";
+import { CustomRequest } from "../../lib/firebaseAdmin.js";
+import { checkStaff, maskKeyServer, requireAdminDb, sendApiError } from "../_utils.js";
+
+/**
+ * Key cá nhân của thành viên — dành cho nhân sự quản trị.
+ * Rules đã chặn mọi tài khoản (kể cả quản trị) đọc key của người khác; API này chỉ trả bản ĐÃ CHE (4 ký tự cuối).
+ *
+ * GET ?summary=1         (Level 4–5) → { map: { [uid]: { freeCount, shopAiCount } } }
+ * GET ?uid=<uid>         (Level 4–5) → { keys: [{ id, name, engine, provider, status, masked, createdAt }] }
+ * POST { action: 'add', uid, name, value, engine }   (chỉ Level 5)
+ * POST { action: 'delete', id }                     (chỉ Level 5)
+ * POST { action: 'reveal', id } → { value }         (chỉ Level 5, có ghi dấu)
+ */
+const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const isGeminiRecord = (d: any) => {
+  const v = String(d?.value || "").trim();
+  return String(d?.engine || "").toLowerCase() === "gemini" || v.startsWith("AIza") || v.startsWith("AQ.");
+};
+
+export default async function handler(req: CustomRequest, res: any) {
+  res.setHeader?.("Cache-Control", "no-store");
+  try {
+    const { level, user: caller } = await checkStaff(req);
+    const db = requireAdminDb();
+    const col = db.collection("apiKeys");
+
+    if (req.method === "GET") {
+      if (String(req.query?.summary || "") === "1") {
+        const snap = await col.select("ownerId", "engine", "value").get();
+        const map: Record<string, { freeCount: number; shopAiCount: number }> = {};
+        snap.docs.forEach((d: any) => {
+          const x = d.data();
+          if (!x?.ownerId) return;
+          const m = (map[x.ownerId] ||= { freeCount: 0, shopAiCount: 0 });
+          if (isGeminiRecord(x)) m.freeCount++; else m.shopAiCount++;
+        });
+        return res.status(200).json({ map });
+      }
+      const uid = String(req.query?.uid || "");
+      if (!UID_RE.test(uid)) return res.status(400).json({ error: "Thiếu UID người dùng." });
+      const snap = await col.where("ownerId", "==", uid).get();
+      const keys = snap.docs.map((d: any) => {
+        const x = d.data() || {};
+        return {
+          id: d.id,
+          name: String(x.name || "API Key"),
+          engine: isGeminiRecord(x) ? "gemini" : "shopaikey",
+          provider: String(x.provider || ""),
+          status: x.status === "error" ? "error" : "active",
+          masked: maskKeyServer(x.value),
+          createdAt: x.createdAt?.toDate ? x.createdAt.toDate().toISOString() : (typeof x.createdAt === "string" ? x.createdAt : null),
+        };
+      });
+      return res.status(200).json({ keys });
+    }
+
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+    if (level < 5) return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được thêm/xóa key của thành viên." });
+
+    const body = (req.body && typeof req.body === "object") ? req.body : {};
+    const action = String(body.action || "");
+
+    if (action === "reveal") {
+      const id = String(body.id || "");
+      if (!UID_RE.test(id)) return res.status(400).json({ error: "Thiếu mã key." });
+      const ref = col.doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: "Không tìm thấy key." });
+      await ref.update({ lastRevealedAt: FieldValue.serverTimestamp(), lastRevealedBy: String((caller as any)?.uid || "") });
+      console.info(`[user-keys] Key ${id} được xem bởi ${(caller as any)?.uid || "?"}`);
+      return res.status(200).json({ value: String(snap.data()?.value || "") });
+    }
+
+    if (action === "delete") {
+      const id = String(body.id || "");
+      if (!UID_RE.test(id)) return res.status(400).json({ error: "Thiếu mã key." });
+      await col.doc(id).delete();
+      return res.status(200).json({ success: true });
+    }
+
+    if (action === "add") {
+      const uid = String(body.uid || "");
+      if (!UID_RE.test(uid)) return res.status(400).json({ error: "Thiếu UID người dùng." });
+      const value = typeof body.value === "string" ? body.value.trim() : "";
+      if (!value || value.length < 16 || value.length > 4096 || /\s/.test(value)) {
+        return res.status(400).json({ error: "API Key không hợp lệ (quá ngắn hoặc có khoảng trắng)." });
+      }
+      const owner = await db.collection("users").doc(uid).get();
+      if (!owner.exists) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+      const gem = body.engine === "gemini" || value.startsWith("AIza") || value.startsWith("AQ.");
+      const ref = await col.add({
+        ownerId: uid,
+        ownerEmail: String(owner.data()?.email || ""),
+        name: (typeof body.name === "string" && body.name.trim().slice(0, 128)) || (gem ? "Gemini Free" : "Proxy Key"),
+        value,
+        engine: gem ? "gemini" : "shopaikey",
+        status: "active",
+        sharedWith: [],
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return res.status(200).json({ success: true, id: ref.id });
+    }
+
+    return res.status(400).json({ error: "Thao tác không hợp lệ." });
+  } catch (err: any) {
+    return sendApiError(res, err);
+  }
+}

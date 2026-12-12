@@ -1,10 +1,32 @@
-# MediTrans AI — Dịch thuật tài liệu y khoa bằng AI
+# MediTran — Dịch thuật tài liệu y khoa bằng AI
+
+Website: https://meditran.click · Danh sách việc trước khi phát hành: `PHAT-HANH.md`
 
 Ứng dụng React + Vite dịch PDF Anh → Việt: dịch song song gốc/bản dịch, dịch giữ định dạng (vẽ lại chữ Việt vào đúng khung trên ảnh trang), tóm tắt, tra cứu thuật ngữ, thư viện file trên Google Drive/Firestore, xuất Word/PDF.
 
 ## Chạy local
 
 Yêu cầu: Node.js 22 (xem `.nvmrc`), `npm install`, rồi `npm run dev` (server Express + Vite qua `server.ts`, cổng 3000).
+
+## Cấp thành viên (Level 1–5)
+
+Nguồn sự thật duy nhất: `src/services/levels.ts` (web, máy chủ và rules dùng chung quy ước).
+
+| Level | Tên | Quyền |
+| --- | --- | --- |
+| 1 | Thành viên | Mỗi ngày: dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang; dịch 2 luồng cùng lúc; chỉ 1 key Gemini miễn phí (có nút “Hướng dẫn thêm key”); chỉ lưu online bản dịch của 5 trang cho cả tài khoản (trang khác chỉ lưu trên máy; nâng cấp Level 2 để lưu toàn bộ). |
+| 2 | Thành viên trung bình | Đủ chức năng, không giới hạn trang; nhiều key Gemini miễn phí, tự đảo key khi hết lượt; tuỳ chỉnh số luồng (tối đa 16); kèm key hệ thống (qua máy chủ). |
+| 3 | Thành viên cao cấp | Như Level 2 + key của nhiều hệ thống (OpenRouter, Coarena, ShopAIKey, OpenAI, DeepSeek, Groq, Together…), thêm hàng loạt và tự nhận diện hệ thống; tối đa 32 luồng. |
+| 4 | Quản trị phụ | Xem danh sách thành viên, đặt Level 1–3 và thời hạn, khóa/mở khóa thành viên thường, tạo tài khoản thành viên, gửi email đặt lại mật khẩu, xem số key (đã che). Không đụng được key hệ thống, vai trò, xóa tài khoản, đổi mật khẩu, tài khoản quản trị khác. |
+| 5 | Quản trị viên | Toàn quyền: kho key hệ thống, xem/sao chép key, đổi vai trò (cấp Level 4), xóa tài khoản, đổi mật khẩu, thêm/xóa key hộ thành viên. Chỉ **quản trị viên chính** mới cấp/thu hồi Level 5. |
+
+Hồ sơ `users/{uid}`: `role` = `user` | `deputy` (Level 4) | `admin` (Level 5); với `user` thì `level` (1–3) + `levelExpiresAt` quyết định cấp.
+
+### Bảo mật key
+
+- Key cá nhân (`apiKeys`): rules chỉ cho **chủ sở hữu** đọc trực tiếp. Quản trị phụ (Level 4) chỉ thấy bản che `••••••••1234`; Quản trị viên (Level 5) bấm biểu tượng mắt/sao chép để lấy key qua `/api/admin/user-keys` (máy chủ kiểm tra quyền mỗi lần, ghi dấu `lastRevealedAt/By`, tự ẩn sau 30 giây). Đã tắt chia sẻ key giữa các tài khoản.
+- Key hệ thống (`systemShopAiKeys`): rules chặn **mọi** truy cập trực tiếp từ trình duyệt. Quản lý qua `/api/admin/system-keys` (chỉ Level 5); danh sách luôn che, Quản trị viên bấm xem/sao chép thì máy chủ mới trả key (có ghi dấu). Thành viên dùng key hệ thống qua máy chủ, không bao giờ thấy key.
+- Các API quản lý key cần `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` (Admin SDK).
 
 ## Nhà cung cấp AI (provider)
 
@@ -18,7 +40,7 @@ Mọi nhà cung cấp tương thích chuẩn OpenAI (`POST {baseUrl}/chat/comple
 
 **2. Key hệ thống (Level 2 dùng qua máy chủ `/api/ai/chat`)**
 
-- Trang quản trị → kho key hệ thống: chọn nhà cung cấp (ShopAIKey/OpenRouter/Coarena/OpenAI/Tuỳ chỉnh) và Base URL riêng cho từng key (để trống = mặc định máy chủ). Mỗi key có thể thuộc một nhà cung cấp khác nhau.
+- Trang quản trị (Level 5) → kho key hệ thống: chọn nhà cung cấp (ShopAIKey/OpenRouter/Coarena/OpenAI/Tuỳ chỉnh) và Base URL riêng cho từng key (để trống = mặc định máy chủ). Mỗi key có thể thuộc một nhà cung cấp khác nhau.
 - Máy chủ tự thêm header OpenRouter khi gọi nhà cung cấp này.
 
 ## Biến môi trường máy chủ (Vercel)

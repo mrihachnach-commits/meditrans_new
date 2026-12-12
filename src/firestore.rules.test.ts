@@ -217,4 +217,107 @@ describe('Firestore Security Rules', () => {
       updatedAt: serverTimestamp()
     }));
   });
+
+  it('Deny self-created profile with level 3 / levelExpiresAt / planId', async () => {
+    const ctx = testEnv.authenticatedContext('u9', { email: 'u9@test.com', email_verified: true });
+    const ref = doc(ctx.firestore(), 'users', 'u9');
+    await assertFails(setDoc(ref, { uid: 'u9', email: 'u9@test.com', role: 'user', level: 3 }));
+    await assertFails(setDoc(ref, { uid: 'u9', email: 'u9@test.com', role: 'user', level: 2, levelExpiresAt: '2099-01-01T00:00:00Z' }));
+    await assertFails(setDoc(ref, { uid: 'u9', email: 'u9@test.com', role: 'user', planId: 'team' }));
+  });
+
+  it('Allow self-created normal profile', async () => {
+    const ctx = testEnv.authenticatedContext('u8', { email: 'u8@test.com', email_verified: true });
+    await assertSucceeds(setDoc(doc(ctx.firestore(), 'users', 'u8'), { uid: 'u8', email: 'u8@test.com', role: 'user', isBlocked: false }));
+  });
+
+  it('Deny profile whose email differs from the token email', async () => {
+    const ctx = testEnv.authenticatedContext('u7', { email: 'u7@test.com', email_verified: true });
+    await assertFails(setDoc(doc(ctx.firestore(), 'users', 'u7'), { uid: 'u7', email: 'someone@else.com', role: 'user' }));
+  });
+
+  it('Primary admin email WITHOUT verification is not admin', async () => {
+    const ctx = testEnv.authenticatedContext('fake', { email: 'mrihachnach@gmail.com', email_verified: false });
+    await assertFails(getDoc(doc(ctx.firestore(), 'systemShopAiKeys', 'k1')));
+  });
+
+  it('Admin (Level 5) cannot read system keys from the browser', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'adm2'), { uid: 'adm2', email: 'adm2@test.com', role: 'admin' });
+      await setDoc(doc(ctx.firestore(), 'systemShopAiKeys', 'k1'), { value: 'sk-secret-1234567890', isActive: true });
+    });
+    const ctx = testEnv.authenticatedContext('adm2', { email: 'adm2@test.com', email_verified: true });
+    await assertFails(getDoc(doc(ctx.firestore(), 'systemShopAiKeys', 'k1')));
+  });
+
+  it('Nobody but the owner can read an API key (admin included)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'adm3'), { uid: 'adm3', email: 'adm3@test.com', role: 'admin' });
+      await setDoc(doc(ctx.firestore(), 'apiKeys', 'key1'), { ownerId: 'owner1', name: 'k', value: 'AIzaSecretSecretSecret', engine: 'gemini', createdAt: 'x' });
+    });
+    const adminCtx = testEnv.authenticatedContext('adm3', { email: 'adm3@test.com', email_verified: true });
+    await assertFails(getDoc(doc(adminCtx.firestore(), 'apiKeys', 'key1')));
+    const ownerCtx = testEnv.authenticatedContext('owner1', { email: 'o@test.com', email_verified: true });
+    await assertSucceeds(getDoc(doc(ownerCtx.firestore(), 'apiKeys', 'key1')));
+  });
+
+  it('Deputy (Level 4) can set level of a member but not role, and not touch admins', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'dep1'), { uid: 'dep1', email: 'dep1@test.com', role: 'deputy' });
+      await setDoc(doc(ctx.firestore(), 'users', 'mem1'), { uid: 'mem1', email: 'mem1@test.com', role: 'user', level: 1 });
+      await setDoc(doc(ctx.firestore(), 'users', 'adm4'), { uid: 'adm4', email: 'adm4@test.com', role: 'admin' });
+    });
+    const ctx = testEnv.authenticatedContext('dep1', { email: 'dep1@test.com', email_verified: true });
+    const db = ctx.firestore();
+    await assertSucceeds(updateDoc(doc(db, 'users', 'mem1'), { level: 2, levelExpiresAt: null, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, 'users', 'mem1'), { role: 'deputy' }));
+    await assertFails(updateDoc(doc(db, 'users', 'mem1'), { level: 4 }));
+    await assertFails(updateDoc(doc(db, 'users', 'adm4'), { isBlocked: true }));
+    await assertFails(getDoc(doc(db, 'systemShopAiKeys', 'k1')));
+  });
+
+  it('Non-primary admin cannot grant Level 5', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'adm5'), { uid: 'adm5', email: 'adm5@test.com', role: 'admin' });
+      await setDoc(doc(ctx.firestore(), 'users', 'mem2'), { uid: 'mem2', email: 'mem2@test.com', role: 'user' });
+    });
+    const db = testEnv.authenticatedContext('adm5', { email: 'adm5@test.com', email_verified: true }).firestore();
+    await assertSucceeds(updateDoc(doc(db, 'users', 'mem2'), { role: 'deputy' }));
+    await assertFails(updateDoc(doc(db, 'users', 'mem2'), { role: 'admin' }));
+  });
+
+  it('Level 1 daily counters can only go up within the same day', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'm3'), { uid: 'm3', email: 'm3@test.com', role: 'user' });
+      await setDoc(doc(ctx.firestore(), 'users', 'm3', 'dailyUsage', '2026-12-12'), { date: '2026-12-12', normal: 50, layout: 10, summary: 5 });
+    });
+    const db = testEnv.authenticatedContext('m3', { email: 'm3@test.com', email_verified: true }).firestore();
+    const ref = doc(db, 'users', 'm3', 'dailyUsage', '2026-12-12');
+    await assertSucceeds(setDoc(ref, { date: '2026-12-12', normal: 51, layout: 10, summary: 5 }));
+    await assertFails(setDoc(ref, { date: '2026-12-12', normal: 0, layout: 0, summary: 0 }));
+    // Đổi trường date để lách cũng bị chặn
+    await assertFails(setDoc(ref, { date: 'x', normal: 0 }));
+  });
+
+  it('Level 1 can save cloud translations for at most 5 pages per account', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', 'l1'), { uid: 'l1', email: 'l1@test.com', role: 'user', level: 1 });
+      await setDoc(doc(ctx.firestore(), 'users', 'l2'), { uid: 'l2', email: 'l2@test.com', role: 'user', level: 2, levelExpiresAt: null });
+    });
+    const page = { content: 'x', status: 'success', updatedAt: serverTimestamp() };
+    const db1 = testEnv.authenticatedContext('l1', { email: 'l1@test.com', email_verified: true }).firestore();
+    const quota = doc(db1, 'users/l1/cloudQuota/pages');
+    // chưa có suất → không lưu được
+    await assertFails(setDoc(doc(db1, 'users/l1/documents/d1/pages', '3'), page));
+    await assertSucceeds(setDoc(quota, { pages: ['d1/3', 'd1/7', 'd2/1', 'd2/2', 'd3/9'] }));
+    await assertSucceeds(setDoc(doc(db1, 'users/l1/documents/d1/pages', '3'), page));
+    await assertSucceeds(setDoc(doc(db1, 'users/l1/documents/d1/pages', 'layout-7~1'), page));
+    await assertFails(setDoc(doc(db1, 'users/l1/documents/d1/pages', '8'), page));
+    // không thêm được suất thứ 6, không xoá bớt để lấy suất mới
+    await assertFails(setDoc(quota, { pages: ['d1/3', 'd1/7', 'd2/1', 'd2/2', 'd3/9', 'd1/8'] }));
+    await assertFails(setDoc(quota, { pages: ['d1/8'] }));
+    const db2 = testEnv.authenticatedContext('l2', { email: 'l2@test.com', email_verified: true }).firestore();
+    await assertSucceeds(setDoc(doc(db2, 'users/l2/documents/d1/pages', '250'), page));
+  });
+
 });

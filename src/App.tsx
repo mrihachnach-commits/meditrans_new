@@ -9,7 +9,7 @@ import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { PDFDocument } from 'pdf-lib';
-import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent } from './services/geminiService';
+import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
@@ -22,11 +22,13 @@ import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './ser
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
 import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
-import { AdminPanelModal } from './components/AdminPanelModal';
+// Trang quản trị chỉ tải khi Level 4–5 mở (giảm dung lượng tải cho thành viên)
+const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
 import { LayoutTranslatePanel } from './components/LayoutTranslatePanel';
 import { usePinchZoom, PINCH_TOUCH_CLASS } from './hooks/usePinchZoom';
 import { buildPageMarkdown } from './services/layoutTranslationService';
 import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments } from './utils/translateBoost';
+import { maskKey, capsFor, levelName, detectProviderFromKey, cloudPageKey } from './services/levels';
 import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
 const PDFJS_VERSION = '3.11.174';
@@ -128,8 +130,19 @@ import {
   BookOpen,
   Sparkles,
   Play,
-  LayoutTemplate
+  LayoutTemplate,
+  Gauge,
+  Info,
 } from 'lucide-react';
+import {
+  canTranslatePages,
+  recordDailyUsage,
+  useDailyUsage,
+  DAILY_LIMIT_NORMAL,
+  DAILY_LIMIT_LAYOUT,
+  DAILY_LIMIT_SUMMARY,
+  type TranslationUsageType,
+} from './services/usageTracker';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -179,6 +192,7 @@ import {
   arrayUnion,
   arrayRemove
 } from './firebase';
+import { sendPasswordResetEmail } from 'firebase/auth';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -206,13 +220,13 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 
       return (
         <div className="h-screen flex flex-col items-center justify-center bg-slate-50 p-8 text-center">
-          <div className="bg-white p-8 rounded-3xl shadow-xl border border-slate-100 max-w-md">
+          <div className="bg-white p-8 rounded-2xl shadow-xl border border-slate-100 max-w-md">
             <AlertCircle className="w-16 h-16 text-rose-500 mx-auto mb-6" />
-            <h2 className="text-2xl font-display font-bold text-slate-800 mb-4">Rất tiếc!</h2>
+            <h2 className="text-2xl font-display font-semibold text-slate-800 mb-4">Đã xảy ra lỗi</h2>
             <p className="text-slate-500 mb-8">{errorMessage}</p>
             <button 
               onClick={() => window.location.reload()}
-              className="w-full py-4 bg-indigo-600 text-white rounded-full font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95"
+              className="w-full py-4 bg-indigo-600 text-white rounded-full font-semibold shadow-lg hover:bg-indigo-700 transition active:scale-[0.98]"
             >
               Tải lại trang
             </button>
@@ -359,13 +373,13 @@ const TranslationMarkdown = memo(({ content, page, isStreaming, onCancel, fontSi
 
       {isStreaming && (
         <div className="mt-6 p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100/50 flex flex-col gap-3">
-          <div className="flex items-center gap-2 text-indigo-600 font-bold text-xs animate-pulse">
+          <div className="flex items-center gap-2 text-indigo-600 font-semibold text-xs animate-pulse">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Đang dịch nội dung y khoa...</span>
           </div>
           <button 
             onClick={onCancel}
-            className="w-fit px-4 py-2 bg-white text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-rose-50 hover:text-rose-600 transition-all border border-slate-200 shadow-sm flex items-center gap-2"
+            className="w-fit px-4 py-2 bg-white text-slate-600 rounded-xl text-[10px] font-semibold hover:bg-rose-50 hover:text-rose-600 transition border border-slate-200 shadow-sm flex items-center gap-2"
           >
             <Square className="w-3 h-3 fill-current" />
             Dừng dịch
@@ -411,16 +425,61 @@ export default function App() {
   // Lưu bản dịch 1 trang lên Firestore: bỏ qua khi nội dung y hệt lần trước, im lặng khi hết hạn mức ghi miễn phí
   // (bản dịch vẫn nằm trong đệm IndexedDB trên máy)
   // v10.3: chỉ chủ tài liệu (hoặc admin) mới ghi được — người xem tài liệu được chia sẻ trước đây bị permission-denied mỗi trang
-  const userRoleRef = useRef<'admin' | 'user' | null>(null);
-  const savePageToCloud = useCallback((ownerId: string, docId: string, page: number, content: string) => {
+  const userRoleRef = useRef<'admin' | 'deputy' | 'user' | null>(null);
+  // Cấp hiệu lực hiện tại (cập nhật ở dưới) — Level 1 chỉ lưu online 5 trang cho cả tài khoản
+  const effectiveLevelRef = useRef<number>(1);
+  const cloudLimitNoticeRef = useRef<string>('');
+  // Level 1: danh sách trang đã dùng suất lưu online (users/{uid}/cloudQuota/pages.pages, tối đa 5 cho cả tài khoản)
+  const [cloudKeys, setCloudKeys] = useState<string[] | null>(null);
+  const cloudKeysRef = useRef<string[] | null>(null);
+  useEffect(() => { cloudKeysRef.current = cloudKeys; }, [cloudKeys]);
+  const reserveCloudSlot = useCallback(async (docId: string, page: number): Promise<boolean> => {
+    const level = effectiveLevelRef.current;
+    const limit = capsFor(level).cloudSavePages;
+    if (!Number.isFinite(limit)) return true;
+    const uid = auth.currentUser?.uid;
+    if (!uid) return false;
+    const key = cloudPageKey(docId, page);
+    let keys = cloudKeysRef.current;
+    if (!keys) {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid, 'cloudQuota', 'pages'));
+        keys = snap.exists() && Array.isArray(snap.data().pages) ? (snap.data().pages as string[]) : [];
+      } catch { keys = []; }
+      cloudKeysRef.current = keys; setCloudKeys(keys);
+    }
+    if (keys.includes(key)) return true;
+    if (keys.length >= limit) {
+      // Trang vẫn dịch và lưu đệm trên máy này, chỉ không lưu lên tài khoản
+      if (cloudLimitNoticeRef.current !== docId) {
+        cloudLimitNoticeRef.current = docId;
+        window.dispatchEvent(new CustomEvent('meditran:cloud-limit', { detail: { limit } }));
+      }
+      return false;
+    }
+    const next = [...keys, key];
+    cloudKeysRef.current = next; setCloudKeys(next);
+    try {
+      await setDoc(doc(db, 'users', uid, 'cloudQuota', 'pages'), { pages: arrayUnion(key), updatedAt: serverTimestamp() }, { merge: true });
+      return true;
+    } catch (e) {
+      console.warn('[CloudQuota] Không ghi được suất lưu online:', e);
+      cloudKeysRef.current = keys; setCloudKeys(keys);
+      return false;
+    }
+  }, []);
+  const isPageCloudSaved = (docId: string | null, page: number) =>
+    !docId || effectiveLevelRef.current >= 2 || !!cloudKeys?.includes(cloudPageKey(docId, page));
+  const savePageToCloud = useCallback(async (ownerId: string, docId: string, page: number, content: string) => {
     if (auth.currentUser?.uid !== ownerId && userRoleRef.current !== 'admin') return;
+    if (!(await reserveCloudSlot(docId, page))) return;
     guardedWrite(
       () => setDoc(doc(db, 'users', ownerId, 'documents', docId, 'pages', page.toString()), {
         content, status: 'success', updatedAt: serverTimestamp()
       }, { merge: true }),
       `page/${ownerId}/${docId}/${page}`, content,
     ).catch(console.error);
-  }, []);
+  }, [reserveCloudSlot]);
 
   useEffect(() => {
     const onQuota = () => showToast('Firebase đã hết hạn mức ghi miễn phí hôm nay. Bản dịch vẫn được lưu trên máy này; đồng bộ lên tài khoản sẽ tự chạy lại sau khi hạn mức được đặt lại (khoảng 15:00 giờ Việt Nam).', 'info');
@@ -510,6 +569,9 @@ export default function App() {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [showApiSettings, setShowApiSettings] = useState(false);
+  const [showKeyGuide, setShowKeyGuide] = useState(false);
+  const [bulkKeysText, setBulkKeysText] = useState('');
+  const [isBulkAdding, setIsBulkAdding] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [proxyMaxConcurrentInput, setProxyMaxConcurrentInput] = useState<string>(String(DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent));
@@ -540,9 +602,11 @@ export default function App() {
     return !!val && !isKnownGeminiPrefix(val);
   };
 
-  const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, level: number) => {
-    if (!k || k.disabled) return false;
-    if (level >= 2) return k.id === 'system_proxy' || !!(k.value || '').trim();
+  const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean; levelLocked?: boolean }, level: number) => {
+    if (!k || k.disabled || k.levelLocked) return false;
+    // Level 3+: key của mọi hệ thống. Level 2: nhiều key Gemini miễn phí + key hệ thống (qua máy chủ).
+    if (level >= 3) return k.id === 'system_proxy' || !!(k.value || '').trim();
+    if (level === 2) return k.id === 'system_proxy' || (!!(k.value || '').trim() && !isKeyShopAIKey(k));
     // Tài khoản Level 1 dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố) qua Gemini 3.1 Flash-Lite
     if (k.isSystem || k.id === 'system_proxy') return false;
     return !!(k.value || '').trim() && !isKeyShopAIKey(k);
@@ -637,7 +701,7 @@ export default function App() {
           console.warn(`Error resetting key ${k.id}`, err);
         }
       }));
-      showToast(`Đã khôi phục trạng thái hoạt động cho ${count} API Key thành công!`, 'success');
+      showToast(`Đã khôi phục trạng thái hoạt động cho ${count} API Key`, 'success');
     } catch (e: any) {
       showToast("Lỗi khi khôi phục trạng thái key: " + (e?.message || ""), 'error');
     } finally {
@@ -655,27 +719,27 @@ export default function App() {
     return () => clearInterval(t);
   }, [showSettings, showApiSettings]);
 
-  const keyLabel = (k: any) => k.id === 'system_proxy' ? k.name : `${k.name} (…${String(k.value || '').trim().slice(-4)})`;
+  const keyLabel = (k: any) => k.id === 'system_proxy' ? k.name : `${k.name} (${maskKey(k.value)})`;
 
   const renderActiveKeyInfo = () => {
     const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()));
     const sysOff = effectiveUserLevel >= 2 ? userKeys.find(k => k.id === 'system_proxy' && k.disabled) : undefined;
-    const lockedProxyCount = effectiveUserLevel < 2 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
+    const lockedProxyCount = effectiveUserLevel < 3 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
     const errors = usable.filter(k => k.status === 'error').length;
     const primary = usable.find(k => k.id === selectedKeyId) || usable.find(k => k.status !== 'error') || usable[0];
     const lastRec = lastOkKey ? usable.find(k => (k.id === 'system_proxy' ? 'system_proxy' : (k.value || '').trim()) === lastOkKey) : undefined;
     return (
       <div className="space-y-1 pt-1 text-[10.5px] text-slate-600">
         <p>
-          <span className="font-bold text-slate-700">Key ưu tiên:</span>{' '}
+          <span className="font-semibold text-slate-700">Key ưu tiên:</span>{' '}
           {primary ? <span className="font-mono text-indigo-700">{keyLabel(primary)}</span> : <span className="italic text-slate-400">chưa có</span>}
-          {primary?.status === 'error' && <span className="ml-1 text-rose-600 font-bold">(đang lỗi)</span>}
+          {primary?.status === 'error' && <span className="ml-1 text-rose-600 font-semibold">(đang lỗi)</span>}
         </p>
         <p>
-          <span className="font-bold text-slate-700">Vừa dịch thành công bằng:</span>{' '}
+          <span className="font-semibold text-slate-700">Vừa dịch thành công bằng:</span>{' '}
           {lastRec ? (
             <span className="inline-flex items-center gap-1 font-mono text-emerald-700">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>{keyLabel(lastRec)}
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>{keyLabel(lastRec)}
             </span>
           ) : <span className="italic text-slate-400">chưa có lượt dịch nào trong phiên này</span>}
         </p>
@@ -685,11 +749,11 @@ export default function App() {
             : `${usable.length} API Key khả dụng${errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.`}
         </p>
         {sysOff && (
-          <p className="text-slate-500">⏸ Key hệ thống đang được quản trị viên tạm tắt — không dùng để dịch.</p>
+          <p className="text-slate-500">Key hệ thống đang được quản trị viên tạm tắt — không dùng để dịch.</p>
         )}
         {lockedProxyCount > 0 && (
           <p className="text-amber-700">
-            🔒 {lockedProxyCount} key Proxy cần tài khoản Level 2 trở lên để kích hoạt.
+            {lockedProxyCount} key Proxy cần tài khoản Level 3 trở lên để kích hoạt.
           </p>
         )}
       </div>
@@ -883,7 +947,7 @@ export default function App() {
           showToast(`Đã lập dự thảo bảng thuật ngữ (${lines.length} thuật ngữ). Mở Cài đặt \u2192 Bảng thuật ngữ để xem và bấm Duyệt trước khi dùng cho bản dịch.`, 'info');
         }
       } catch (e: any) {
-        console.warn('[MediTrans] Lập bảng thuật ngữ tài liệu thất bại:', e);
+        console.warn('[MediTran] Lập bảng thuật ngữ tài liệu thất bại:', e);
         if (force) showToast(`Chưa lập được bảng thuật ngữ: ${e?.message || e}`, 'error');
       } finally {
         setDocGlossaryBusy(null);
@@ -927,9 +991,9 @@ export default function App() {
 
   // Helper to get full folder path
   const getFolderPath = (folderId: string | null): string => {
-    if (!folderId) return 'Root';
+    if (!folderId) return 'Của tôi';
     const folder = allFolders.find(f => f.id === folderId);
-    if (!folder) return 'Unknown';
+    if (!folder) return 'Không rõ';
     
     const path = [folder.name];
     let currentParentId = folder.parentId;
@@ -1040,7 +1104,7 @@ export default function App() {
       const url = URL.createObjectURL(localFile);
       setFileUrl(url);
       
-      dlog(`[MediTrans AI] Loading local PDF: ${localFile.name}`);
+      dlog(`[MediTran] Loading local PDF: ${localFile.name}`);
 
       const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
         url,
@@ -1250,7 +1314,7 @@ export default function App() {
   const CACHE_SIZE_LIMIT = 8; // Keep last 8 pages in memory for instant switching
 
   const [isAuthReady, setIsAuthReady] = useState(false);
-  const [userRole, setUserRole] = useState<'admin' | 'user' | null>(null);
+  const [userRole, setUserRole] = useState<'admin' | 'deputy' | 'user' | null>(null);
   useEffect(() => { userRoleRef.current = userRole; }, [userRole]);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [allUsers, setAllUsers] = useState<any[]>([]);
@@ -1259,10 +1323,38 @@ export default function App() {
   const [systemShopAiKeys, setSystemShopAiKeys] = useState<SystemShopAiKey[]>([]);
   const [userKeysMap, setUserKeysMap] = useState<Record<string, { freeCount: number; shopAiCount: number }>>({});
 
+  // Level 5 = Quản trị viên, Level 4 = Quản trị phụ, Level 1–3 = thành viên (xem services/levels.ts)
   const effectiveUserLevel = useMemo(() => {
-    if (userRole === 'admin') return 3;
+    if (userRole === 'admin') return 5;
+    if (userRole === 'deputy') return 4;
     return getEffectiveUserLevel(currentUserProfile);
   }, [userRole, currentUserProfile]);
+  const isStaff = effectiveUserLevel >= 4;
+  const isFullAdmin = effectiveUserLevel >= 5;
+  useEffect(() => { effectiveLevelRef.current = effectiveUserLevel; }, [effectiveUserLevel]);
+  // Level 1: nạp số trang đã lưu online để hiển thị hạn mức (đổi tài khoản → nạp lại)
+  useEffect(() => {
+    cloudKeysRef.current = null; setCloudKeys(null);
+    if (!user || effectiveUserLevel >= 2) return;
+    getDoc(doc(db, 'users', user.uid, 'cloudQuota', 'pages'))
+      .then(snap => { const k = snap.exists() && Array.isArray(snap.data().pages) ? (snap.data().pages as string[]) : []; cloudKeysRef.current = k; setCloudKeys(k); })
+      .catch(() => { /* chưa đọc được: lần lưu đầu sẽ thử lại */ });
+  }, [user?.uid, effectiveUserLevel]);
+  useEffect(() => {
+    const onLimit = (e: Event) => {
+      const limit = (e as CustomEvent).detail?.limit ?? 20;
+      showToast(`Tài khoản Level 1 đã dùng hết ${limit} trang lưu online (dùng thử). Trang mới vẫn dịch bình thường nhưng chỉ lưu trên máy này và sẽ mất khi đổi máy hoặc xoá dữ liệu trình duyệt. Nâng cấp lên Level 2 để lưu toàn bộ bản dịch vào tài khoản.`, 'info');
+    };
+    window.addEventListener('meditran:cloud-limit', onLimit);
+    return () => window.removeEventListener('meditran:cloud-limit', onLimit);
+  }, []);
+  const levelCaps = capsFor(effectiveUserLevel);
+  // Số luồng không vượt mức của cấp (Level 1: 2 luồng cố định; Level 2+: tuỳ chỉnh tới trần của cấp)
+  useEffect(() => {
+    if (getProxyMaxConcurrent() > levelCaps.maxThreads) setProxyMaxConcurrent(levelCaps.maxThreads);
+  }, [levelCaps.maxThreads]);
+
+  const dailyQuota = useDailyUsage(user?.uid, effectiveUserLevel);
 
   useEffect(() => {
     localStorage.setItem('mediTrans_selectedEngine', selectedEngine);
@@ -1331,7 +1423,7 @@ export default function App() {
       if (snap.exists()) {
         const d = snap.data() as Partial<ProxyEngineConfig>;
         const maxConc = Number.isFinite(Number(d.maxConcurrent))
-          ? Math.max(1, Math.min(200, Math.round(Number(d.maxConcurrent))))
+          ? Math.max(1, Math.min(capsFor(effectiveUserLevel).maxThreads, Math.round(Number(d.maxConcurrent))))
           : DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent;
         const cfg: ProxyEngineConfig = {
           provider: String(d.provider || DEFAULT_PROXY_ENGINE_CONFIG.provider),
@@ -1376,7 +1468,7 @@ export default function App() {
       : DEFAULT_PROXY_ENGINE_CONFIG.baseUrl;
     const inferredProvider = (patch.provider || '').trim() || (validBaseUrl ? detectProvider(validBaseUrl).id : 'shopaikey') || 'custom';
     const maxConc = Number.isFinite(Number(merged.maxConcurrent))
-      ? Math.max(1, Math.min(200, Math.round(Number(merged.maxConcurrent))))
+      ? Math.max(1, Math.min(capsFor(effectiveUserLevel).maxThreads, Math.round(Number(merged.maxConcurrent))))
       : DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent;
     const normalized: ProxyEngineConfig = {
       provider: inferredProvider.slice(0, 64),
@@ -1436,6 +1528,10 @@ export default function App() {
   const [showApiKeys, setShowApiKeys] = useState(false);
   
   const [ownedKeys, setOwnedKeys] = useState<any[]>([]);
+  // Level 3+: key của từng hệ thống gọi đúng điểm gọi của hệ thống đó
+  useEffect(() => {
+    setKeyEndpoints(effectiveUserLevel >= 3 ? ownedKeys : []);
+  }, [ownedKeys, effectiveUserLevel]);
   const [sharedKeys, setSharedKeys] = useState<any[]>([]);
   const [isOwnedKeysLoaded, setIsOwnedKeysLoaded] = useState(false);
   const [isSharedKeysLoaded, setIsSharedKeysLoaded] = useState(false);
@@ -1502,6 +1598,14 @@ export default function App() {
       }
     }
 
+    // Level 1 chỉ được dùng 1 key Gemini miễn phí (key cũ nhất); các key thừa bị khoá (kể cả khi thêm lách giao diện)
+    if (effectiveUserLevel < 2) {
+      const ms = (k: any) => (typeof k?.createdAt?.toMillis === 'function' ? k.createdAt.toMillis() : Date.parse(String(k?.createdAt || '')) || 0);
+      const own = combined.filter(k => !k.isSystem && k.id !== 'system_proxy' && (k.value || '').trim()).sort((a, b) => ms(a) - ms(b));
+      const keepId = own[0]?.id;
+      return combined.map(k => (!k.isSystem && k.id !== 'system_proxy' && k.id !== keepId ? { ...k, levelLocked: true } : k));
+    }
+
     return combined;
   }, [ownedKeys, sharedKeys, effectiveUserLevel, systemPool, pendingKeyDeletes]);
 
@@ -1560,7 +1664,7 @@ export default function App() {
       const usableKeys = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel));
       const exists = usableKeys.some(k => k.id === selectedKeyId);
       if ((!selectedKeyId || !exists) && usableKeys.length > 0) {
-        dlog(`[MediTrans AI] Auto-selecting first available key: ${usableKeys[0].name}`);
+        dlog(`[MediTran] Auto-selecting first available key: ${usableKeys[0].name}`);
         setSelectedKeyId(usableKeys[0].id);
       } else if (usableKeys.length === 0 && selectedKeyId) {
         setSelectedKeyId(null);
@@ -1692,6 +1796,24 @@ export default function App() {
           
           dlog(`[Auth] User logged in: ${currentUser.email} (UID: ${currentUser.uid}). Admin check: ${isAdminUser}`);
           
+          // Danh sách đen: email từng bị quản trị viên xóa không được tự đăng ký lại (admin tạo lại sẽ gỡ khỏi danh sách)
+          if (!isAdminUser && currentUser.email && (!userSnap || !userSnap.exists())) {
+            let blacklisted = false;
+            try {
+              const bl = await getDoc(doc(db, 'blacklist', currentUser.email.toLowerCase()));
+              blacklisted = bl.exists();
+            } catch (blErr: any) {
+              console.warn('[Auth] Không đọc được blacklist:', blErr?.message);
+            }
+            if (blacklisted) {
+              showToast("Tài khoản này đã bị quản trị viên xóa và không thể đăng ký lại.", 'error');
+              await signOut(auth);
+              setUser(null);
+              setIsAuthReady(true);
+              return;
+            }
+          }
+
           if (!userSnap || !userSnap.exists()) {
             dlog(`[Auth] Creating new user profile for ${currentUser.email}`);
             try {
@@ -1876,49 +1998,23 @@ export default function App() {
     };
   }, [user]);
 
-  // Real-time listener for System ShopAIKeys (Admin only)
-  useEffect(() => {
-    if (!user || userRole !== 'admin') {
-      setSystemShopAiKeys([]);
-      return;
+  // Số key của từng thành viên (Level 4–5) — lấy từ máy chủ, KHÔNG đọc giá trị key của ai
+  const fetchUserKeysMap = useCallback(async () => {
+    if (!user || !isStaff) { setUserKeysMap({}); return; }
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/admin/user-keys?summary=1', { headers: { Authorization: `Bearer ${token}` } });
+      if (r.ok) setUserKeysMap((await r.json())?.map || {});
+    } catch (err) {
+      console.warn("User keys map fetch error:", err);
     }
-    const q = query(collection(db, 'systemShopAiKeys'));
-    const unsub = onSnapshot(q, (snapshot) => {
-      setSystemShopAiKeys(snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as SystemShopAiKey)));
-    }, (err) => {
-      console.warn("System shopAiKeys listener failed:", err);
-    });
-    return () => unsub();
-  }, [user, userRole]);
-
-  // Real-time listener for userKeysMap (Admin view key counts)
-  useEffect(() => {
-    if (userRole === 'admin' && user) {
-      const unsub = onSnapshot(collection(db, 'apiKeys'), (snapshot) => {
-        const map: Record<string, { freeCount: number; shopAiCount: number }> = {};
-        snapshot.docs.forEach(docSnap => {
-          const d = docSnap.data();
-          const ownerId = d.ownerId;
-          if (!ownerId) return;
-          if (!map[ownerId]) map[ownerId] = { freeCount: 0, shopAiCount: 0 };
-          // Dùng cùng quy tắc với isKeyShopAIKey (key engine='gemini' hoặc tiền tố Gemini là Gemini Free; còn lại là Proxy)
-          const isShop = isKeyShopAIKey({ value: d.value, engine: d.engine });
-          if (isShop) {
-            map[ownerId].shopAiCount++;
-          } else {
-            map[ownerId].freeCount++;
-          }
-        });
-        setUserKeysMap(map);
-      }, (err) => {
-        console.warn("User keys map listener error:", err);
-      });
-      return () => unsub();
-    }
-  }, [userRole, user]);
+  }, [user, isStaff]);
+  useEffect(() => { fetchUserKeysMap(); }, [fetchUserKeysMap]);
 
   const updateUserLevelAndDuration = async (targetUid: string, level: number, durationDays?: number | null) => {
-    if (userRole !== 'admin' || !user) return;
+    if (!isStaff || !user) return;
+    // Level 1–3 cho thành viên; Level 4/5 đặt qua vai trò (chỉ Quản trị viên)
+    level = Math.min(3, Math.max(1, Math.floor(level) || 1));
     try {
       let levelExpiresAt: string | null = null;
       if (durationDays && durationDays > 0) {
@@ -1930,11 +2026,11 @@ export default function App() {
       }
 
       const userRef = doc(db, 'users', targetUid);
-      await setDoc(userRef, {
+      await updateDoc(userRef, {
         level,
         levelExpiresAt,
         updatedAt: serverTimestamp()
-      }, { merge: true });
+      });
 
       setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, level, levelExpiresAt } : u));
       showToast(`Đã cập nhật Level ${level} cho tài khoản (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`, 'success');
@@ -1976,13 +2072,14 @@ export default function App() {
     const userEmail = user?.email?.trim().toLowerCase();
     // v10.3: không phụ thuộc isLocalOnly (mở file cục bộ từng làm ẩn key được chia sẻ);
     // chia sẻ theo email chỉ có hiệu lực khi email đã xác minh (rules) → chưa xác minh thì không truy vấn
-    if (!user || !userEmail || !user.emailVerified) {
+    // Bảo mật: đã tắt chia sẻ giá trị key giữa các tài khoản (key chỉ chủ sở hữu đọc được)
+    if (true || !user || !userEmail || !user.emailVerified) {
       setSharedKeys([]);
       setIsSharedKeysLoaded(true);
       return;
     }
     
-    dlog(`[MediTrans] Listening for shared keys for: ${userEmail}`);
+    dlog(`[MediTran] Listening for shared keys for: ${userEmail}`);
     const q = query(
       collection(db, 'apiKeys'), 
       where('sharedWith', 'array-contains', userEmail)
@@ -1990,7 +2087,7 @@ export default function App() {
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const keys = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      dlog(`[MediTrans] Found ${keys.length} shared keys`);
+      dlog(`[MediTran] Found ${keys.length} shared keys`);
       setSharedKeys(keys);
       setIsSharedKeysLoaded(true);
     }, (error) => {
@@ -2036,14 +2133,14 @@ export default function App() {
         setGoogleOAuthToken(credential.accessToken);
         try {
           await getOrCreateMediTransFolder(credential.accessToken);
-          dlog('[MediTrans] MediTrans AI folder verified/created on Google Drive.');
+          dlog('[MediTran] MediTran folder verified/created on Google Drive.');
         } catch (folderErr) {
-          console.warn('[MediTrans] Could not verify/create MediTrans AI folder on Drive during login:', folderErr);
+          console.warn('[MediTran] Could not verify/create MediTran folder on Drive during login:', folderErr);
         }
       }
 
       setShowAuthModal(false);
-      showToast("Đăng nhập bằng Gmail (Google) thành công!", "success");
+      showToast("Đã đăng nhập bằng Google", "success");
     } catch (error: any) {
       console.error("Google auth failed:", error);
       if (error.code === 'auth/unauthorized-domain') {
@@ -2177,12 +2274,24 @@ export default function App() {
       return;
     }
 
-    const isGoogleFreeKey = effectiveUserLevel < 2 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
+    const isGoogleFreeKey = effectiveUserLevel < 3 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
 
     if (userKeys.some(k => k.ownerId === user.uid && (k.value || '').trim() === trimmedVal)) {
       showToast("Key này đã có trong Kho của bạn.", "info");
       return;
     }
+    // Level 1: chỉ 1 key Gemini miễn phí
+    const ownCount = userKeys.filter(k => k.ownerId === user.uid && !k.isSystem && k.id !== 'system_proxy' && (k.value || '').trim()).length;
+    if (ownCount >= levelCaps.maxFreeKeys) {
+      showToast(`Tài khoản Level ${effectiveUserLevel} chỉ dùng được ${levelCaps.maxFreeKeys} key Gemini miễn phí. Xóa key cũ để thay key mới, hoặc nâng cấp lên Level 2 để dùng nhiều key (tự đảo key khi hết lượt).`, "error");
+      return;
+    }
+    // Level 2: chỉ key Gemini miễn phí (key hệ thống khác từ Level 3)
+    if (effectiveUserLevel < 3 && newKey.engine !== 'gemini' && trimmedVal.startsWith('sk-')) {
+      showToast("Key của các hệ thống khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho tài khoản Level 3 trở lên. Level 2 dùng nhiều key Gemini miễn phí + key hệ thống.", "error");
+      return;
+    }
+    const detected = detectProviderFromKey(trimmedVal);
 
     try {
       const keyData = {
@@ -2190,6 +2299,8 @@ export default function App() {
         ownerEmail: user.email,
         name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free (3.1 Flash-Lite)' : 'Proxy Key'),
         engine: isGoogleFreeKey ? 'gemini' : 'shopaikey',
+        // Level 3+: ghi nhớ nhà cung cấp của key để gọi đúng điểm gọi (OpenRouter, Coarena...)
+        ...(!isGoogleFreeKey && detected.provider !== 'shopaikey' ? { provider: detected.provider } : {}),
         value: trimmedVal,
         status: 'active',
         createdAt: serverTimestamp(),
@@ -2200,7 +2311,7 @@ export default function App() {
       showToast(
         isGoogleFreeKey
           ? "Đã thêm Key Google Gemini miễn phí (dùng qua Gemini 3.1 Flash-Lite)!"
-          : "Đã thêm API Key thành công!",
+          : "Đã thêm API Key",
         "success"
       );
       setIsAddingKey(false);
@@ -2210,6 +2321,60 @@ export default function App() {
       console.error("Failed to add key:", error);
       handleFirestoreError(error, OperationType.CREATE, 'apiKeys');
     }
+  };
+
+  /**
+   * Level 3+: thêm nhiều key một lần, tự nhận diện hệ thống theo dạng key.
+   * Mỗi dòng: "key" hoặc "Tên | key" hoặc "nhà-cung-cấp | key" (vd. "openrouter | sk-or-...").
+   */
+  const handleBulkAddKeys = async () => {
+    if (!user || effectiveUserLevel < 3) return;
+    const known = new Set(['gemini', 'shopaikey', 'openrouter', 'coarena', 'openai', 'deepseek', 'groq', 'together']);
+    const existing = new Set(userKeys.map(k => (k.value || '').trim()));
+    const rows = bulkKeysText.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 100);
+    const items: Array<{ name: string; value: string; provider: string; engine: 'gemini' | 'shopaikey' }> = [];
+    let skipped = 0;
+    for (const row of rows) {
+      const parts = row.split('|').map(x => x.trim());
+      const value = parts[parts.length - 1];
+      const label = parts.length > 1 ? parts[0] : '';
+      if (!value || /\s/.test(value) || value.length < 16 || existing.has(value)) { skipped++; continue; }
+      existing.add(value);
+      const det = detectProviderFromKey(value);
+      const forced = label && known.has(label.toLowerCase()) ? label.toLowerCase() : '';
+      const provider = forced || det.provider;
+      const engine: 'gemini' | 'shopaikey' = provider === 'gemini' ? 'gemini' : 'shopaikey';
+      const name = (label && !forced ? label : `${provider === 'gemini' ? 'Gemini Free' : provider} #${items.length + 1}`).slice(0, 128);
+      items.push({ name, value, provider, engine });
+    }
+    if (items.length === 0) {
+      showToast(skipped ? `Không có key mới hợp lệ (${skipped} dòng trùng hoặc sai định dạng).` : 'Hãy dán ít nhất một key, mỗi key một dòng.', 'info');
+      return;
+    }
+    setIsBulkAdding(true);
+    let ok = 0;
+    for (const it of items) {
+      try {
+        await addDoc(collection(db, 'apiKeys'), {
+          ownerId: user.uid,
+          ownerEmail: user.email,
+          name: it.name,
+          engine: it.engine,
+          ...(it.engine === 'gemini' || it.provider === 'shopaikey' ? {} : { provider: it.provider }),
+          value: it.value,
+          status: 'active',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        ok++;
+      } catch (e) {
+        console.warn('[BulkAddKeys] Không thêm được một key:', (e as any)?.code || e);
+      }
+    }
+    setIsBulkAdding(false);
+    setBulkKeysText('');
+    const byProv = items.reduce((m, it) => ({ ...m, [it.provider]: (m[it.provider] || 0) + 1 }), {} as Record<string, number>);
+    showToast(`Đã thêm ${ok}/${items.length} key (${Object.entries(byProv).map(([p, n]) => `${p}: ${n}`).join(', ')})${skipped ? `, bỏ qua ${skipped} dòng trùng/sai` : ''}.`, ok ? 'success' : 'error');
   };
 
   const handleDeleteKey = async (keyId: string) => {
@@ -2249,6 +2414,10 @@ export default function App() {
   };
 
   const handleShareKey = async () => {
+    showToast('Chia sẻ Key đã bị tắt để bảo mật: Key chỉ chủ sở hữu được xem.', 'info');
+    setShowShareKeyModal(null);
+    return;
+    // eslint-disable-next-line no-unreachable
     if (!user || !showShareKeyModal || !shareKeyEmail.trim()) return;
     const targetEmail = shareKeyEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
@@ -2340,7 +2509,8 @@ export default function App() {
   };
 
   const fetchAllUsers = async () => {
-    if (userRole !== 'admin' || !user) return;
+    if (!isStaff || !user) return;
+    fetchUserKeysMap();
     setIsFetchingUsers(true);
     
     let fetchedUsers: any[] = [];
@@ -2367,7 +2537,7 @@ export default function App() {
       });
       
       setAllUsers(fetchedUsers);
-      dlog(`[MediTrans AI] Directly fetched ${fetchedUsers.length} users from Firestore.`);
+      dlog(`[MediTran] Directly fetched ${fetchedUsers.length} users from Firestore.`);
       
       // Stop here if successful to avoid redundant REST calls that might 403
       setIsFetchingUsers(false);
@@ -2398,7 +2568,7 @@ export default function App() {
             }));
           } else {
             // Case B: Fallback - use data from Backend if Firestore fetch failed
-            dlog(`[MediTrans AI] Using backend list-users as fallback.`);
+            dlog(`[MediTran] Using backend list-users as fallback.`);
             const backendUsers = data.users.map((u: any) => ({
               ...u,
               uid: u.uid || u.localId,
@@ -2422,11 +2592,35 @@ export default function App() {
     }
   };
 
-  const adminChangeUserPassword = (uid: string, email: string) => {};
-  const sendAdminPasswordResetEmail = (email: string) => {};
+  // Đổi mật khẩu trực tiếp (chỉ Level 5, máy chủ kiểm tra lại quyền)
+  const adminChangeUserPassword = async (uid: string, email: string, newPassword: string) => {
+    if (!isFullAdmin || !user) { showToast('Chỉ Quản trị viên (Level 5) mới được đổi mật khẩu.', 'error'); return; }
+    try {
+      const token = await user.getIdToken();
+      const r = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ uid, email, newPassword }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data?.error || `Lỗi ${r.status}`);
+      showToast(`Đã đổi mật khẩu cho ${email}.`, 'success');
+    } catch (e: any) {
+      showToast('Không đổi được mật khẩu: ' + (e?.message || ''), 'error');
+    }
+  };
+  const sendAdminPasswordResetEmail = async (email: string) => {
+    if (!isStaff || !email) return;
+    try {
+      await sendPasswordResetEmail(auth, email);
+      showToast(`Đã gửi email đặt lại mật khẩu tới ${email}.`, 'success');
+    } catch (e: any) {
+      showToast('Không gửi được email đặt lại mật khẩu: ' + (e?.code || e?.message || ''), 'error');
+    }
+  };
 
   const createNewUser = async (userData: any) => {
-    if (userRole !== 'admin' || !user) {
+    if (!isStaff || !user) {
       throw new Error("Bạn không có quyền thực hiện hành động này");
     }
     
@@ -2484,7 +2678,7 @@ export default function App() {
   };
 
   const toggleBlockUser = async (uid: string, email: string, currentBlocked: boolean) => {
-    if (userRole !== 'admin' || !user) return;
+    if (!isStaff || !user) return;
     
     // Don't allow blocking admins
     const isAdminEmail = email?.toLowerCase() === "hoanghiep1296@gmail.com" || 
@@ -2512,8 +2706,10 @@ export default function App() {
 
 
 
-  const updateUserRole = async (uid: string, email: string, newRole: 'user' | 'admin') => {
-    if (userRole !== 'admin' || !user) return;
+  const updateUserRole = async (uid: string, email: string, newRole: 'user' | 'deputy' | 'admin') => {
+    if (!isFullAdmin || !user) { showToast('Chỉ Quản trị viên (Level 5) mới được đổi vai trò.', 'error'); return; }
+    if (newRole === 'admin' && !isPrimaryAdminUser(user)) { showToast('Chỉ quản trị viên chính mới được cấp quyền Quản trị viên (Level 5).', 'error'); return; }
+    if (uid === user.uid) { showToast('Không thể tự đổi vai trò của chính mình.', 'error'); return; }
     
     try {
       await setDoc(doc(db, 'users', uid), {
@@ -2521,7 +2717,7 @@ export default function App() {
         updatedAt: serverTimestamp()
       }, { merge: true });
       
-      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' ? 'Quản trị viên' : 'Thành viên'}`, 'success');
+      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' ? 'Quản trị viên (Level 5)' : newRole === 'deputy' ? 'Quản trị phụ (Level 4)' : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
       console.error("Error updating role:", error);
@@ -2532,7 +2728,8 @@ export default function App() {
 
 
   const deleteUserAccount = async (uid: string, email: string) => {
-    if (userRole !== 'admin' || !user) {
+    if (!isFullAdmin || !user) {
+      showToast('Chỉ Quản trị viên (Level 5) mới được xóa tài khoản.', 'error');
       console.warn("[Admin] Permission denied for delete operation");
       return;
     }
@@ -2665,7 +2862,7 @@ export default function App() {
         availablePages,
         translations
       });
-      showToast("Đã tải xuống tệp Word (.docx) thành công!", "success");
+      showToast("Đã tải tệp Word (.docx)", "success");
     } catch (error: any) {
       console.error("Error generating docx:", error);
       // Fallback to markdown if docx fails
@@ -2803,6 +3000,16 @@ export default function App() {
       }
     }
 
+    // Level 1: hạn mức tóm tắt 20 trang/ngày (đếm theo số trang được tóm tắt)
+    const summaryPages = type === 'page' ? 1 : (contentToSummarize.match(/^--- Trang \d+ ---$/gm) || []).length || 1;
+    if (effectiveUserLevel < 2) {
+      const q = canTranslatePages('summary', summaryPages, user?.uid, effectiveUserLevel);
+      if (!q.allowed || q.maxAllowed < summaryPages) {
+        showToast(q.message || `Hạn mức tóm tắt hôm nay không đủ cho ${summaryPages} trang.`, 'error');
+        return;
+      }
+    }
+
     setTranslationPanelMode('summary');
     setSummaryText('');
     setIsSummarizing(true);
@@ -2824,6 +3031,7 @@ export default function App() {
         fullSummary += chunk;
         setSummaryText(fullSummary);
       }
+      if (effectiveUserLevel < 2 && fullSummary.trim()) recordDailyUsage('summary', summaryPages, user?.uid);
     } catch (error: any) {
       if (error.message !== "Summarization aborted" && error.message !== "Aborted") {
         console.error("Summarization error:", error);
@@ -2880,7 +3088,7 @@ export default function App() {
         summaryText,
         summaryRangeText: rangeText
       });
-      showToast("Đã tải xuống bản tóm tắt (.docx) thành công!", 'success');
+      showToast("Đã tải bản tóm tắt (.docx)", 'success');
     } catch (error) {
       console.error("Lỗi khi tải xuống tóm tắt Word:", error);
       showToast("Không thể tải xuống tóm tắt dạng Word", 'error');
@@ -2961,7 +3169,7 @@ export default function App() {
 
   // Pre-load PDF worker
   useEffect(() => {
-    dlog(`[MediTrans AI] Pre-loading PDF worker v${pdfjs.version}...`);
+    dlog(`[MediTran] Pre-loading PDF worker v${pdfjs.version}...`);
   }, []);
 
   const handleFileSelectFromExplorer = async (fileData: FileData, isAutoRestore = false) => {
@@ -2990,7 +3198,7 @@ export default function App() {
     setFile(null); // We don't have a local File object
 
     try {
-      dlog(`[MediTrans AI] Loading PDF document: ${fileData.name}`);
+      dlog(`[MediTran] Loading PDF document: ${fileData.name}`);
       setCurrentFileName(fileData.name);
       let pdf;
       if (fileData.driveFileId) {
@@ -3079,7 +3287,7 @@ export default function App() {
     loadCachedTranslationsFor([driveFile.name, driveFile.id], gen);
 
     try {
-      dlog(`[MediTrans AI] Opening Google Drive File (No Auto-Save): ${driveFile.name} (${driveFile.id})`);
+      dlog(`[MediTran] Opening Google Drive File (No Auto-Save): ${driveFile.name} (${driveFile.id})`);
       const arrayBuffer = await downloadDriveFileAsArrayBuffer(driveFile.id);
       activeFileBufferRef.current = arrayBuffer;
       activeDriveFileRef.current = driveFile;
@@ -3232,7 +3440,7 @@ export default function App() {
         const url = URL.createObjectURL(selectedFile);
         setFileUrl(url);
         
-        dlog(`[MediTrans AI] Loading PDF: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`);
+        dlog(`[MediTran] Loading PDF: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)`);
 
         const pdf = await loadPdfSafe({ ...PDFJS_SAFE_OPTIONS, // v10.3: tắt eval (CVE-2024-4367)
           url,
@@ -3280,7 +3488,7 @@ export default function App() {
 
     // Bounds check to prevent "Invalid page request"
     if (pageNum < 1 || pageNum > pdfDoc.numPages) {
-      console.warn(`[MediTrans AI] Invalid page request: ${pageNum}. Document has ${pdfDoc.numPages} pages.`);
+      console.warn(`[MediTran] Invalid page request: ${pageNum}. Document has ${pdfDoc.numPages} pages.`);
       return;
     }
 
@@ -3289,7 +3497,7 @@ export default function App() {
     // 1. Instant Cache Check - If we have this page rendered at this zoom, show it immediately!
     const cached = pageCacheRef.current.get(pageNum);
     if (cached && Math.abs(cached.zoom - zoom) < 0.01) {
-      dlog(`[MediTrans] Instant Cache Hit for page ${pageNum}`);
+      dlog(`[MediTran] Instant Cache Hit for page ${pageNum}`);
       const canvas = canvasRef.current;
       const context = canvas.getContext('2d', { alpha: false });
       if (context) {
@@ -3357,7 +3565,7 @@ export default function App() {
       
       if (baseViewport.width * renderScale > MAX_CANVAS_DIMENSION || baseViewport.height * renderScale > MAX_CANVAS_DIMENSION) {
         renderScale = Math.min(MAX_CANVAS_DIMENSION / baseViewport.width, MAX_CANVAS_DIMENSION / baseViewport.height);
-        dlog(`[MediTrans] Đã giới hạn tỉ lệ render cho mobile: ${renderScale}`);
+        dlog(`[MediTran] Đã giới hạn tỉ lệ render cho mobile: ${renderScale}`);
       }
       
       const viewport = page.getViewport({ scale: renderScale });
@@ -3467,7 +3675,7 @@ export default function App() {
                  }).promise;
                }
              } catch (err) {
-               console.warn("[MediTrans] Lazy post-render failed:", err);
+               console.warn("[MediTran] Lazy post-render failed:", err);
              } finally {
                // Crucial for memory: cleanup page resources
                page.cleanup();
@@ -3619,12 +3827,12 @@ export default function App() {
             return finalized;
           }
         } else {
-          dlog(`[MediTrans] Trang ${targetPage}: dùng ảnh (${md.reason}).`);
+          dlog(`[MediTran] Trang ${targetPage}: dùng ảnh (${md.reason}).`);
         }
       } catch (e: any) {
         if (signal.aborted || e?.name === 'AbortError' || e?.message === 'Translation aborted') return null;
         if (started) throw e;
-        console.warn(`[MediTrans] Dịch theo lớp chữ thất bại ở trang ${targetPage}, chuyển sang đọc ảnh:`, e);
+        console.warn(`[MediTran] Dịch theo lớp chữ thất bại ở trang ${targetPage}, chuyển sang đọc ảnh:`, e);
       }
     }
 
@@ -3767,10 +3975,23 @@ export default function App() {
         return;
       }
 
+      const activeEngine = engine || selectedEngine;
+      const usageType: TranslationUsageType = activeEngine === 'gemini-3.6-flash' ? 'advanced' : 'normal';
+      if (effectiveUserLevel < 2) {
+        const quotaCheck = canTranslatePages(usageType, 1, user?.uid, effectiveUserLevel);
+        if (!quotaCheck.allowed) {
+          showToast(quotaCheck.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày. Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+          setIsTranslating(false);
+          setActiveTranslation(null);
+          translatingPagesRef.current.delete(targetPage);
+          return;
+        }
+      }
+
       const content = await performTranslation(
         targetPage, 
         controller.signal, 
-        engine || selectedEngine,
+        activeEngine,
         (text) => {
           if (currentPageRef.current === targetPage) {
             setActiveTranslation({ page: targetPage, content: text, status: 'loading' });
@@ -3779,6 +4000,9 @@ export default function App() {
       );
 
       if (content !== null) {
+        if (effectiveUserLevel < 2) {
+          recordDailyUsage(usageType, 1, user?.uid);
+        }
         const finalResult = { content, status: 'success' as const };
         if (fileIdRef.current === currentFileId) {
           autoFailedPagesRef.current.delete(targetPage);
@@ -3810,11 +4034,17 @@ export default function App() {
         setIsTranslating(false);
       }
     }
-  }, [currentPage, user, fileId, fileOwnerId, pdfDoc, performTranslation, activeKeyFolder, hasValidKeysForFolder, effectiveUserLevel]); // v10.3: thêm fileOwnerId (tránh ghi vào chủ cũ)
+  }, [currentPage, user, fileId, fileOwnerId, pdfDoc, performTranslation, activeKeyFolder, hasValidKeysForFolder, effectiveUserLevel, selectedEngine]); // v10.3: thêm fileOwnerId (tránh ghi vào chủ cũ)
 
   const preTranslatePage = useCallback(async (pageNum: number, signal: AbortSignal, engine?: TranslationEngine) => {
     if (!pdfDoc || pageNum > numPages || translatingPagesRef.current.has(pageNum)) return;
     if (!hasValidKeysForFolder(activeKeyFolder)) return;
+    const activeEngine = engine || selectedEngine;
+    const usageType: TranslationUsageType = activeEngine === 'gemini-3.6-flash' ? 'advanced' : 'normal';
+    if (effectiveUserLevel < 2) {
+      const quotaCheck = canTranslatePages(usageType, 1, user?.uid, effectiveUserLevel);
+      if (!quotaCheck.allowed) return;
+    }
     // v10.3: ghi nhớ tài liệu lúc bắt đầu — kết quả về muộn sau khi đổi tài liệu bị bỏ
     const startFileGen = fileIdRef.current;
     
@@ -3835,6 +4065,9 @@ export default function App() {
       );
 
       if (content !== null && fileIdRef.current === startFileGen) {
+        if (effectiveUserLevel < 2) {
+          recordDailyUsage(usageType, 1, user?.uid);
+        }
         const finalResult = { content, status: 'success' as const };
         autoFailedPagesRef.current.delete(pageNum);
         setTranslations(prev => ({ ...prev, [pageNum]: finalResult }));
@@ -3857,7 +4090,7 @@ export default function App() {
     } finally {
       if (fileIdRef.current === startFileGen) translatingPagesRef.current.delete(pageNum);
     }
-  }, [pdfDoc, numPages, user, fileId, fileOwnerId, performTranslation]);
+  }, [pdfDoc, numPages, user, fileId, fileOwnerId, performTranslation, effectiveUserLevel, selectedEngine]);
 
   useEffect(() => {
     if (pdfDoc && autoTranslate) {
@@ -3887,7 +4120,9 @@ export default function App() {
       // We allow space for the current page + the lookahead pool.
       // Proxy Engine / key hệ thống: điều tiết qua ProxyGate
       const svcKeys: number = ((translationService.current as any)?.apiKeys || []).length || 1;
-      const MAX_CONCURRENT_PRE_TRANSLATION = (translationService.current as any)?.usesProxy?.() ? Math.min(8, Math.max(2, getProxyMaxConcurrent())) : Math.min(5, 1 + svcKeys);
+      const MAX_CONCURRENT_PRE_TRANSLATION = effectiveUserLevel < 2
+        ? levelCaps.maxThreads // Level 1: tối đa 2 luồng
+        : (translationService.current as any)?.usesProxy?.() ? Math.min(8, Math.max(2, getProxyMaxConcurrent())) : Math.min(5, 1 + svcKeys);
       const currentConcurrency = translatingPagesRef.current.size;
       const spaceLeft = MAX_CONCURRENT_PRE_TRANSLATION - currentConcurrency;
 
@@ -3954,22 +4189,42 @@ export default function App() {
       return;
     }
 
+    const activeBulkEngine = engine || selectedEngine;
+    const bulkUsageType: TranslationUsageType = activeBulkEngine === 'gemini-3.6-flash' ? 'advanced' : 'normal';
+    if (effectiveUserLevel < 2) {
+      const quotaCheck = canTranslatePages(bulkUsageType, pagesToTranslate.length, user?.uid, effectiveUserLevel);
+      if (!quotaCheck.allowed) {
+        if (bulkAbortControllerRef.current === controller) {
+          bulkAbortControllerRef.current = null;
+        }
+        setIsBulkTranslating(false);
+        setBulkTranslateStatus('idle');
+        showToast(quotaCheck.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày. Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+        return;
+      }
+      if (quotaCheck.maxAllowed < pagesToTranslate.length) {
+        if (quotaCheck.message) showToast(quotaCheck.message, 'info');
+        pagesToTranslate.splice(quotaCheck.maxAllowed);
+      }
+    }
+
     const totalToTranslate = pagesToTranslate.length;
     let newlyCompletedCount = 0;
     
     const usesProxyService = effectiveUserLevel >= 2 && Boolean((translationService.current as any)?.usesProxy?.());
     let concurrentLimit = 4;
     if (effectiveUserLevel < 2) {
-      concurrentLimit = 3;
+      concurrentLimit = levelCaps.maxThreads; // Level 1: 2 luồng cùng lúc
     } else if (usesProxyService) {
       // Proxy Engine / Key hệ thống: đi qua ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
       concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     } else {
       // Google Gemini Free: 2 trang mỗi key (tối đa 8) để tránh 429
       const googleKeys = userKeys.filter(k => !isKeyShopAIKey(k) && k.status !== 'error' && k.value?.trim()).length || 1;
-      concurrentLimit = Math.min(8, Math.max(2, googleKeys * 2));
+      // Level 2+: theo số luồng người dùng tuỳ chỉnh, nhưng không quá 2 trang/key để tránh 429
+      concurrentLimit = Math.max(1, Math.min(getProxyMaxConcurrent(), levelCaps.maxThreads, Math.max(2, googleKeys * 2)));
     }
-    dlog(`[MediTrans] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
+    dlog(`[MediTran] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
 
     // Hàng đợi liên tục (trang nào xong thì lấy trang tiếp) thay vì chạy theo mẻ phải chờ trang chậm nhất
     const bulkQueue = [...pagesToTranslate];
@@ -3992,7 +4247,7 @@ export default function App() {
           let content = await performTranslation(
             pageNum, 
             signal, 
-            engine || selectedEngine,
+            activeBulkEngine,
             (text) => {
               if (currentPageRef.current === pageNum) {
                 setActiveTranslation({ page: pageNum, content: text, status: 'loading' });
@@ -4005,12 +4260,15 @@ export default function App() {
           if (content === null && !signal.aborted) {
             await new Promise(r => setTimeout(r, 1500));
             if (!signal.aborted) {
-              dlog(`[MediTrans] Auto-retrying page ${pageNum} in bulk mode...`);
-              content = await performTranslation(pageNum, signal, engine || selectedEngine);
+              dlog(`[MediTran] Auto-retrying page ${pageNum} in bulk mode...`);
+              content = await performTranslation(pageNum, signal, activeBulkEngine);
             }
           }
 
           if (content !== null && !signal.aborted && fileIdRef.current === bulkFileGen) {
+            if (effectiveUserLevel < 2) {
+              recordDailyUsage(bulkUsageType, 1, user?.uid);
+            }
             const finalResult = { content, status: 'success' as const };
             setTranslations(prev => ({ ...prev, [pageNum]: finalResult }));
             newlyCompletedCount++;
@@ -4041,6 +4299,14 @@ export default function App() {
     };
     await Promise.all(Array.from({ length: Math.min(concurrentLimit, bulkQueue.length) }, async () => {
       while (bulkQueue.length && !signal.aborted) {
+        if (effectiveUserLevel < 2) {
+          const checkNext = canTranslatePages(bulkUsageType, 1, user?.uid, effectiveUserLevel);
+          if (!checkNext.allowed) {
+            bulkQueue.length = 0;
+            showToast(checkNext.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày.', 'error');
+            break;
+          }
+        }
         const pageNum = bulkQueue.shift()!;
         await processPage(pageNum, launchIdx < concurrentLimit ? launchIdx++ : 0);
       }
@@ -4065,7 +4331,7 @@ export default function App() {
 
   useEffect(() => {
     if (user && fileId && fileOwnerId) {
-      dlog(`[MediTrans] Listening for translations for document: ${fileId} owned by: ${fileOwnerId}`);
+      dlog(`[MediTran] Listening for translations for document: ${fileId} owned by: ${fileOwnerId}`);
       const q = query(collection(db, 'users', fileOwnerId, 'documents', fileId, 'pages'));
       const unsubscribe = onSnapshot(q, (snapshot) => {
         const remoteTranslations: TranslationState = {};
@@ -4104,18 +4370,18 @@ export default function App() {
   useEffect(() => {
     // Wait for keys to load if we have a user
     if (user && isKeysLoading) {
-      dlog(`[MediTrans AI] Postponing key sync - waiting for Vault keys to load...`);
+      dlog(`[MediTran] Postponing key sync - waiting for Vault keys to load...`);
       return;
     }
 
     const currentEngineType = selectedEngine.startsWith('gemini') ? 'gemini' : selectedEngine;
     
     // Enhanced logging for diagnostics
-    dlog(`[MediTrans AI] Syncing keys for engine: ${selectedEngine}. UserKeys count: ${userKeys.length}`);
+    dlog(`[MediTran] Syncing keys for engine: ${selectedEngine}. UserKeys count: ${userKeys.length}`);
     
     // Enhanced logging for chuyển đổi key
     if (userKeys.length > 0) {
-      dlog(`[MediTrans AI] Processing Vault Keys:`, userKeys.map(k => ({ id: k.id, name: k.name, engine: k.engine })));
+      dlog(`[MediTran] Processing Vault Keys:`, userKeys.map(k => ({ id: k.id, name: k.name, engine: k.engine })));
     }
     
     // 1. Build list of keys from vault filtered by activeKeyFolder
@@ -4138,7 +4404,7 @@ export default function App() {
         primaryKey = vaultKey.value.trim();
         selectedVaultKeyName = vaultKey.name;
         allKeys.push(primaryKey);
-        dlog(`[MediTrans AI] Selected primary key from vault (${activeKeyFolder}): ${vaultKey.name}`);
+        dlog(`[MediTran] Selected primary key from vault (${activeKeyFolder}): ${vaultKey.name}`);
       }
     }
 
@@ -4164,7 +4430,7 @@ export default function App() {
 
       const otherVaultKeys = [...otherActiveKeys, ...otherFallbackKeys];
       if (otherVaultKeys.length > 0) {
-        dlog(`[MediTrans AI] Found ${otherVaultKeys.length} additional compatible keys in folder '${activeKeyFolder}'`);
+        dlog(`[MediTran] Found ${otherVaultKeys.length} additional compatible keys in folder '${activeKeyFolder}'`);
       }
       allKeys = [...allKeys, ...otherVaultKeys];
     }
@@ -4202,9 +4468,9 @@ export default function App() {
     // Enhanced logging for diagnostics
     const vaultKeyCount = allKeys.filter(k => userKeys.some(vk => vk.value === k)).length;
     if (allKeys.length > 0) {
-      dlog(`[MediTrans AI] Engine: ${selectedEngine} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder}) | Keys: ${allKeys.length} (${vaultKeyCount} from Vault) | Active: ${selectedVaultKeyName || "Primary"}`);
+      dlog(`[MediTran] Engine: ${selectedEngine} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder}) | Keys: ${allKeys.length} (${vaultKeyCount} from Vault) | Active: ${selectedVaultKeyName || "Primary"}`);
     } else {
-      console.warn(`[MediTrans AI] Engine: ${selectedEngine} - NO API KEYS AVAILABLE FOR LEVEL ${effectiveUserLevel}`);
+      console.warn(`[MediTran] Engine: ${selectedEngine} - NO API KEYS AVAILABLE FOR LEVEL ${effectiveUserLevel}`);
     }
   }, [selectedEngine, engineKeys, user, selectedKeyId, userKeys, isKeysLoading, activeKeyFolder, effectiveUserLevel]);
 
@@ -4325,7 +4591,7 @@ export default function App() {
                 textContent 
               });
               
-              dlog(`[MediTrans] Prefetched page ${nextP}`);
+              dlog(`[MediTran] Prefetched page ${nextP}`);
               
               if (pageCacheRef.current.size > CACHE_SIZE_LIMIT) {
                 const oldestKey = pageCacheRef.current.keys().next().value;
@@ -4633,20 +4899,26 @@ export default function App() {
   if (!user) {
     return (
       <div className="h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
-        <div className="w-full max-w-md bg-white rounded-[40px] shadow-2xl shadow-indigo-100/50 border border-slate-100 overflow-hidden p-10">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden p-10">
           <div className="flex flex-col items-center mb-10">
-            <div className="w-20 h-20 bg-indigo-600 rounded-3xl flex items-center justify-center shadow-xl shadow-indigo-200 mb-6 rotate-3">
-              <Logo className="w-12 h-12 text-white" />
+            <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
+              <Logo size={56} />
             </div>
-            <h1 className="text-3xl font-display font-black text-slate-800 tracking-tight text-center">MediTrans AI</h1>
-            <p className="text-slate-400 font-bold text-sm mt-2 uppercase tracking-widest">Medical Translation System</p>
+            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">Medi<span className="text-indigo-700">Tran</span></h1>
+            <p className="text-slate-500 text-sm mt-2 text-center">Dịch tài liệu y khoa Anh – Việt, giữ nguyên bố cục trang</p>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-[12px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700"><span className="w-1.5 h-1.5 rounded-full bg-teal-600" />Giữ định dạng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Tóm tắt</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700"><span className="w-1.5 h-1.5 rounded-full bg-fuchsia-600" />Thuật ngữ</span>
+            </div>
           </div>
 
           <div className="space-y-4">
             <button 
               onClick={handleGoogleAuth}
               disabled={isLoggingIn}
-              className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-3 disabled:opacity-50"
+              className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-semibold shadow-lg hover:bg-indigo-700 transition active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50"
             >
               {isLoggingIn ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -4661,7 +4933,7 @@ export default function App() {
               <span>Đăng nhập với Google (Gmail)</span>
             </button>
             {authError && (
-              <div className="p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-bold text-center">
+              <div className="p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-semibold text-center">
                 {authError}
               </div>
             )}
@@ -4669,9 +4941,9 @@ export default function App() {
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
             <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo bằng hệ thống bạn cấu hình (ShopAIKey, OpenRouter, Coarena...); tài liệu y khoa cần người có chuyên môn soát lại trước khi sử dụng lâm sàng.</p>
-            <p className="text-[10px] mb-3"><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-bold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">\u00b7</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-bold">Chính sách riêng tư</a></p>
-            <p className="text-[10px] text-slate-300 font-black uppercase tracking-[0.3em]">
-              Copyright © Dr. Hoang Hiep
+            <p className="text-[10px] mb-3"><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Chính sách riêng tư</a></p>
+            <p className="text-[10px] text-slate-300 font-semibold">
+              © {new Date().getFullYear()} MediTran
             </p>
           </div>
         </div>
@@ -4694,16 +4966,16 @@ export default function App() {
             exit={{ opacity: 0, y: -50 }}
             className="fixed top-20 left-1/2 -translate-x-1/2 z-[1000] w-full max-w-md px-4"
           >
-            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 p-6 flex flex-col gap-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 p-6 flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-100 p-2 rounded-xl">
                     <Key className="w-5 h-5 text-indigo-600" />
                   </div>
                   <div>
-                    <h4 className="font-display font-black text-slate-800">Kiểm tra kết nối API</h4>
+                    <h4 className="font-display font-semibold text-slate-800">Kiểm tra kết nối API</h4>
                     {keyCheckResults.totalActive !== undefined && (
-                      <p className="text-[10px] font-black text-emerald-600 uppercase tracking-tighter">
+                      <p className="text-[10px] font-semibold text-emerald-600">
                         Hoạt động: {keyCheckResults.totalActive}/{keyCheckResults.totalChecked}
                       </p>
                     )}
@@ -4719,14 +4991,14 @@ export default function App() {
                   <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-100">
                     <div className="flex items-center gap-3">
                       <Key className={cn("w-4 h-4", (keyCheckResults.manualKey) ? "text-emerald-500" : "text-slate-300")} />
-                      <span className="text-xs font-bold text-slate-700">
+                      <span className="text-xs font-semibold text-slate-700">
                         {keyCheckResults.isVaultKey ? `Key từ Vault (${keyCheckResults.vaultKeyName})` : 'Key Thủ công (Manual)'}
                       </span>
                     </div>
                     {keyCheckResults.manualKey ? (
-                      <span className="px-2 py-1 bg-emerald-100 text-emerald-600 text-[10px] font-black rounded-lg uppercase tracking-tighter">Kết nối thành công</span>
+                      <span className="px-2 py-1 bg-emerald-100 text-emerald-600 text-[10px] font-semibold rounded-lg">Kết nối thành công</span>
                     ) : (
-                      <span className="px-2 py-1 bg-rose-100 text-rose-600 text-[10px] font-black rounded-lg uppercase tracking-tighter">Lỗi kết nối</span>
+                      <span className="px-2 py-1 bg-rose-100 text-rose-600 text-[10px] font-semibold rounded-lg">Lỗi kết nối</span>
                     )}
                   </div>
                 ) : (
@@ -4737,7 +5009,7 @@ export default function App() {
               </div>
 
               {!keyCheckResults.envKey && !keyCheckResults.manualKey && (
-                <div className="p-3 bg-rose-50 border border-rose-100 rounded-2xl flex items-center gap-3 text-rose-600 text-[10px] font-bold">
+                <div className="p-3 bg-rose-50 border border-rose-100 rounded-2xl flex items-center gap-3 text-rose-600 text-[10px] font-semibold">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   Không có API Key nào hoạt động. Vui lòng cấu hình trong Cài đặt.
                 </div>
@@ -4773,7 +5045,7 @@ export default function App() {
           {pdfDoc && (
             <button 
               onClick={clearFile}
-              className="shrink-0 flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-full transition-all text-[10px] font-bold uppercase tracking-wider"
+              className="shrink-0 flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 hover:bg-slate-100 text-slate-500 hover:text-indigo-600 rounded-full transition text-[10px] font-semibold"
               title="Đóng tài liệu hiện tại"
             >
               <X className="w-3.5 h-3.5" />
@@ -4781,13 +5053,13 @@ export default function App() {
             </button>
           )}
 
-          {userRole === 'admin' && (
+          {isStaff && (
             <button 
               onClick={() => {
                 setShowAdminPanel(true);
                 fetchAllUsers();
               }}
-              className="shrink-0 flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 bg-amber-500 text-white rounded-full transition-all text-[10px] font-bold uppercase tracking-wider shadow-sm hover:bg-amber-600"
+              className="shrink-0 hidden sm:flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 bg-amber-500 text-white rounded-full transition text-[10px] font-semibold shadow-sm hover:bg-amber-600"
               title="Quản trị hệ thống"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -4797,7 +5069,7 @@ export default function App() {
 
           <button 
             onClick={() => setShowDrivePickerModal(true)}
-            className="shrink-0 flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 bg-indigo-50 border border-indigo-100 text-indigo-600 hover:bg-indigo-100 rounded-full transition-all text-[10px] font-bold uppercase tracking-wider shadow-sm"
+            className="shrink-0 hidden sm:flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 bg-indigo-50 border border-indigo-100 text-indigo-600 hover:bg-indigo-100 rounded-full transition text-[10px] font-semibold shadow-sm"
             title="Mở hoặc chọn tài liệu từ Google Drive"
           >
             <HardDrive className="w-3.5 h-3.5" />
@@ -4806,7 +5078,7 @@ export default function App() {
 
           <button aria-label="Cài đặt hệ thống" 
             onClick={() => setShowSettings(true)}
-            className="p-1.5 sm:p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
+            className="hidden sm:inline-flex p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
             title="Cài đặt hệ thống"
           >
             <Settings className="w-4 h-4" />
@@ -4814,7 +5086,7 @@ export default function App() {
 
           <button aria-label="Quản lý API Keys" 
             onClick={() => setShowApiSettings(true)}
-            className="p-1.5 sm:p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
+            className="hidden sm:inline-flex p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
             title="Quản lý API Keys"
           >
             <Key className="w-4 h-4" />
@@ -4832,8 +5104,8 @@ export default function App() {
               }
             }}
             className={cn(
-              "p-2 rounded-full transition-all",
-              showTranslationPanel ? "bg-indigo-50 text-indigo-600 shadow-sm" : "hover:bg-slate-100 text-slate-500"
+              "p-2 rounded-full transition shrink-0",
+              showTranslationPanel ? "bg-indigo-50 text-indigo-600" : "hover:bg-slate-100 text-slate-500"
             )}
             title={showTranslationPanel ? "Đóng Tra cứu & Dịch thuật" : "Mở Tra cứu & Dịch thuật"}
           >
@@ -4843,37 +5115,41 @@ export default function App() {
           <button aria-label={isFullScreen ? "Thoát toàn màn hình" : "Toàn màn hình (F11)"} 
             onClick={toggleFullScreen}
             className={cn(
-              "p-2 rounded-full transition-all",
-              isFullScreen ? "bg-indigo-600 text-white shadow-lg shadow-indigo-100" : "hover:bg-slate-100 text-slate-500"
+              "hidden sm:inline-flex p-2 rounded-full transition shrink-0",
+              isFullScreen ? "bg-indigo-600 text-white" : "hover:bg-slate-100 text-slate-500"
             )}
             title={isFullScreen ? "Thoát toàn màn hình" : "Toàn màn hình (F11)"}
           >
             {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
 
-          <div className="h-6 w-px bg-slate-200 mx-1" />
+          <div className="h-6 w-px bg-slate-200 mx-1 hidden sm:block" />
 
           {isAuthReady && (
             user ? (
               <div className="flex items-center gap-2 pl-1 shrink-0 relative">
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
-                  <span className="text-[10px] font-bold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
+                  <span className="text-[10px] font-semibold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
                   <span className="text-[8px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
                 </div>
                 <div className="relative">
                   <button
                     type="button"
                     onClick={() => setShowUserDropdown(prev => !prev)}
-                    className="flex items-center rounded-full focus:outline-none ring-2 ring-transparent active:ring-indigo-400 hover:ring-indigo-200 transition-all cursor-pointer p-0.5"
+                    className="flex items-center rounded-full focus:outline-none ring-2 ring-transparent active:ring-indigo-400 hover:ring-indigo-200 transition cursor-pointer p-0.5"
                     aria-label="Tài khoản và đăng xuất"
                     title={user.displayName || user.email || 'Tài khoản'}
                   >
-                    <img 
-                      src={user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || user.email || 'User')}&background=6366f1&color=fff`} 
-                      alt={user.displayName || "Avatar"} 
-                      className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover"
-                      referrerPolicy="no-referrer"
-                    />
+                    {user.photoURL ? (
+                      <img 
+                        src={user.photoURL} 
+                        alt={user.displayName || "Ảnh đại diện"} 
+                        className="w-8 h-8 rounded-full border-2 border-white shadow-sm object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 text-[13px] font-medium flex items-center justify-center">{(user.displayName || user.email || 'M').trim().charAt(0).toUpperCase()}</span>
+                    )}
                   </button>
 
                   {/* Backdrop để đóng menu khi chạm ngoài màn hình trên điện thoại */}
@@ -4885,24 +5161,41 @@ export default function App() {
                   )}
 
                   <div className={cn(
-                    "absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-2xl border border-slate-100 z-50 p-2.5 transition-all duration-150 origin-top-right",
+                    "absolute right-0 top-full mt-2 w-56 bg-white rounded-2xl shadow-2xl border border-slate-100 z-50 p-2.5 transition duration-150 origin-top-right",
                     showUserDropdown 
                       ? "opacity-100 visible scale-100" 
                       : "opacity-0 invisible scale-95 pointer-events-none"
                   )}>
                     <div className="px-3 py-2 border-b border-slate-100 mb-1.5">
-                      <p className="text-xs font-bold text-slate-800 truncate">{user.displayName || 'Người dùng'}</p>
+                      <p className="text-xs font-semibold text-slate-800 truncate">{user.displayName || 'Người dùng'}</p>
                       <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider",
-                          userRole === 'admin' 
+                          "px-2 py-0.5 rounded-full text-[9px] font-semibold  ",
+                          isStaff 
                             ? "bg-amber-100 text-amber-700" 
                             : (effectiveUserLevel >= 2 ? "bg-purple-100 text-purple-700" : "bg-emerald-100 text-emerald-700")
                         )}>
-                          {userRole === 'admin' ? 'Quản trị viên' : `Level ${effectiveUserLevel}`}
+                          {`Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}`}
                         </span>
                       </div>
+                      {effectiveUserLevel < 2 && (
+                        <div className="mt-2 bg-slate-50 border border-slate-100 rounded-xl p-2 space-y-1 text-[10px]">
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>Dịch thường:</span>
+                            <span className="font-medium text-indigo-700 tabular-nums">{dailyQuota.normalRemaining}/{DAILY_LIMIT_NORMAL} tr</span>
+                          </div>
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>Giữ định dạng:</span>
+                            <span className="font-medium text-teal-700 tabular-nums">{dailyQuota.layoutRemaining}/{DAILY_LIMIT_LAYOUT} tr</span>
+                          </div>
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span>Tóm tắt:</span>
+                            <span className="font-medium text-amber-700 tabular-nums">{dailyQuota.summaryRemaining}/{DAILY_LIMIT_SUMMARY} tr</span>
+                          </div>
+                          <div className="text-[9px] text-slate-400 text-right">Đặt lại lúc 0:00</div>
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -4911,13 +5204,37 @@ export default function App() {
                         setShowUserDropdown(false);
                         setShowSettings(true);
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-bold cursor-pointer"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
                     >
                       <Settings className="w-3.5 h-3.5 text-slate-400" />
                       Cài đặt hệ thống
                     </button>
 
-                    {userRole === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowUserDropdown(false);
+                        setShowApiSettings(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-sky-700 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
+                    >
+                      <Key className="w-3.5 h-3.5 text-sky-500" />
+                      Quản lý API Key
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowUserDropdown(false);
+                        setShowDrivePickerModal(true);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
+                    >
+                      <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
+                      Google Drive
+                    </button>
+
+                    {isStaff && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4925,7 +5242,7 @@ export default function App() {
                           setShowAdminPanel(true);
                           fetchAllUsers();
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 rounded-xl transition-colors text-xs font-bold cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
                         Quản trị người dùng
@@ -4940,7 +5257,7 @@ export default function App() {
                         setShowUserDropdown(false);
                         handleLogout();
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-colors text-xs font-bold cursor-pointer"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Đăng xuất
@@ -4951,7 +5268,7 @@ export default function App() {
             ) : (
               <button 
                 onClick={() => setShowAuthModal(true)}
-                className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-1.5 rounded-full text-xs font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 active:scale-95"
+                className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-1.5 rounded-full text-xs font-semibold hover:bg-indigo-700 transition shadow-lg active:scale-[0.98]"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 Đăng nhập
@@ -4980,7 +5297,7 @@ export default function App() {
           <div className="flex-1 flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-slate-200 min-h-0 w-full overflow-hidden relative">
             {/* Left Side: Original PDF */}
             <div className={cn(
-              "flex flex-col bg-slate-100 overflow-hidden border-r border-slate-200 transition-all duration-300 ease-in-out relative min-w-0",
+              "flex flex-col bg-slate-100 overflow-hidden border-r border-slate-200 transition duration-300 ease-in-out relative min-w-0",
               isFullScreen
                 ? (fsViewMode === 'pdf' ? "flex w-full h-full" : fsViewMode === 'translation' ? "hidden" : "flex w-full h-[45%] shrink-0 md:w-1/2 md:h-full")
                 : cn(showTranslationPanel || mobileViewMode !== 'pdf' ? "w-full md:w-1/2" : "w-full",
@@ -4992,7 +5309,7 @@ export default function App() {
                     {isLocalOnly && (
                       <button 
                         onClick={() => setShowFolderSelectModal(true)}
-                        className="flex items-center gap-1.5 px-3 py-1 bg-amber-500 text-white text-[10px] font-bold rounded-full hover:bg-amber-600 transition-all shadow-sm ml-2"
+                        className="flex items-center gap-1.5 px-3 py-1 bg-amber-500 text-white text-[10px] font-semibold rounded-full hover:bg-amber-600 transition shadow-sm ml-2"
                         title="Tải tệp này lên đám mây để lưu trữ"
                       >
                         <Upload className="w-3 h-3" />
@@ -5003,7 +5320,7 @@ export default function App() {
                     {isFullScreen && (
                       <button 
                         onClick={toggleFullScreen}
-                        className="flex items-center gap-1 px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-bold rounded-full hover:bg-indigo-700 transition-all shadow-sm ml-2"
+                        className="flex items-center gap-1 px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-semibold rounded-full hover:bg-indigo-700 transition shadow-sm ml-2"
                       >
                         <Minimize2 className="w-3 h-3" />
                         <span>THOÁT TOÀN MÀN HÌNH</span>
@@ -5015,7 +5332,7 @@ export default function App() {
                         href={fileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500 text-white text-[10px] font-bold rounded-full hover:bg-emerald-600 transition-all shadow-sm ml-2"
+                        className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500 text-white text-[10px] font-semibold rounded-full hover:bg-emerald-600 transition shadow-sm ml-2"
                         title="Tải tệp PDF gốc về máy"
                       >
                         <Download className="w-3 h-3" />
@@ -5076,9 +5393,9 @@ export default function App() {
                             setCurrentPage(val);
                           }
                         }}
-                        className="w-8 md:w-9 h-5 md:h-6 text-center text-[10px] md:text-[11px] font-bold border border-slate-200 rounded bg-slate-50 focus:bg-white focus:ring-1 focus:ring-indigo-500 transition-all px-0"
+                        className="w-8 md:w-9 h-5 md:h-6 text-center text-[10px] md:text-[11px] font-semibold border border-slate-200 rounded bg-slate-50 focus:bg-white focus:ring-1 focus:ring-indigo-500 transition px-0"
                       />
-                      <span className="text-[9px] md:text-[10px] font-bold text-slate-400">/ {numPages}</span>
+                      <span className="text-[9px] md:text-[10px] font-semibold text-slate-400">/ {numPages}</span>
                     </div>
                     <button aria-label="Trang sau" 
                       onClick={() => setCurrentPage(p => Math.min(numPages, p + 1))}
@@ -5095,7 +5412,7 @@ export default function App() {
                     <button aria-label={isPanning ? "Tắt Hand Tool" : "Bật Hand Tool (Di chuyển)"} 
                       onClick={() => setIsPanning(!isPanning)}
                       className={cn(
-                        "p-1.5 rounded transition-all",
+                        "p-1.5 rounded transition",
                         isPanning ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-slate-500"
                       )}
                       title={isPanning ? "Tắt Hand Tool" : "Bật Hand Tool (Di chuyển)"}
@@ -5110,7 +5427,7 @@ export default function App() {
                         if (!nextState) {}
                       }}
                       className={cn(
-                        "p-1.5 rounded transition-all",
+                        "p-1.5 rounded transition",
                         isLookupEnabled ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-slate-500"
                       )}
                       title={isLookupEnabled ? "Tắt Tra cứu nhanh" : "Bật Tra cứu nhanh (Bôi đen để dịch)"}
@@ -5122,7 +5439,7 @@ export default function App() {
                     <button 
                       onClick={handleDownloadOriginalPdf}
                       disabled={isDownloadingPdf}
-                      className="p-1.5 hover:bg-emerald-50 text-emerald-600 hover:text-emerald-700 rounded transition-all flex items-center gap-1 active:scale-95 disabled:opacity-50 cursor-pointer"
+                      className="p-1.5 hover:bg-emerald-50 text-emerald-600 hover:text-emerald-700 rounded transition flex items-center gap-1 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                       title="Tải về file PDF gốc từ Google Drive về máy tính"
                     >
                       {isDownloadingPdf ? (
@@ -5130,7 +5447,7 @@ export default function App() {
                       ) : (
                         <Download className="w-3.5 h-3.5 text-emerald-600" />
                       )}
-                      <span className="text-[10px] font-bold hidden sm:inline">Tải PDF</span>
+                      <span className="text-[10px] font-semibold hidden sm:inline">Tải PDF</span>
                     </button>
                     <div className="w-px h-3 bg-slate-200 mx-0.5" />
                     <button aria-label="Thu nhỏ PDF" 
@@ -5138,12 +5455,12 @@ export default function App() {
                         setIsAutoFit(false);
                         setZoom(z => Math.max(0.5, z - 0.1));
                       }} 
-                      className="p-1.5 hover:bg-white hover:shadow-sm rounded transition-all text-slate-500"
+                      className="p-1.5 hover:bg-white hover:shadow-sm rounded transition text-slate-500"
                       title="Thu nhỏ PDF"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[10px] font-black font-mono text-slate-600 w-9 text-center">
+                    <span className="text-[10px] font-semibold font-mono text-slate-600 w-9 text-center">
                       {Math.round(zoom * 100)}%
                     </span>
                     <button aria-label="Phóng to" 
@@ -5151,14 +5468,14 @@ export default function App() {
                         setIsAutoFit(false);
                         setZoom(z => Math.min(3, z + 0.1));
                       }} 
-                      className="p-1.5 hover:bg-white hover:shadow-sm rounded transition-all text-slate-500"
+                      className="p-1.5 hover:bg-white hover:shadow-sm rounded transition text-slate-500"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
                     <button aria-label="Vừa khít chiều rộng" 
                       onClick={fitToWidthAction} 
                       className={cn(
-                        "p-1.5 rounded transition-all ml-0.5",
+                        "p-1.5 rounded transition ml-0.5",
                         isAutoFit ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-slate-500"
                       )}
                       title="Vừa khít chiều rộng"
@@ -5186,13 +5503,13 @@ export default function App() {
                         <FileText className="absolute inset-0 m-auto w-6 h-6 text-indigo-600" />
                       </div>
                       <div className="text-center">
-                        <p className="text-sm font-bold text-slate-700">Đang tải tài liệu...</p>
+                        <p className="text-sm font-semibold text-slate-700">Đang tải tài liệu...</p>
                         <p className="text-xs text-slate-400">Vui lòng đợi trong giây lát</p>
                       </div>
                     </div>
                   ) : (
                     <div className={cn(
-                      "inline-block text-left relative shadow-2xl bg-white overflow-hidden shrink-0 transition-all duration-300",
+                      "inline-block text-left relative shadow-2xl bg-white overflow-hidden shrink-0 transition duration-300",
                       isFullScreen ? "my-0 rounded-none border-none" : "my-8 rounded-lg border border-slate-200"
                     )}>
                       {(isPdfLoading || isRendering) && (
@@ -5206,12 +5523,12 @@ export default function App() {
                         <div className="absolute inset-0 flex items-center justify-center bg-white/95 z-30 p-4 text-center">
                           <div className="max-w-md bg-white p-6 rounded-2xl border border-rose-100 shadow-2xl flex flex-col items-center">
                             <AlertCircle className="w-12 h-12 text-rose-500 mb-3" />
-                            <p className="text-sm font-bold text-slate-800 mb-5 leading-relaxed">{pdfError}</p>
+                            <p className="text-sm font-semibold text-slate-800 mb-5 leading-relaxed">{pdfError}</p>
                             {driveReauth && (
                               <button
                                 onClick={() => requestDriveAccess(driveReauth.retry, false)}
                                 disabled={driveReauth.busy}
-                                className="mb-3 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer"
+                                className="mb-3 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-xs font-semibold transition shadow-md active:scale-[0.98] flex items-center gap-2 cursor-pointer"
                               >
                                 {driveReauth.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
                                 <span>{driveReauth.busy ? 'Đang chờ cấp quyền…' : 'Cấp quyền Google Drive'}</span>
@@ -5219,7 +5536,7 @@ export default function App() {
                             )}
                             <button 
                               onClick={() => { setDriveReauth(null); handleGoHome(); }}
-                              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer"
+                              className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition shadow-md active:scale-[0.98] flex items-center gap-2 cursor-pointer"
                             >
                               <Home className="w-4 h-4" />
                               <span>Quay về trang chủ</span>
@@ -5254,7 +5571,7 @@ export default function App() {
                 // v10.6: luôn chia đôi trên màn hình rộng + min-w-0 — trước đây chế độ xem điện thoại ("translation"/"split")
                 // còn lưu lại khi mở trên máy tính thì khung dịch không có bề rộng cố định, thanh công cụ (min-w-max) đẩy
                 // khung bản gốc bên trái bị bóp gần hết ("tràn viền", tuỳ thiết bị)
-                "flex flex-col bg-white overflow-hidden transition-all duration-300 min-w-0",
+                "flex flex-col bg-white overflow-hidden transition duration-300 min-w-0",
                 isFullScreen
                   ? (fsViewMode === 'translation' ? "flex w-full h-full" : fsViewMode === 'pdf' ? "hidden" : "flex w-full h-[55%] border-t-2 border-slate-200 md:h-full md:border-t-0 md:w-1/2")
                   : (mobileViewMode === 'translation' ? "flex h-full md:w-1/2" : (mobileViewMode === 'split' ? "flex h-[55%] border-t-2 border-slate-200 md:h-full md:border-t-0 md:w-1/2" : (showTranslationPanel ? "hidden md:flex w-1/2" : "hidden")))
@@ -5292,7 +5609,7 @@ export default function App() {
                       <button 
                         onClick={() => setTranslationPanelMode('translation')}
                         className={cn(
-                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition-all text-[10px] font-black uppercase tracking-tight",
+                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
                           translationPanelMode === 'translation' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
                         )}
                       >
@@ -5302,7 +5619,7 @@ export default function App() {
                       <button 
                         onClick={() => setTranslationPanelMode('summary')}
                         className={cn(
-                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition-all text-[10px] font-black uppercase tracking-tight",
+                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
                           translationPanelMode === 'summary' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
                         )}
                       >
@@ -5312,7 +5629,7 @@ export default function App() {
                       <button 
                         onClick={() => setTranslationPanelMode('layout')}
                         className={cn(
-                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition-all text-[10px] font-black uppercase tracking-tight",
+                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
                           translationPanelMode === 'layout' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
                         )}
                         title="Dịch giữ nguyên bố cục trang gốc, xuất PDF dạng ảnh"
@@ -5328,11 +5645,11 @@ export default function App() {
                   {isTranslating && (
                     <button 
                       onClick={cancelTranslation}
-                      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-100 text-rose-600 hover:bg-rose-100 transition-all"
+                      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-100 text-rose-600 hover:bg-rose-100 transition"
                       title="Dừng dịch thuật"
                     >
                       <Square className="w-2.5 h-2.5 fill-current" />
-                      <span className="text-[9px] font-black uppercase tracking-tight">Dừng</span>
+                      <span className="text-[9px] font-semibold tracking-tight">Dừng</span>
                     </button>
                   )}
 
@@ -5342,7 +5659,7 @@ export default function App() {
                   <button 
                     onClick={toggleAutoTranslate}
                     className={cn(
-                      "flex items-center gap-1.5 px-2 py-0.5 rounded-full transition-all border",
+                      "flex items-center gap-1.5 px-2 py-0.5 rounded-full transition border",
                       autoTranslate 
                         ? "bg-emerald-50 border-emerald-100 text-emerald-600" 
                         : "bg-slate-50 border-slate-100 text-slate-400 hover:text-slate-500"
@@ -5353,7 +5670,7 @@ export default function App() {
                       "w-1.5 h-1.5 rounded-full",
                       autoTranslate ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
                     )} />
-                    <span className="text-[9px] font-black uppercase tracking-tight">Auto</span>
+                    <span className="text-[9px] font-semibold tracking-tight">Auto</span>
                   </button>
 
                   <div className="h-4 w-px bg-slate-200" />
@@ -5374,7 +5691,7 @@ export default function App() {
                       }
                       setShowDownloadModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-all border border-indigo-100 shadow-sm hover:scale-105 active:scale-95 text-xs font-bold cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-100 shadow-sm active:scale-[0.98] text-xs font-semibold cursor-pointer"
                     title="Tải tài liệu bản dịch Word (.docx)"
                   >
                     <FileText className="w-3.5 h-3.5 text-indigo-600" />
@@ -5389,10 +5706,10 @@ export default function App() {
                         onClick={() => translateCurrentPage(currentPage, true, selectedEngine)}
                         disabled={isTranslating}
                         className={cn(
-                          "p-2 rounded-xl transition-all flex items-center justify-center border shadow-sm",
+                          "p-2 rounded-xl transition flex items-center justify-center border shadow-sm",
                           isTranslating
                             ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed" 
-                            : "bg-indigo-50 text-indigo-600 border-indigo-100 hover:bg-indigo-100 hover:shadow hover:scale-105 active:scale-95"
+                            : "bg-indigo-50 text-indigo-600 border-indigo-100 hover:bg-indigo-100 hover:shadow  active:scale-[0.98]"
                         )}
                         title={isTranslating ? 'Đang dịch thường...' : (translations[currentPage] ? 'Dịch lại (Thường)' : 'Dịch thường')}
                       >
@@ -5407,10 +5724,10 @@ export default function App() {
                         onClick={() => translateCurrentPage(currentPage, true, 'gemini-3.6-flash')}
                         disabled={isTranslating}
                         className={cn(
-                          "p-2 rounded-xl transition-all flex items-center justify-center shadow-lg",
+                          "p-2 rounded-xl transition flex items-center justify-center shadow-lg",
                           isTranslating
                             ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none" 
-                            : "bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-200 hover:shadow-indigo-300 hover:scale-105 active:scale-95"
+                            : "bg-indigo-600 text-white hover:bg-indigo-700    active:scale-[0.98]"
                         )}
                         title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})` : `Dịch chuyên sâu (${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})`)}
                       >
@@ -5427,7 +5744,7 @@ export default function App() {
                         onClick={() => handleSummarize('page')}
                         disabled={isSummarizing}
                         className={cn(
-                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 md:gap-2",
+                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
                           isSummarizing 
                             ? "text-slate-400 opacity-50" 
                             : "bg-white text-indigo-600 shadow-sm hover:bg-indigo-50"
@@ -5442,34 +5759,34 @@ export default function App() {
                         <span className="hidden sm:inline">Trang</span>
                       </button>
 
-                      <div className="flex items-center gap-1 px-1 bg-white/60 rounded-lg border border-slate-200 shadow-inner group transition-all focus-within:ring-2 focus-within:ring-indigo-100">
+                      <div className="flex items-center gap-1 px-1 bg-white/60 rounded-lg border border-slate-200 shadow-inner group transition focus-within:ring-2 focus-within:ring-indigo-100">
                         <input 
                           type="number" 
                           min={1} 
                           max={numPages} 
                           value={summaryRange.from} 
                           onChange={(e) => setSummaryRange(prev => ({ ...prev, from: parseInt(e.target.value) || 1 }))}
-                          className="w-7 md:w-8 text-[10px] font-black bg-transparent border-none p-0 text-center text-slate-600 focus:ring-0"
+                          className="w-7 md:w-8 text-[10px] font-semibold bg-transparent border-none p-0 text-center text-slate-600 focus:ring-0"
                           title="Trang bắt đầu"
                         />
-                        <span className="text-[10px] font-black text-slate-400">→</span>
+                        <span className="text-[10px] font-semibold text-slate-400">→</span>
                         <input 
                           type="number" 
                           min={1} 
                           max={numPages} 
                           value={summaryRange.to} 
                           onChange={(e) => setSummaryRange(prev => ({ ...prev, to: parseInt(e.target.value) || 1 }))}
-                          className="w-7 md:w-8 text-[10px] font-black bg-transparent border-none p-0 text-center text-slate-600 focus:ring-0"
+                          className="w-7 md:w-8 text-[10px] font-semibold bg-transparent border-none p-0 text-center text-slate-600 focus:ring-0"
                           title="Trang kết thúc"
                         />
                         <button aria-label="Tóm tắt khoảng tùy chọn" 
                           onClick={() => handleSummarize('chapter')}
                           disabled={isSummarizing}
                           className={cn(
-                            "ml-1 p-1.5 rounded-lg transition-all",
+                            "ml-1 p-1.5 rounded-lg transition",
                             isSummarizing 
                               ? "text-slate-300" 
-                              : "text-indigo-600 hover:bg-indigo-50 active:scale-90"
+                              : "text-indigo-600 hover:bg-indigo-50 active:scale-[0.98]"
                           )}
                           title="Tóm tắt khoảng tùy chọn"
                         >
@@ -5481,7 +5798,7 @@ export default function App() {
                         onClick={() => handleSummarize('document')}
                         disabled={isSummarizing}
                         className={cn(
-                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 md:gap-2",
+                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
                           isSummarizing 
                             ? "text-slate-400 opacity-50" 
                             : "bg-white text-indigo-600 shadow-sm hover:bg-indigo-50"
@@ -5496,6 +5813,18 @@ export default function App() {
 
                   <div className="h-4 w-px bg-slate-200 hidden xs:block" />
 
+                  {effectiveUserLevel < 2 && translationPanelMode === 'translation' && translations[currentPage]?.content && !isPageCloudSaved(fileId, currentPage) && (
+                    <button
+                      type="button"
+                      onClick={() => showToast('Trang này chỉ lưu trên máy đang dùng vì tài khoản Level 1 đã dùng hết 5 trang lưu online. Nâng cấp lên Level 2 để lưu toàn bộ bản dịch vào tài khoản.', 'info')}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-medium hover:bg-amber-100 transition-colors"
+                      title="Trang này chưa được lưu online. Nâng cấp Level 2 để lưu toàn bộ bản dịch."
+                    >
+                      <Info className="w-3 h-3" />
+                      <span>Chưa lưu online · Cần Level 2</span>
+                    </button>
+                  )}
+
                   <AnimatePresence>
                     {translationPanelMode === 'translation' && serviceStatus && (
                       <motion.div 
@@ -5503,13 +5832,13 @@ export default function App() {
                         animate={{ opacity: 1, x: 0 }}
                         className="hidden xs:flex items-center gap-2 px-2.5 py-1.5 bg-indigo-50 border border-indigo-100/50 rounded-xl"
                       >
-                        <Zap className={cn("w-3 h-3", serviceStatus.activeKeys > 0 ? "text-amber-500 animate-pulse" : "text-slate-400")} />
+                        <Zap className={cn("w-3 h-3", serviceStatus.activeKeys > 0 ? "text-amber-500" : "text-slate-400")} />
                         <div className="flex flex-col">
-                          <span className="text-[8px] leading-none font-black uppercase tracking-tight text-indigo-700 mb-0.5">
+                          <span className="text-[8px] leading-none font-semibold tracking-tight text-indigo-700 mb-0.5">
                             {serviceStatus.model.toLowerCase().includes('flash') ? "Gemini Flash" : "Gemini Pro"}
                           </span>
                           <div className="flex items-center gap-1">
-                            <span className="text-[7px] font-bold text-indigo-400 leading-none">
+                            <span className="text-[7px] font-semibold text-indigo-400 leading-none">
                               {serviceStatus.activeKeys}/{serviceStatus.totalKeys} Keys
                             </span>
                             {serviceStatus.lastUsedSuffix !== '...' && (
@@ -5528,7 +5857,7 @@ export default function App() {
                       <button 
                         onClick={() => handleCopyTranslation(translationPanelMode === 'translation' ? translations[currentPage].content : summaryText, currentPage)}
                         className={cn(
-                          "p-2 border rounded-xl transition-all flex items-center gap-1.5 shadow-sm",
+                          "p-2 border rounded-xl transition flex items-center gap-1.5 shadow-sm",
                           copiedPage === currentPage 
                             ? "bg-emerald-50 border-emerald-200 text-emerald-600" 
                             : "bg-white border-slate-200 text-slate-400 hover:text-indigo-600 hover:border-indigo-100 hover:bg-indigo-50/30"
@@ -5538,12 +5867,12 @@ export default function App() {
                         {copiedPage === currentPage ? (
                           <>
                             <Check className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-black uppercase tracking-wider">Đã chép!</span>
+                            <span className="hidden xs:inline text-[9px] font-semibold">Đã chép</span>
                           </>
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-black uppercase tracking-wider text-slate-400">Chép</span>
+                            <span className="hidden xs:inline text-[9px] font-semibold text-slate-400">Chép</span>
                           </>
                         )}
                       </button>
@@ -5553,19 +5882,19 @@ export default function App() {
                           <button 
                             onClick={handleSaveSummary}
                             disabled={isSavingSummary || isSummarizing}
-                            className="p-2 border border-slate-200 rounded-xl bg-white text-slate-400 hover:text-indigo-600 hover:border-indigo-100 hover:bg-indigo-50/30 transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                            className="p-2 border border-slate-200 rounded-xl bg-white text-slate-400 hover:text-indigo-600 hover:border-indigo-100 hover:bg-indigo-50/30 transition flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                             title="Lưu tóm tắt vào đám mây"
                           >
                             {isSavingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                            <span className="hidden xs:inline text-[9px] font-black uppercase tracking-wider">Lưu</span>
+                            <span className="hidden xs:inline text-[9px] font-semibold">Lưu</span>
                           </button>
                           <button 
                             onClick={handleDownloadSummary}
-                            className="p-2 border border-slate-200 rounded-xl bg-white text-slate-400 hover:text-indigo-600 hover:border-indigo-100 hover:bg-indigo-50/30 transition-all flex items-center gap-1.5 shadow-sm"
+                            className="p-2 border border-slate-200 rounded-xl bg-white text-slate-400 hover:text-indigo-600 hover:border-indigo-100 hover:bg-indigo-50/30 transition flex items-center gap-1.5 shadow-sm"
                             title="Tải xuống tóm tắt"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-black uppercase tracking-wider text-slate-400">Tải</span>
+                            <span className="hidden xs:inline text-[9px] font-semibold text-slate-400">Tải</span>
                           </button>
                         </>
                       )}
@@ -5582,7 +5911,7 @@ export default function App() {
                       <select 
                         value={fontFamily}
                         onChange={(e) => setFontFamily(e.target.value)}
-                        className="text-[11px] font-bold bg-transparent border-none focus:ring-0 cursor-pointer text-slate-700 p-0 outline-none select-none"
+                        className="text-[11px] font-semibold bg-transparent border-none focus:ring-0 cursor-pointer text-slate-700 p-0 outline-none select-none"
                         title="Kiểu phông chữ"
                       >
                         <option value="Inter">Không chân (Inter)</option>
@@ -5599,7 +5928,7 @@ export default function App() {
                       <button aria-label="Giảm cỡ chữ"
                         onClick={() => setFontSize(prev => Math.max(12, prev - 1))}
                         disabled={fontSize <= 12}
-                        className="p-1 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent text-slate-500 hover:text-indigo-600 transition-all active:scale-90"
+                        className="p-1 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent text-slate-500 hover:text-indigo-600 transition active:scale-[0.98]"
                         title="Giảm cỡ chữ"
                       >
                         <Minus className="w-3 h-3" />
@@ -5610,7 +5939,7 @@ export default function App() {
                         <select 
                           value={fontSize}
                           onChange={(e) => setFontSize(Number(e.target.value))}
-                          className="text-[11px] font-black bg-transparent border-none focus:ring-0 cursor-pointer text-slate-700 p-0 outline-none w-10 text-center"
+                          className="text-[11px] font-semibold bg-transparent border-none focus:ring-0 cursor-pointer text-slate-700 p-0 outline-none w-10 text-center"
                           title="Cỡ chữ"
                         >
                           {[12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30].map(size => (
@@ -5622,7 +5951,7 @@ export default function App() {
                       <button aria-label="Tăng cỡ chữ"
                         onClick={() => setFontSize(prev => Math.min(30, prev + 1))}
                         disabled={fontSize >= 30}
-                        className="p-1 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent text-slate-500 hover:text-indigo-600 transition-all active:scale-90"
+                        className="p-1 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent text-slate-500 hover:text-indigo-600 transition active:scale-[0.98]"
                         title="Tăng cỡ chữ"
                       >
                         <Plus className="w-3 h-3" />
@@ -5652,10 +5981,12 @@ export default function App() {
                       onBulkStateChange={setLayoutBulkState}
                       zoomControl={pdfZoomControl}
                       canConfigureProxy={effectiveUserLevel >= 2}
+                      effectiveUserLevel={effectiveUserLevel}
+                      userId={user?.uid}
                       proxyReviewModel={proxyConfig.modelReview}
                       onProxyReviewModelChange={(m) => { void saveProxyEngineConfig({ modelReview: m }); }}
                       cloud={user && fileId && fileOwnerId
-                        ? { ownerId: fileOwnerId, fileId, canWrite: user.uid === fileOwnerId || userRole === 'admin' }
+                        ? { ownerId: fileOwnerId, fileId, canWrite: user.uid === fileOwnerId || userRole === 'admin', ...(effectiveUserLevel < 2 ? { reserve: (pg: number) => reserveCloudSlot(fileId, pg) } : {}) }
                         : null}
                     />
                   </div>
@@ -5690,14 +6021,14 @@ export default function App() {
                           {isSummarizing && !summaryText && (
                             <div className="flex flex-col items-center justify-center py-20 gap-4">
                               <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
-                              <p className="text-xs font-bold text-slate-500 animate-pulse uppercase tracking-wider">Đang khởi tạo tóm tắt...</p>
+                              <p className="text-xs font-semibold text-slate-500 animate-pulse">Đang khởi tạo tóm tắt...</p>
                             </div>
                           )}
                           <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSafeHtml]}>
                             {prepareMedicalContent(summaryText)}
                           </ReactMarkdown>
                           {isSummarizing && summaryText && (
-                            <div className="mt-4 flex items-center gap-2 text-indigo-600 font-bold text-xs animate-pulse">
+                            <div className="mt-4 flex items-center gap-2 text-indigo-600 font-semibold text-xs animate-pulse">
                               <Loader2 className="w-4 h-4 animate-spin" />
                               <span>Đang tóm tắt nội dung...</span>
                             </div>
@@ -5746,11 +6077,11 @@ export default function App() {
                         <Languages className="absolute inset-0 m-auto w-5 h-5 text-indigo-600" />
                       </div>
                       <div className="text-center">
-                        <p className="text-sm font-bold text-slate-700">Đang phân tích y khoa...</p>
+                        <p className="text-sm font-semibold text-slate-700">Đang phân tích y khoa...</p>
                         <p className="text-xs text-slate-400 mb-4">Gemini đang xử lý hình ảnh và văn bản</p>
                         <button 
                           onClick={cancelTranslation}
-                          className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-600 transition-all border border-slate-200"
+                          className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold hover:bg-rose-50 hover:text-rose-600 transition border border-slate-200"
                         >
                           Dừng dịch
                         </button>
@@ -5765,7 +6096,7 @@ export default function App() {
                       className="h-full flex flex-col items-center justify-center gap-4 text-rose-500 bg-rose-50 rounded-2xl p-8"
                     >
                       <AlertCircle className="w-12 h-12" />
-                      <p className="text-sm font-bold text-center leading-relaxed">
+                      <p className="text-sm font-semibold text-center leading-relaxed">
                         {translations[currentPage].content}
                       </p>
                       
@@ -5779,14 +6110,14 @@ export default function App() {
                       <div className="flex flex-wrap justify-center gap-3">
                         <button 
                           onClick={() => setShowApiSettings(true)}
-                          className="px-5 py-2.5 bg-rose-600 text-white rounded-2xl text-xs font-bold hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 flex items-center gap-2"
+                          className="px-5 py-2.5 bg-rose-600 text-white rounded-2xl text-xs font-semibold hover:bg-rose-700 transition shadow-lg flex items-center gap-2"
                         >
                           <Key className="w-3.5 h-3.5" />
                           Quản lý API Key
                         </button>
                         <button 
                           onClick={() => translateCurrentPage(currentPage, true)}
-                          className="px-5 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-2xl text-xs font-bold hover:bg-rose-100 transition-all"
+                          className="px-5 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-2xl text-xs font-semibold hover:bg-rose-100 transition"
                         >
                           Thử lại
                         </button>
@@ -5838,10 +6169,10 @@ export default function App() {
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
             disabled={currentPage === 1 || isPdfLoading || isRendering}
             className={cn(
-              "pointer-events-auto w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center shadow-2xl transition-all active:scale-90 border backdrop-blur-sm",
+              "pointer-events-auto w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center shadow-2xl transition active:scale-[0.98] border backdrop-blur-sm",
               (currentPage === 1 || isPdfLoading || isRendering)
                 ? "bg-slate-50/80 text-slate-200 border-slate-100 cursor-not-allowed" 
-                : "bg-white/90 text-indigo-600 hover:bg-indigo-50 border-indigo-100 hover:shadow-indigo-100"
+                : "bg-white/90 text-indigo-600 hover:bg-indigo-50 border-indigo-100 "
             )}
             title="Trang trước"
           >
@@ -5852,10 +6183,10 @@ export default function App() {
             onClick={() => setCurrentPage(p => Math.min(numPages, p + 1))}
             disabled={currentPage === numPages || isPdfLoading || isRendering}
             className={cn(
-              "pointer-events-auto w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center shadow-2xl transition-all active:scale-90 border backdrop-blur-sm",
+              "pointer-events-auto w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center shadow-2xl transition active:scale-[0.98] border backdrop-blur-sm",
               (currentPage === numPages || isPdfLoading || isRendering)
                 ? "bg-slate-50/80 text-slate-200 border-slate-100 cursor-not-allowed" 
-                : "bg-indigo-600/90 text-white hover:bg-indigo-700 border-indigo-500 shadow-indigo-200 hover:shadow-indigo-300"
+                : "bg-indigo-600/90 text-white hover:bg-indigo-700 border-indigo-500  "
             )}
             title="Trang tiếp theo"
           >
@@ -5879,14 +6210,14 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
             >
               <div className="p-8">
                 <div className="text-center mb-6">
-                  <div className="bg-indigo-600 w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-indigo-200">
+                  <div className="bg-indigo-600 w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
                     <UserIcon className="text-white w-6 h-6" />
                   </div>
-                  <h3 className="text-2xl font-display font-bold text-slate-800">
+                  <h3 className="text-2xl font-display font-semibold text-slate-800">
                     Đăng nhập tài khoản
                   </h3>
                   <p className="text-slate-500 text-sm mt-1">
@@ -5899,7 +6230,7 @@ export default function App() {
                     type="button"
                     onClick={handleGoogleAuth}
                     disabled={isLoggingIn}
-                    className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-lg shadow-indigo-100 transition-all active:scale-95 flex items-center justify-center gap-3 text-sm disabled:opacity-50"
+                    className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-3 text-sm disabled:opacity-50"
                   >
                     {isLoggingIn ? (
                       <Loader2 className="w-5 h-5 animate-spin" />
@@ -5914,7 +6245,7 @@ export default function App() {
                     <span>Đăng nhập với Google (Gmail)</span>
                   </button>
                   {authError && (
-                    <div className="mt-3 p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-bold text-center">
+                    <div className="mt-3 p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-semibold text-center">
                       {authError}
                     </div>
                   )}
@@ -5923,7 +6254,7 @@ export default function App() {
                 <div className="mt-6 text-center">
                   <button 
                     onClick={() => setShowAuthModal(false)}
-                    className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors"
+                    className="text-xs font-semibold text-slate-400 hover:text-slate-600 transition-colors"
                   >
                     Hủy bỏ
                   </button>
@@ -5949,30 +6280,30 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8 text-center"
+              className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8 text-center"
             >
-              <div className="bg-rose-100 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-rose-100">
+              <div className="bg-rose-100 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg">
                 <Trash2 className="text-rose-600 w-8 h-8" />
               </div>
-              <h3 className="text-xl font-display font-bold text-slate-800 mb-2">Xác nhận xóa Key?</h3>
+              <h3 className="text-xl font-display font-semibold text-slate-800 mb-2">Xác nhận xóa Key?</h3>
               <p className="text-slate-500 text-sm mb-4">
-                Bạn có chắc chắn muốn xóa key <span className="font-bold text-slate-700">"{keyToDelete.name}"</span>? 
+                Bạn có chắc chắn muốn xóa key <span className="font-semibold text-slate-700">"{keyToDelete.name}"</span>? 
                 Hành động này không thể hoàn tác.
               </p>
 
               <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 mb-8 text-left">
                 <div className="flex items-center gap-2 mb-2">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                  <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">Thông tin hạn mức (Free Tier)</span>
+                  <span className="text-[10px] font-semibold text-amber-600">Thông tin hạn mức (Free Tier)</span>
                 </div>
                 <ul className="space-y-1.5">
                   <li className="text-[11px] text-amber-700 leading-relaxed flex justify-between">
                     <span>• Gemini Flash (3.0):</span>
-                    <span className="font-bold">RPM: 15 / RPD: 1500+</span>
+                    <span className="font-semibold">RPM: 15 / RPD: 1500+</span>
                   </li>
                   <li className="text-[11px] text-amber-700 leading-relaxed flex justify-between">
                     <span>• Gemini Pro (3.1):</span>
-                    <span className="font-bold">RPM: 2 / RPD: 50+</span>
+                    <span className="font-semibold">RPM: 2 / RPD: 50+</span>
                   </li>
                 </ul>
                 <p className="mt-2 pt-2 border-t border-amber-200 text-[10px] text-amber-600 italic leading-tight">
@@ -5983,7 +6314,7 @@ export default function App() {
               <div className="flex gap-3">
                 <button 
                   onClick={() => setKeyToDelete(null)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
@@ -5992,7 +6323,7 @@ export default function App() {
                     handleDeleteKey(keyToDelete.id);
                     setKeyToDelete(null);
                   }}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-rose-500 text-white hover:bg-rose-600 transition-colors shadow-lg shadow-rose-100"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-rose-500 text-white hover:bg-rose-600 transition-colors shadow-lg"
                 >
                   Xác nhận xóa
                 </button>
@@ -6008,13 +6339,13 @@ export default function App() {
           // v11.4.1: toàn màn hình → thanh chuyển chế độ hiện cả trên máy tính bảng / máy tính (to hơn cho dễ chạm)
           isFullScreen ? "md:max-w-[560px] md:bottom-4" : "md:hidden")}>
           {/* Main Action Bar */}
-          <div className="w-full flex items-center bg-white/95 backdrop-blur-xl rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.3)] border border-slate-200 p-1 gap-0.5 ring-1 ring-slate-900/5 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <div className="w-full flex items-center bg-white/95 backdrop-blur-xl rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.3)] border border-slate-200 p-1 gap-0.5 ring-1 ring-slate-900/5 animate-in fade-in slide-in-from-bottom-4 duration-300">
             {/* View Toggle */}
             <div className="flex bg-slate-100/80 rounded-full p-0.5 gap-0.5 shrink-0 ml-1">
               <button 
                 onClick={() => setViewMode('pdf')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-black uppercase tracking-tighter transition-all duration-300",
+                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'pdf' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -6027,7 +6358,7 @@ export default function App() {
               <button 
                 onClick={() => setViewMode('split')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-black uppercase tracking-tighter transition-all duration-300",
+                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'split' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -6040,7 +6371,7 @@ export default function App() {
               <button 
                 onClick={() => setViewMode('translation')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-black uppercase tracking-tighter transition-all duration-300",
+                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'translation' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -6062,12 +6393,12 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === 1}
-                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition-all"
+                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               
-              <span className="text-[10px] font-black text-slate-800 min-w-[30px] text-center">{currentPage}/{numPages}</span>
+              <span className="text-[10px] font-semibold text-slate-800 min-w-[30px] text-center">{currentPage}/{numPages}</span>
               
               <button aria-label="Trang sau" 
                 onClick={() => {
@@ -6075,7 +6406,7 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === numPages}
-                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition-all"
+                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -6088,7 +6419,7 @@ export default function App() {
               {isFullScreen && (
                 <button aria-label="Thoát toàn màn hình" title="Thoát toàn màn hình"
                   onClick={toggleFullScreen}
-                  className="p-2 rounded-full text-slate-600 active:bg-slate-100 transition-all"
+                  className="p-2 rounded-full text-slate-600 active:bg-slate-100 transition"
                 >
                   <Minimize2 className="w-4 h-4" />
                 </button>
@@ -6097,7 +6428,7 @@ export default function App() {
                 onClick={() => translateCurrentPage(currentPage, true)}
                 disabled={isTranslating}
                 className={cn(
-                  "p-2 rounded-full transition-all",
+                  "p-2 rounded-full transition",
                   isTranslating
                     ? "text-slate-300"
                     : "text-indigo-600 active:bg-indigo-50"
@@ -6109,7 +6440,7 @@ export default function App() {
               <button 
                 onClick={toggleAutoTranslate}
                 className={cn(
-                  "p-2 rounded-full transition-all relative",
+                  "p-2 rounded-full transition relative",
                   autoTranslate ? "text-emerald-600" : "text-slate-400"
                 )}
               >
@@ -6139,14 +6470,14 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="bg-amber-100 p-2 rounded-xl">
                     <Folder className="text-amber-600 w-5 h-5" />
                   </div>
-                  <h3 className="text-xl font-display font-bold text-slate-800">Chọn thư mục tải lên</h3>
+                  <h3 className="text-xl font-display font-semibold text-slate-800">Chọn thư mục tải lên</h3>
                 </div>
                 <button aria-label="Đóng" 
                   onClick={() => setShowFolderSelectModal(false)}
@@ -6157,17 +6488,17 @@ export default function App() {
               </div>
               
               <div className="flex-1 overflow-y-auto p-4 space-y-2 no-scrollbar">
-                <p className="text-xs font-medium text-slate-400 px-2 mb-2 uppercase tracking-wider">Thư mục hiện có</p>
+                <p className="text-xs font-medium text-slate-400 px-2 mb-2">Thư mục hiện có</p>
                 
                 <button 
                   onClick={() => startUpload(file!, null)}
-                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group border border-transparent hover:border-slate-100"
+                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
                 >
                   <div className="bg-slate-100 p-2 rounded-xl group-hover:bg-indigo-100 transition-colors">
                     <Home className="w-5 h-5 text-slate-500 group-hover:text-indigo-600" />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-slate-700">Root (Thư mục gốc)</p>
+                    <p className="text-sm font-semibold text-slate-700">Root (Thư mục gốc)</p>
                     <p className="text-[10px] text-slate-400">Tải trực tiếp lên thư mục chính</p>
                   </div>
                 </button>
@@ -6176,13 +6507,13 @@ export default function App() {
                   <button 
                     key={folder.id}
                     onClick={() => startUpload(file!, folder.id)}
-                    className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group border border-transparent hover:border-slate-100"
+                    className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
                   >
                     <div className="bg-amber-50 p-2 rounded-xl group-hover:bg-amber-100 transition-colors">
                       <Folder className="w-5 h-5 text-amber-600" />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-slate-700">{folder.name}</p>
+                      <p className="text-sm font-semibold text-slate-700">{folder.name}</p>
                       <p className="text-[10px] text-slate-400">{getFolderPath(folder.id)}</p>
                     </div>
                   </button>
@@ -6198,7 +6529,7 @@ export default function App() {
               <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
                 <button 
                   onClick={() => setShowFolderSelectModal(false)}
-                  className="px-6 py-2 text-slate-500 text-sm font-bold hover:bg-slate-100 rounded-xl transition-colors"
+                  className="px-6 py-2 text-slate-500 text-sm font-semibold hover:bg-slate-100 rounded-xl transition-colors"
                 >
                   Hủy bỏ
                 </button>
@@ -6223,14 +6554,14 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-100 p-2 rounded-xl">
                     <Settings className="text-indigo-600 w-5 h-5" />
                   </div>
-                  <h3 className="text-xl font-display font-bold text-slate-800">Cấu hình hệ thống</h3>
+                  <h3 className="text-xl font-display font-semibold text-slate-800">Cấu hình hệ thống</h3>
                 </div>
                 <button aria-label="Đóng" 
                   onClick={() => setShowSettings(false)}
@@ -6246,38 +6577,42 @@ export default function App() {
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center overflow-hidden">
                       {user ? (
-                        <img 
-                          src={user.photoURL || `https://ui-avatars.com/api/?name=${user.displayName || 'User'}&background=6366f1&color=fff`} 
-                          alt="Avatar" 
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
+                        user.photoURL ? (
+                          <img 
+                            src={user.photoURL} 
+                            alt="Ảnh đại diện" 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="text-indigo-700 text-sm font-medium">{(user.displayName || user.email || 'M').trim().charAt(0).toUpperCase()}</span>
+                        )
                       ) : (
                         <UserIcon className="w-5 h-5 text-indigo-600" />
                       )}
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-slate-800">{user ? (user.displayName || user.email) : 'Khách'}</p>
-                      <p className="text-[10px] text-slate-500">{user ? (userRole === 'admin' ? 'Quản trị viên' : 'Người dùng') : 'Đăng nhập để lưu Key'}</p>
+                      <p className="text-xs font-semibold text-slate-800">{user ? (user.displayName || user.email) : 'Khách'}</p>
+                      <p className="text-[10px] text-slate-500">{user ? `Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}` : 'Đăng nhập để lưu Key'}</p>
                     </div>
                   </div>
                   {user ? (
                     <div className="flex items-center gap-2">
-                      {userRole === 'admin' && (
+                      {isStaff && (
                         <button 
                           onClick={() => {
                             setShowSettings(false);
                             setShowAdminPanel(true);
                             fetchAllUsers();
                           }}
-                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-bold hover:bg-amber-200 transition-all cursor-pointer"
+                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-semibold hover:bg-amber-200 transition cursor-pointer"
                         >
                           Quản trị
                         </button>
                       )}
                       <button aria-label="Đăng xuất" 
                         onClick={handleLogout}
-                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition-all text-xs font-bold flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-sm"
+                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer shadow-sm"
                         title="Đăng xuất"
                       >
                         <LogOut className="w-3.5 h-3.5" />
@@ -6290,26 +6625,61 @@ export default function App() {
                         setShowSettings(false);
                         setShowAuthModal(true);
                       }}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100"
+                      className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-md"
                     >
                       Đăng nhập
                     </button>
                   )}
                 </div>
 
-
-
+                {effectiveUserLevel < 2 && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Gauge className="w-4 h-4" /></span>
+                        <span className="text-[13px] font-medium text-slate-800 whitespace-nowrap">Hạn mức hôm nay</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 whitespace-nowrap">Trang · đặt lại lúc 0:00</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { label: 'Dịch thường', left: dailyQuota.normalRemaining, total: DAILY_LIMIT_NORMAL, bar: 'bg-indigo-600', text: 'text-indigo-700' },
+                        { label: 'Giữ định dạng', left: dailyQuota.layoutRemaining, total: DAILY_LIMIT_LAYOUT, bar: 'bg-teal-600', text: 'text-teal-700' },
+                        { label: 'Tóm tắt', left: dailyQuota.summaryRemaining, total: DAILY_LIMIT_SUMMARY, bar: 'bg-amber-500', text: 'text-amber-700' },
+                      ]).map(q => (
+                        <div key={q.label} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
+                          <div className="text-[11px] text-slate-500 truncate">{q.label}</div>
+                          <div className={`text-[15px] font-medium tabular-nums ${q.text}`}>{q.left}<span className="text-slate-400 text-[11px] font-normal"> / {q.total}</span></div>
+                          <div className="h-1 rounded-full bg-slate-100 overflow-hidden">
+                            <div className={`h-full rounded-full ${q.bar}`} style={{ width: `${Math.max(0, Math.min(100, (Number(q.left) / q.total) * 100))}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {/* Lưu online: Level 1 có 5 trang cho cả tài khoản */}
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-medium text-sky-900">Lưu bản dịch online</span>
+                        <span className="text-[12px] tabular-nums text-sky-800">{cloudKeys?.length ?? 0} / {capsFor(1).cloudSavePages} trang</span>
+                      </div>
+                      <div className="h-1 rounded-full bg-sky-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100)}%` }} />
+                      </div>
+                      <p className="text-[11px] text-sky-900/80 leading-snug">Level 1 chỉ lưu online bản dịch của 5 trang (dùng thử). Trang khác vẫn dịch nhưng chỉ lưu trên máy này. <strong className="font-medium">Nâng cấp lên Level 2</strong> để lưu toàn bộ bản dịch vào tài khoản và mở lại trên mọi thiết bị.</p>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-4 pt-4 border-t border-slate-100">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <ALargeSmall className="w-4 h-4 text-amber-500" />
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><ALargeSmall className="w-4 h-4" /></span>
+                      <label className="text-[13px] font-medium text-slate-800">
                         Cỡ chữ bản dịch
                       </label>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="text-[10px] font-bold text-slate-400">{fontSize}px</span>
+                      <span className="text-[10px] font-semibold text-slate-400">{fontSize}px</span>
                       <input 
                         type="range" 
                         min="10" 
@@ -6326,15 +6696,15 @@ export default function App() {
                 <div className="space-y-4 pt-4 border-t border-slate-100">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Cpu className="w-4 h-4 text-indigo-500" />
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
+                      <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><Cpu className="w-4 h-4" /></span>
+                      <label className="text-[13px] font-medium text-slate-800">
                         Chế độ dịch mặc định
                       </label>
                     </div>
                     <select 
                       value={selectedEngine}
                       onChange={(e) => setSelectedEngine(e.target.value as TranslationEngine)}
-                      className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
+                      className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
                       <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 2 ? 'Cơ bản (Gemini 4 Hydrogen)' : 'Cơ bản (GPT-4.1 mini)'}</option>
                       <option value="gemini-3.6-flash">{effectiveUserLevel < 2 ? 'Chuyên sâu (Gemini 4 Hydrogen)' : 'Chuyên sâu (Gemini 3.1 Flash-Lite)'}</option>
@@ -6345,8 +6715,8 @@ export default function App() {
                 <div className="space-y-4 pt-4 border-t border-slate-100">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Zap className="w-4 h-4 text-emerald-500" />
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
+                      <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Zap className="w-4 h-4" /></span>
+                      <label className="text-[13px] font-medium text-slate-800">
                         Tự động dịch (Auto-Translate)
                       </label>
                     </div>
@@ -6368,17 +6738,17 @@ export default function App() {
                   {/* Key Group Selector for Auto-Translate */}
                   <div className="space-y-2 bg-slate-50 p-3 rounded-2xl border border-slate-100">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
                         <Folder className="w-3.5 h-3.5 text-indigo-500" />
                         API Key dùng để dịch:
                       </span>
                       {hasValidKeysForFolder(activeKeyFolder) ? (
-                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                           Key sẵn sàng
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-full flex items-center gap-1">
                           <AlertCircle className="w-3 h-3" />
                           Chưa có Key
                         </span>
@@ -6390,8 +6760,8 @@ export default function App() {
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
                         {effectiveUserLevel < 2
-                          ? '⚠ Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 3.1 Flash-Lite.'
-                          : '⚠ Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
+                          ? 'Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 3.1 Flash-Lite.'
+                          : 'Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
                       </p>
                     )}
                   </div>
@@ -6404,14 +6774,14 @@ export default function App() {
                       className="mt-0.5 accent-indigo-600"
                     />
                     <span className="text-[11px] leading-snug text-slate-600">
-                      <span className="font-bold text-slate-800 block">Dịch thường: ưu tiên lớp chữ (nhanh, ít token)</span>
+                      <span className="font-semibold text-slate-800 block">Dịch thường: ưu tiên lớp chữ (nhanh, ít token)</span>
                       Trang PDF có chữ thật được dựng sẵn cấu trúc (tiêu đề, danh sách nhiều cấp, thứ tự cột) rồi chỉ gửi chữ cho AI dịch, không gửi ảnh. Trang scan, trang có bảng hoặc nhiều nhãn hình tự động dùng cách đọc ảnh.
                     </span>
                   </label>
 
                   {/* v9.4: Bảng thuật ngữ bắt buộc + bộ nhớ dịch */}
                   <details className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 group">
-                    <summary className="cursor-pointer text-[11px] font-bold text-slate-800 select-none">
+                    <summary className="cursor-pointer text-[11px] font-semibold text-slate-800 select-none">
                       Bảng thuật ngữ y khoa bắt buộc (Anh = Việt)
                     </summary>
                     <p className="text-[10px] text-slate-500 leading-snug mt-2">
@@ -6431,7 +6801,7 @@ export default function App() {
                           const el = document.getElementById('meditrans-glossary') as HTMLTextAreaElement | null;
                           if (el) { setGlossaryText(el.value); showToast('Đã lưu bảng thuật ngữ.', 'success'); }
                         }}
-                        className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-bold hover:bg-indigo-700"
+                        className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-semibold hover:bg-indigo-700"
                       >Lưu bảng thuật ngữ</button>
                       <button
                         type="button"
@@ -6441,7 +6811,7 @@ export default function App() {
                           setGlossaryText(DEFAULT_GLOSSARY_TEXT);
                           showToast('Đã khôi phục bảng thuật ngữ mặc định.', 'info');
                         }}
-                        className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold hover:bg-slate-100"
+                        className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-semibold hover:bg-slate-100"
                       >Khôi phục mặc định</button>
                       <button
                         type="button"
@@ -6450,14 +6820,14 @@ export default function App() {
                           clearLayoutTranslationMemory();
                           showToast(`Đã xoá bộ nhớ dịch (${n} chuỗi). Tiêu đề, đầu trang sẽ được dịch lại theo bảng thuật ngữ mới.`, 'info');
                         }}
-                        className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-bold hover:bg-amber-50"
+                        className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-semibold hover:bg-amber-50"
                         title="Bộ nhớ dịch: tiêu đề đầu trang, tên sách, tên mục đã dịch được dùng lại y hệt ở mọi trang"
                       >Xoá bộ nhớ dịch</button>
                     </div>
 
                     {/* v11.4: bảng thuật ngữ riêng của tài liệu đang mở */}
                     <div className="mt-4 pt-3 border-t border-slate-200">
-                      <div className="text-[11px] font-bold text-slate-800">Thuật ngữ riêng của tài liệu này</div>
+                      <div className="text-[11px] font-semibold text-slate-800">Thuật ngữ riêng của tài liệu này</div>
                       <p className="text-[10px] text-slate-500 leading-snug mt-1">
                         AI đọc lớp chữ cả sách (trên máy), lấy các cụm lặp lại và cho cách dịch chuẩn một lần (khoảng 1 lượt gọi AI). Mọi trang sau dùng đúng các cách dịch này, cả dịch thường lẫn giữ định dạng. Bảng chung ở trên luôn được ưu tiên. Lưu trên máy này.
                       </p>
@@ -6480,23 +6850,23 @@ export default function App() {
                               type="button"
                               disabled={!!docGlossaryBusy}
                               onClick={() => { buildDocGlossary(true); }}
-                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold hover:bg-emerald-700 disabled:opacity-50"
+                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-semibold hover:bg-emerald-700 disabled:opacity-50"
                             >{docGlossaryBusy ? 'Đang lập…' : (docGlossaryText.trim() ? 'Bổ sung tự động bằng AI' : 'Lập tự động bằng AI')}</button>
                             <button
                               type="button"
                               onClick={() => { setDocGlossaryText(glossaryDocKey, docGlossaryText); showToast('Đã lưu thuật ngữ của tài liệu.', 'success'); }}
-                              className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-bold hover:bg-indigo-700"
+                              className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-semibold hover:bg-indigo-700"
                             >Lưu</button>
                             <button
                               type="button"
                               onClick={() => { setDocGlossaryText(glossaryDocKey, ''); setDocGlossaryTextState(''); showToast('Đã xoá thuật ngữ riêng của tài liệu.', 'info'); }}
-                              className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold hover:bg-slate-100"
+                              className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-semibold hover:bg-slate-100"
                             >Xoá</button>
                             {docGlossaryBusy && <span className="text-[10px] text-emerald-700">{docGlossaryBusy}</span>}
                           </div>
                           {docGlossaryPending.trim() && (
                             <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg">
-                              <div className="text-[10px] font-bold text-amber-800">Bảng thuật ngữ AI đề xuất đang chờ duyệt \u2014 chưa áp dụng cho bản dịch:</div>
+                              <div className="text-[10px] font-semibold text-amber-800">Bảng thuật ngữ AI đề xuất đang chờ duyệt — chưa áp dụng cho bản dịch:</div>
                               <textarea value={docGlossaryPending} onChange={e => setDocGlossaryPending(e.target.value)} rows={6} spellCheck={false} className="mt-1.5 w-full px-2 py-1.5 bg-white border border-amber-200 rounded-lg text-[11px] font-mono leading-snug outline-none focus:ring-2 focus:ring-amber-400" />
                               <div className="flex gap-2 mt-1.5">
                                 <button type="button" onClick={() => {
@@ -6507,8 +6877,8 @@ export default function App() {
                                   setDocGlossaryPending('');
                                   try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ }
                                   showToast('Đã duyệt và áp dụng bảng thuật ngữ của tài liệu.', 'success');
-                                }} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold hover:bg-amber-700">Duyệt & dùng</button>
-                                <button type="button" onClick={() => { setDocGlossaryPending(''); try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ } showToast('Đã bỏ dự thảo thuật ngữ.', 'info'); }} className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-bold hover:bg-amber-50">Bỏ qua</button>
+                                }} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-semibold hover:bg-amber-700">Duyệt & dùng</button>
+                                <button type="button" onClick={() => { setDocGlossaryPending(''); try { localStorage.removeItem('mediTrans_docGlossaryPending_' + glossaryDocKey); } catch { /* ignore */ } showToast('Đã bỏ dự thảo thuật ngữ.', 'info'); }} className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-semibold hover:bg-amber-50">Bỏ qua</button>
                               </div>
                             </div>
                           )}
@@ -6526,7 +6896,7 @@ export default function App() {
 
                     {/* v11.4: kiểu đặt dấu thanh */}
                     <div className="mt-4 pt-3 border-t border-slate-200">
-                      <div className="text-[11px] font-bold text-slate-800">Kiểu đặt dấu thanh</div>
+                      <div className="text-[11px] font-semibold text-slate-800">Kiểu đặt dấu thanh</div>
                       <select
                         value={viToneStyle}
                         onChange={e => { const v = e.target.value as ViToneStyle; setViToneStyle(v); setViToneStyleState(v); }}
@@ -6543,10 +6913,10 @@ export default function App() {
                   {autoTranslate && (
                     <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
                       <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                        <label className="text-[10px] font-semibold text-slate-500">
                           Số trang dịch trước (Buffer)
                         </label>
-                        <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
+                        <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
                           {autoTranslateLookAhead} trang
                         </span>
                       </div>
@@ -6570,7 +6940,7 @@ export default function App() {
                 {pdfDoc && (
                   <div className="pt-4 border-t border-slate-100">
                     {layoutBulkState.running && (
-                      <div className="mb-3 p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-[10px] text-emerald-800 font-bold flex items-center gap-2">
+                      <div className="mb-3 p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-[10px] text-emerald-800 font-semibold flex items-center gap-2">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         Đang dịch giữ định dạng: {layoutBulkState.done}/{layoutBulkState.total} trang (xem ở tab "Giữ định dạng")
                       </div>
@@ -6578,7 +6948,7 @@ export default function App() {
                     {showBulkConfirm && !isBulkTranslating ? (
                       <div className="space-y-3 animate-in zoom-in-95 duration-200">
                         <div className="bg-amber-50 border border-amber-100 p-3 rounded-xl">
-                          <p className="text-[10px] font-bold text-amber-900 leading-relaxed">
+                          <p className="text-[10px] font-semibold text-amber-900 leading-relaxed">
                             Xác nhận dịch toàn bộ {numPages} trang? 
                             <span className="block font-normal mt-1 text-amber-700">Hành động này sẽ tiêu tốn hạn mức API của bạn.</span>
                           </p>
@@ -6590,7 +6960,7 @@ export default function App() {
                               startBulkTranslation(selectedEngine);
                               ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
-                            className="w-full py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-bold uppercase hover:bg-indigo-100 border border-indigo-100 shadow-sm transition-all active:scale-95 flex items-center justify-center gap-2"
+                            className="w-full py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-semibold hover:bg-indigo-100 border border-indigo-100 shadow-sm transition active:scale-[0.98] flex items-center justify-center gap-2"
                           >
                             <Zap className="w-3.5 h-3.5" />
                             Dịch toàn bộ (Cơ bản)
@@ -6601,13 +6971,20 @@ export default function App() {
                               startBulkTranslation('gemini-3.6-flash');
                               ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
-                            className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-bold uppercase hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition-all active:scale-95 flex items-center justify-center gap-2"
+                            className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2"
                           >
                             <Sparkles className="w-4 h-4" />
                             Dịch chuyên sâu ({effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : 'Gemini 3.1 Flash-Lite'})
                           </button>
                           <button
                             onClick={() => {
+                              if (effectiveUserLevel < 2) {
+                                const q = canTranslatePages('layout', 1, user?.uid, effectiveUserLevel);
+                                if (!q.allowed) {
+                                  showToast(q.message || 'Tài khoản Level 1 đã đạt giới hạn dịch giữ định dạng (20 trang/ngày). Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+                                  return;
+                                }
+                              }
                               setShowBulkConfirm(false);
                               setShowSettings(false);
                               setTranslationPanelMode('layout');
@@ -6616,7 +6993,7 @@ export default function App() {
                               setLayoutBulkRequest({ id: Date.now(), docKey: layoutDocKey, pages: Array.from({ length: numPages }, (_, i) => i + 1) });
                               ensureDocGlossary(); // chạy nền, không chặn khởi động dịch
                             }}
-                            className="w-full py-3 bg-emerald-600 text-white rounded-xl text-xs font-bold uppercase hover:bg-emerald-700 shadow-lg shadow-emerald-100 transition-all active:scale-95 flex items-center justify-center gap-2"
+                            className="w-full py-3 bg-emerald-600 text-white rounded-xl text-xs font-semibold hover:bg-emerald-700 shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2"
                             title="Dịch toàn bộ tài liệu, giữ nguyên bố cục trang gốc (xuất PDF dạng ảnh)"
                           >
                             <LayoutTemplate className="w-4 h-4" />
@@ -6627,7 +7004,7 @@ export default function App() {
                           </p>
                           <button
                             onClick={() => setShowBulkConfirm(false)}
-                            className="w-full py-2.5 bg-slate-100 text-slate-500 rounded-xl text-[10px] font-bold uppercase hover:bg-slate-200 transition-all"
+                            className="w-full py-2.5 bg-slate-100 text-slate-500 rounded-xl text-[10px] font-semibold hover:bg-slate-200 transition"
                           >
                             Hủy
                           </button>
@@ -6644,14 +7021,14 @@ export default function App() {
                         }}
                         disabled={!pdfDoc}
                         className={cn(
-                          "w-full py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition-all font-bold text-xs uppercase tracking-wider",
+                          "w-full py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition font-semibold text-xs  ",
                           bulkTranslateStatus === 'translating' 
                             ? "bg-amber-100 text-amber-700 border border-amber-200" 
                             : bulkTranslateStatus === 'completed'
                             ? "bg-emerald-100 text-emerald-700 border border-emerald-200"
                             : bulkTranslateStatus === 'failed'
                             ? "bg-rose-100 text-rose-700 border border-rose-200"
-                            : "bg-indigo-600 text-white shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:-translate-y-0.5 active:translate-y-0"
+                            : "bg-indigo-600 text-white shadow-lg  hover:bg-indigo-700 hover:-translate-y-0.5 active:translate-y-0"
                         )}
                       >
                         {bulkTranslateStatus === 'translating' ? (
@@ -6680,7 +7057,7 @@ export default function App() {
                     
                     {bulkTranslateStatus !== 'idle' && (
                       <div className="mt-3 space-y-1.5 px-1 animate-in fade-in slide-in-from-top-2">
-                        <div className="flex justify-between items-center text-[9px] font-bold text-slate-500 uppercase">
+                        <div className="flex justify-between items-center text-[9px] font-semibold text-slate-500">
                           <span>
                             {bulkTranslateStatus === 'translating' ? 'Tiến độ dịch thuật' : 
                              bulkTranslateStatus === 'completed' ? 'Hoàn tất dịch thuật' : 'Hết hạn mức API'}
@@ -6694,7 +7071,7 @@ export default function App() {
                         <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                           <div 
                             className={cn(
-                              "h-full transition-all duration-300 rounded-full",
+                              "h-full transition duration-300 rounded-full",
                               bulkTranslateStatus === 'completed' ? 'bg-emerald-500' :
                               bulkTranslateStatus === 'failed' ? 'bg-rose-500' :
                               'bg-indigo-600'
@@ -6717,7 +7094,7 @@ export default function App() {
                 <div className="p-6 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
                   <button 
                     onClick={() => setShowSettings(false)}
-                    className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200"
+                    className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg"
                   >
                     Hoàn tất
                   </button>
@@ -6743,14 +7120,14 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="bg-indigo-100 p-2 rounded-xl">
                     <Key className="text-indigo-600 w-5 h-5" />
                   </div>
-                  <h3 className="text-xl font-display font-bold text-slate-800">Quản lý API Keys</h3>
+                  <h3 className="text-xl font-display font-semibold text-slate-800">Quản lý API Keys</h3>
                 </div>
                 <button aria-label="Đóng" 
                   onClick={() => setShowApiSettings(false)}
@@ -6763,20 +7140,20 @@ export default function App() {
               <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
                 {/* Button to open dedicated Proxy Engine Modal (Level 2 & 3 + Admin) */}
                 {user && effectiveUserLevel >= 2 && (
-                  <div className="bg-gradient-to-r from-sky-50 to-indigo-50 border border-sky-100 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
+                  <div className="bg-sky-50 border border-sky-100 rounded-2xl p-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="bg-sky-500 text-white p-2.5 rounded-xl shadow-md shadow-sky-200 shrink-0">
+                      <div className="bg-white text-sky-600 border border-sky-100 p-2.5 rounded-xl shrink-0">
                         <Globe className="w-5 h-5" />
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-slate-800">Cấu hình Proxy Engine</h4>
+                        <h4 className="text-xs font-semibold text-slate-800">Cấu hình Proxy Engine</h4>
                         <p className="text-[11px] text-slate-500 leading-tight">Tuỳ chỉnh Nhà cung cấp AI, Base URL & Model theo tài khoản</p>
                       </div>
                     </div>
                     <button 
                       type="button"
                       onClick={() => setShowProxyModal(true)}
-                      className="px-3 py-2 bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all shrink-0 active:scale-95 cursor-pointer"
+                      className="px-3 py-2 bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 rounded-xl text-xs font-semibold shadow-sm flex items-center gap-1.5 transition shrink-0 active:scale-[0.98] cursor-pointer"
                     >
                       <Settings className="w-3.5 h-3.5" /> Mở cửa sổ cấu hình
                     </button>
@@ -6785,15 +7162,15 @@ export default function App() {
 
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest">
+                    <label className="block text-xs font-semibold text-slate-400">
                       {effectiveUserLevel < 2
                         ? 'Key Google Gemini Miễn Phí (Gemini 3.1 Flash-Lite)'
                         : 'API Keys (Gemini Free & Proxy Engine)'}
                     </label>
                     {currentKeyRef.current?.split(',').length! > 1 && (
-                      <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100 animate-pulse">
+                      <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
                         <RefreshCcw className="w-2.5 h-2.5" />
-                        <span className="text-[8px] font-black uppercase tracking-tighter">Luân phiên: BẬT ({currentKeyRef.current?.split(',').length})</span>
+                        <span className="text-[8px] font-semibold">Luân phiên: BẬT ({currentKeyRef.current?.split(',').length})</span>
                       </div>
                     )}
                   </div>
@@ -6803,8 +7180,8 @@ export default function App() {
                 <div className="pt-2">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-indigo-500" />
-                      <label className="text-xs font-bold text-slate-700 uppercase tracking-widest">
+                      <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><ShieldCheck className="w-4 h-4" /></span>
+                      <label className="text-[13px] font-medium text-slate-800">
                         Kho lưu trữ Key (Vault)
                       </label>
                     </div>
@@ -6815,7 +7192,7 @@ export default function App() {
                             type="button"
                             onClick={handleResetAllKeysToActive}
                             disabled={isResettingKeys}
-                            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-2 py-1 rounded-md flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                            className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-2 py-1 rounded-md flex items-center gap-1 transition active:scale-[0.98] cursor-pointer"
                             title="Khôi phục tất cả key lỗi về trạng thái Hoạt động"
                           >
                             {isResettingKeys ? <Loader2 className="w-3 h-3 animate-spin text-emerald-600" /> : <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
@@ -6825,14 +7202,22 @@ export default function App() {
                         <button aria-label="Kiểm tra tất cả Key" 
                           onClick={() => performKeyCheck(false)}
                           disabled={isCheckingKeys}
-                          className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg transition-all active:scale-95 disabled:opacity-50"
+                          className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg transition active:scale-[0.98] disabled:opacity-50"
                           title="Kiểm tra tất cả Key"
                         >
                           {isCheckingKeys ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCcw className="w-3.5 h-3.5" />}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowKeyGuide(true)}
+                          className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 bg-emerald-50 px-2 py-1 rounded-md"
+                          title="Hướng dẫn lấy key Gemini miễn phí"
+                        >
+                          <Info className="w-3 h-3" /> Hướng dẫn thêm key
+                        </button>
                         <button 
                           onClick={() => setIsAddingKey(!isAddingKey)}
-                          className="text-[10px] font-black text-indigo-600 hover:text-indigo-700 uppercase tracking-tighter flex items-center gap-1 bg-indigo-50 px-2 py-1 rounded-md"
+                          className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 bg-indigo-50 px-2 py-1 rounded-md"
                         >
                           <Plus className="w-3 h-3" /> Thêm Key mới
                         </button>
@@ -6843,10 +7228,10 @@ export default function App() {
                   {!user ? (
                     <div className="bg-slate-50 rounded-2xl p-6 text-center border border-dashed border-slate-200">
                       <ShieldCheck className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-                      <p className="text-xs font-bold text-slate-500 mb-4">Đăng nhập để lưu trữ nhiều API Key và tự động chuyển đổi khi hết hạn mức.</p>
+                      <p className="text-xs font-semibold text-slate-500 mb-4">Đăng nhập để lưu trữ nhiều API Key và tự động chuyển đổi khi hết hạn mức.</p>
                       <button 
                         onClick={() => setShowAuthModal(true)}
-                        className="bg-indigo-600 text-white px-6 py-2 rounded-full text-xs font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
+                        className="bg-indigo-600 text-white px-6 py-2 rounded-full text-xs font-semibold hover:bg-indigo-700 transition shadow-lg"
                       >
                         Đăng nhập ngay
                       </button>
@@ -6859,9 +7244,16 @@ export default function App() {
                           <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0" />
                           <span>
                             {effectiveUserLevel < 2 ? (
-                              <><strong>Tài khoản Level 1:</strong> dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>, v.v.) qua <strong>Gemini 3.1 Flash-Lite</strong> cho Dịch thường, Dịch nâng cao và Giữ định dạng.</>
+                              <>
+                                <strong>Level 1 · Thành viên:</strong> dùng <strong>1 key Google Gemini miễn phí</strong> (mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>…), dịch <strong>2 luồng</strong> cùng lúc, lưu online bản dịch tối đa <strong>5 trang cho cả tài khoản</strong> (trang khác chỉ lưu trên máy này — nâng cấp Level 2 để lưu toàn bộ).{' '}
+                                <span className="font-semibold text-sky-950">
+                                  Hôm nay còn {dailyQuota.normalRemaining}/{DAILY_LIMIT_NORMAL} trang dịch thường · {dailyQuota.layoutRemaining}/{DAILY_LIMIT_LAYOUT} trang giữ định dạng · {dailyQuota.summaryRemaining}/{DAILY_LIMIT_SUMMARY} trang tóm tắt (đặt lại lúc 00:00).
+                                </span>
+                              </>
+                            ) : effectiveUserLevel === 2 ? (
+                              <><strong>Level 2 · Thành viên trung bình:</strong> thêm <strong>nhiều key Gemini miễn phí</strong>, web tự đảo key khi một key hết lượt; kèm <strong>key hệ thống</strong> bổ sung (không hiển thị) và tuỳ chỉnh số luồng dịch (tối đa {levelCaps.maxThreads}). Key của hệ thống khác (OpenRouter, Coarena…) cần Level 3.</>
                             ) : (
-                              <><strong>Hỗ trợ đa cấu hình AI:</strong> dùng Key hệ thống, Key Proxy (ShopAIKey, OpenRouter, Coarena, OpenAI…) hoặc Key Gemini miễn phí. Bấm vào một key để đặt làm key ưu tiên.</>
+                              <><strong>Level {effectiveUserLevel} · {levelName(effectiveUserLevel)}:</strong> dùng key của <strong>nhiều hệ thống</strong> (Gemini, ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq, Together…), thêm hàng loạt và tự nhận diện hệ thống, tự đảo key, kèm key hệ thống. Bấm vào một key để đặt làm key ưu tiên.</>
                             )}
                           </span>
                         </div>
@@ -6870,13 +7262,42 @@ export default function App() {
                             type="button"
                             onClick={handleResetAllKeysToActive}
                             disabled={isResettingKeys}
-                            className="ml-auto text-[10px] font-bold text-amber-800 hover:text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300 px-2 py-0.5 rounded-md flex items-center gap-1 transition-all cursor-pointer"
+                            className="ml-auto text-[10px] font-semibold text-amber-800 hover:text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300 px-2 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
                           >
                             {isResettingKeys ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <RefreshCcw className="w-2.5 h-2.5" />}
                             Khôi phục {userKeys.filter(k => matchesKeyFolder(k, activeKeyFolder, effectiveUserLevel) && k.status === 'error').length} Key lỗi
                           </button>
                         )}
                       </div>
+
+                      {isAddingKey && effectiveUserLevel >= 3 && (
+                        <div className="bg-violet-50/60 rounded-2xl p-4 border border-violet-100 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-violet-900">Thêm nhiều key cùng lúc (tự nhận diện hệ thống)</span>
+                            <span className="text-[9px] text-violet-500">Tối đa 100 dòng</span>
+                          </div>
+                          <textarea
+                            value={bulkKeysText}
+                            onChange={(e) => setBulkKeysText(e.target.value)}
+                            rows={4}
+                            spellCheck={false}
+                            autoComplete="off"
+                            placeholder={"Mỗi dòng một key, ví dụ:\nAIza...            (Gemini)\nsk-or-...          (OpenRouter)\ncoarena | sk-...   (chỉ rõ hệ thống)\nKey công ty | sk-... (đặt tên)"}
+                            className="w-full px-3 py-2 bg-white border border-violet-100 rounded-xl text-[11px] font-mono outline-none focus:ring-2 focus:ring-violet-400 [-webkit-text-security:disc]"
+                          />
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[9.5px] text-violet-700">Key được che khi nhập và chỉ lưu trong kho của bạn; không ai khác (kể cả quản trị) xem được.</span>
+                            <button
+                              type="button"
+                              onClick={handleBulkAddKeys}
+                              disabled={isBulkAdding || !bulkKeysText.trim()}
+                              className="shrink-0 px-3 py-1.5 bg-violet-600 text-white rounded-lg text-[10px] font-semibold hover:bg-violet-700 disabled:opacity-50 flex items-center gap-1"
+                            >
+                              {isBulkAdding ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />} Thêm hàng loạt
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {isAddingKey && (
                         <motion.div 
@@ -6887,7 +7308,7 @@ export default function App() {
                           <div className="mb-3">
                             <input 
                               type="text"
-                              placeholder={effectiveUserLevel < 2 ? "Tên gợi nhớ (VD: Gemini Free 1)" : "Tên gợi nhớ (VD: Key Proxy 1 hoặc Gemini Free)"}
+                              placeholder={effectiveUserLevel < 3 ? "Tên gợi nhớ (VD: Gemini Free 1)" : "Tên gợi nhớ (VD: OpenRouter 1 hoặc Gemini Free)"}
                               value={newKey.name}
                               onChange={(e) => setNewKey(prev => ({ ...prev, name: e.target.value }))}
                               className="w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -6896,11 +7317,11 @@ export default function App() {
                           <div className="relative">
                             <input 
                               type={showApiKeys ? "text" : "password"}
-                              placeholder={effectiveUserLevel < 2 ? "Dán API Key Google Gemini (hỗ trợ mọi tiền tố)" : "Dán API Key (Gemini hoặc Proxy)"}
+                              placeholder={effectiveUserLevel < 3 ? "Dán API Key Google Gemini (hỗ trợ mọi tiền tố)" : "Dán API Key (Gemini, OpenRouter, Coarena, OpenAI…)"}
                               value={newKey.value}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                const isGem = effectiveUserLevel < 2 || isKnownGeminiPrefix(val);
+                                const isGem = effectiveUserLevel < 3 || isKnownGeminiPrefix(val);
                                 const isSk = val.trim().startsWith('sk-');
                                 setNewKey(prev => ({
                                   ...prev,
@@ -6918,26 +7339,26 @@ export default function App() {
                               {showApiKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
                           </div>
-                          {effectiveUserLevel >= 2 && (
+                          {effectiveUserLevel >= 3 && (
                             <div className="flex items-center gap-2 mb-3">
-                              <span className="text-[10px] font-bold text-slate-500">Loại Key:</span>
+                              <span className="text-[10px] font-semibold text-slate-500">Loại Key:</span>
                               <button
                                 type="button"
                                 onClick={() => setNewKey(prev => ({ ...prev, engine: 'shopaikey' }))}
                                 className={cn(
-                                  "px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all",
+                                  "px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition",
                                   newKey.engine !== 'gemini'
                                     ? "bg-sky-600 text-white border-sky-600"
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                 )}
                               >
-                                Proxy Key
+                                Key hệ thống khác
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setNewKey(prev => ({ ...prev, engine: 'gemini' }))}
                                 className={cn(
-                                  "px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all",
+                                  "px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition",
                                   newKey.engine === 'gemini'
                                     ? "bg-emerald-600 text-white border-emerald-600"
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
@@ -6952,7 +7373,7 @@ export default function App() {
                               type="button"
                               onClick={handleTestNewKey}
                               disabled={!newKey.value.trim() || newKeyTestResult?.loading}
-                              className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+                              className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
                             >
                               {newKeyTestResult?.loading ? (
                                 <>
@@ -6970,13 +7391,13 @@ export default function App() {
                                   setIsAddingKey(false);
                                   setNewKeyTestResult(null);
                                 }}
-                                className="px-3 py-1.5 text-[10px] font-bold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
+                                className="px-3 py-1.5 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
                               >
                                 Hủy
                               </button>
                               <button 
                                 onClick={handleAddKey}
-                                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-bold hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100"
+                                className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-semibold hover:bg-indigo-700 transition shadow-md"
                               >
                                 Lưu vào Vault
                               </button>
@@ -7022,7 +7443,7 @@ export default function App() {
                             <div 
                               key={key.id}
                               className={cn(
-                                "p-3 rounded-xl border transition-all group space-y-2",
+                                "p-3 rounded-xl border transition group space-y-2",
                                 !allowed && "opacity-60",
                                 selectedKeyId === key.id 
                                   ? "bg-indigo-50/70 border-indigo-200 ring-1 ring-indigo-200" 
@@ -7035,29 +7456,29 @@ export default function App() {
                                   onClick={() => { if (allowed) setSelectedKeyId(key.id); }}
                                 >
                                   <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                    <span className="text-xs font-bold text-slate-700">{key.name}</span>
+                                    <span className="text-xs font-semibold text-slate-700">{key.name}</span>
                                     {isProxy ? (
-                                      <span className="text-[8px] bg-sky-100 text-sky-700 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                                      <span className="text-[8px] bg-sky-100 text-sky-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1">
                                         <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'Proxy Key'}
                                       </span>
                                     ) : (
-                                      <span className="text-[8px] bg-emerald-100 text-emerald-700 font-extrabold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 3.1 Flash-Lite">
+                                      <span className="text-[8px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 3.1 Flash-Lite">
                                         <Cpu className="w-2.5 h-2.5" /> Gemini Free · 3.1 Flash-Lite
                                       </span>
                                     )}
                                     {!allowed && !key.disabled && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-amber-100 text-amber-700">
-                                        Cần Level 2+
+                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700">
+                                        {isProxy ? 'Cần Level 3+' : 'Cần Level 2+'}
                                       </span>
                                     )}
                                     {allowed || key.disabled ? (
                                       key.disabled ? (
-                                        <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ Key Hệ Thống">
+                                        <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ Key Hệ Thống">
                                           Đã tắt
                                         </span>
                                       ) : keyTestResults[key.id] ? (
                                         <span className={cn(
-                                          "text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter",
+                                          "text-[8px] px-1.5 py-0.5 rounded-full font-semibold  ",
                                           keyTestResults[key.id].success ? "bg-emerald-100 text-emerald-600"
                                             : (keyTestResults[key.id] as any).errorKind === 'quota' ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-600"
                                         )} title={keyLastTestAt[key.id] ? `Dịch thử lúc ${new Date(keyLastTestAt[key.id]).toLocaleTimeString('vi-VN')}` : undefined}>
@@ -7065,7 +7486,7 @@ export default function App() {
                                         </span>
                                       ) : key.status ? (
                                         <span className={cn(
-                                          "text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter",
+                                          "text-[8px] px-1.5 py-0.5 rounded-full font-semibold  ",
                                           key.status === 'active' ? "bg-emerald-100 text-emerald-600" : "bg-rose-100 text-rose-600"
                                         )}>
                                           {key.status === 'active' ? 'Hoạt động' : 'Lỗi'}
@@ -7073,22 +7494,22 @@ export default function App() {
                                       ) : null
                                     ) : null}
                                     {allowed && !key.disabled && lastOkKey && (key.id === 'system_proxy' ? 'system_proxy' : (key.value || '').trim()) === lastOkKey && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-emerald-500 text-white flex items-center gap-1" title="Key vừa dịch thành công gần nhất">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>Đang dùng
+                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-emerald-500 text-white flex items-center gap-1" title="Key vừa dịch thành công gần nhất">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-white"></span>Đang dùng
                                       </span>
                                     )}
                                     {selectedKeyId === key.id && allowed && !key.disabled && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-indigo-600 text-white">Ưu tiên</span>
+                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-600 text-white">Ưu tiên</span>
                                     )}
                                     {key.ownerId !== user.uid && !key.isSystem && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-black uppercase tracking-tighter bg-indigo-100 text-indigo-600 flex items-center gap-1">
+                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-100 text-indigo-600 flex items-center gap-1">
                                         <Users className="w-2 h-2" />
                                         Được chia sẻ
                                       </span>
                                     )}
                                   </div>
                                   <p className="text-[10px] text-slate-400 font-mono truncate max-w-[200px]">
-                                    {key.isSystem ? 'Key do quản trị viên quản lý trên máy chủ' : <>{key.value.substring(0, 8)}••••••••{key.value.substring(key.value.length - 4)}</>}
+                                    {key.isSystem ? 'Key do quản trị viên quản lý trên máy chủ (không hiển thị)' : maskKey(key.value)}
                                   </p>
                                 </div>
 
@@ -7097,7 +7518,7 @@ export default function App() {
                                     type="button"
                                     onClick={() => handleTestKey(key.id, key.value)}
                                     disabled={testingKeyId === key.id}
-                                    className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[9px] font-bold flex items-center gap-1 transition-all disabled:opacity-50"
+                                    className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[9px] font-semibold flex items-center gap-1 transition disabled:opacity-50"
                                     title="Chạy thử dịch 1 đoạn văn mẫu"
                                   >
                                     {testingKeyId === key.id ? (
@@ -7120,13 +7541,6 @@ export default function App() {
                                           title="Đổi tên Key"
                                         >
                                           <Pencil className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button aria-label="Chia sẻ Key" 
-                                          onClick={() => setShowShareKeyModal(key)}
-                                          className="p-1.5 hover:bg-indigo-50 text-indigo-400 hover:text-indigo-500 rounded-lg transition-colors"
-                                          title="Chia sẻ Key"
-                                        >
-                                          <Share2 className="w-3.5 h-3.5" />
                                         </button>
                                       </>
                                     )}
@@ -7183,7 +7597,7 @@ export default function App() {
               <div className="p-6 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
                 <button 
                   onClick={() => setShowApiSettings(false)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg"
                 >
                   Hoàn tất
                 </button>
@@ -7208,15 +7622,15 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] z-10"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] z-10"
             >
               <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
-                  <div className="bg-sky-500 text-white p-2.5 rounded-2xl shadow-md shadow-sky-200">
+                  <div className="bg-sky-500 text-white p-2.5 rounded-2xl shadow-md">
                     <Globe className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-slate-800">Cấu hình Proxy Engine</h3>
+                    <h3 className="text-base font-semibold text-slate-800">Cấu hình Proxy Engine</h3>
                     <p className="text-[10px] text-slate-400">Lưu theo từng tài khoản · Dành cho Level 2 & Level 3</p>
                   </div>
                 </div>
@@ -7230,7 +7644,7 @@ export default function App() {
 
               <div className="p-6 space-y-5 overflow-y-auto no-scrollbar">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 block">
                     1. API Base URL (Máy chủ API Proxy):
                   </label>
                   <input 
@@ -7259,7 +7673,7 @@ export default function App() {
                       onClick={() => {
                         void saveProxyEngineConfig({ provider: 'shopaikey', baseUrl: 'https://api.shopaikey.com/v1' });
                       }}
-                      className="px-3 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-bold transition-colors"
+                      className="px-3 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-semibold transition-colors"
                     >
                       ShopAIKey (Mặc định)
                     </button>
@@ -7268,7 +7682,7 @@ export default function App() {
                       onClick={() => {
                         void saveProxyEngineConfig({ provider: 'openai', baseUrl: 'https://api.openai.com/v1' });
                       }}
-                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold transition-colors"
+                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-semibold transition-colors"
                     >
                       OpenAI Official
                     </button>
@@ -7279,7 +7693,7 @@ export default function App() {
                         onClick={() => {
                           void saveProxyEngineConfig({ provider: p.id, baseUrl: p.baseUrl });
                         }}
-                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors"
+                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-semibold transition-colors"
                       >
                         {p.name}
                       </button>
@@ -7291,7 +7705,7 @@ export default function App() {
                 {/* 2. Model Proxy - Dịch Thường (Cơ bản) */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
                       2. Model Proxy cho Dịch Thường (Cơ bản):
                     </label>
@@ -7316,9 +7730,9 @@ export default function App() {
                       onChange={(e) => {
                         void saveProxyEngineConfig({ modelNormal: e.target.value });
                       }}
-                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-bold outline-none cursor-pointer"
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer"
                     >
-                      <option value="">⚙️ Mặc định (gpt-4.1-mini)</option>
+                      <option value="">Mặc định (gpt-4.1-mini)</option>
                       <option value="gpt-4.1-mini">gpt-4.1-mini (khuyên dùng)</option>
                       <option value="gpt-6-luna">gpt-6-luna (tắt suy nghĩ, chậm hơn)</option>
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
@@ -7335,11 +7749,11 @@ export default function App() {
                 {/* 3. Model Proxy - Dịch Chuyên Sâu */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-purple-600" />
                       3. Model Proxy cho Dịch Chuyên Sâu:
                     </label>
-                    <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">Deep / Pro</span>
+                    <span className="text-[10px] font-semibold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">Deep / Pro</span>
                   </div>
                   <div className="flex gap-2">
                     <input 
@@ -7360,9 +7774,9 @@ export default function App() {
                       onChange={(e) => {
                         void saveProxyEngineConfig({ modelDeep: e.target.value });
                       }}
-                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-bold outline-none cursor-pointer"
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer"
                     >
-                      <option value="">⚙️ Mặc định (gemini-3.1-flash-lite)</option>
+                      <option value="">Mặc định (gemini-3.1-flash-lite)</option>
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (khuyên dùng)</option>
                       <option value="gpt-6-luna">gpt-6-luna (tắt suy nghĩ)</option>
                       <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
@@ -7377,7 +7791,7 @@ export default function App() {
 
                 {/* Model Proxy cho Dịch giữ định dạng */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                     Model Proxy cho Dịch giữ định dạng:
                   </label>
@@ -7413,7 +7827,7 @@ export default function App() {
                 </div>
                 {/* Model Proxy cho OCR giữ định dạng */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
-                  <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                     Model Proxy cho OCR giữ định dạng:
                   </label>
@@ -7451,7 +7865,7 @@ export default function App() {
                 {/* 4. Số luồng đồng thời (Proxy Engine / key hệ thống) */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="proxy-max-concurrent-input" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <label htmlFor="proxy-max-concurrent-input" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
                       4. Số yêu cầu đồng thời tối đa:
                     </label>
@@ -7473,7 +7887,7 @@ export default function App() {
                         }}
                         onBlur={() => {
                           const n = parseInt(proxyMaxConcurrentInput, 10);
-                          const next = Number.isFinite(n) && n >= 1 ? Math.min(200, n) : getProxyMaxConcurrent();
+                          const next = Number.isFinite(n) && n >= 1 ? Math.min(levelCaps.maxThreads, n) : getProxyMaxConcurrent();
                           setProxyMaxConcurrent(next);
                           const effective = getProxyMaxConcurrent();
                           setProxyMaxConcurrentInput(String(effective));
@@ -7483,7 +7897,7 @@ export default function App() {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                         }}
-                        className="w-24 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-center text-slate-800 font-bold focus:ring-2 focus:ring-sky-500 outline-none"
+                        className="w-24 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-center text-slate-800 font-semibold focus:ring-2 focus:ring-sky-500 outline-none"
                       />
                       <span className="text-[11px] font-semibold text-slate-400">luồng</span>
                     </div>
@@ -7500,7 +7914,7 @@ export default function App() {
                           void saveProxyEngineConfig({ maxConcurrent: effective });
                           showToast(`Đã đặt tối đa ${effective} yêu cầu đồng thời.`, 'success');
                         }}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${Number(proxyMaxConcurrentInput) === n ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-colors ${Number(proxyMaxConcurrentInput) === n ? 'bg-sky-600 text-white border-sky-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
                       >
                         {n}{n === 6 ? ' (mặc định)' : ''}
                       </button>
@@ -7517,7 +7931,7 @@ export default function App() {
                   type="button"
                   onClick={async () => {
                     const n = parseInt(proxyMaxConcurrentInput, 10);
-                    const nextMaxConc = Number.isFinite(n) && n >= 1 ? Math.min(200, n) : proxyConfig.maxConcurrent;
+                    const nextMaxConc = Number.isFinite(n) && n >= 1 ? Math.min(levelCaps.maxThreads, n) : proxyConfig.maxConcurrent;
                     const trimmedBase = customBaseUrl.trim();
                     const trimmedLayout = proxyConfig.modelLayout.trim();
                     const trimmedOcr = proxyConfig.modelOcr.trim();
@@ -7531,7 +7945,7 @@ export default function App() {
                     });
                     setShowProxyModal(false);
                   }}
-                  className="px-6 py-2.5 bg-sky-600 text-white font-bold text-xs rounded-xl hover:bg-sky-700 transition-all shadow-md shadow-sky-200"
+                  className="px-6 py-2.5 bg-sky-600 text-white font-semibold text-xs rounded-xl hover:bg-sky-700 transition shadow-md"
                 >
                   Lưu & Đóng cửa sổ
                 </button>
@@ -7556,7 +7970,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
@@ -7564,7 +7978,7 @@ export default function App() {
                     <Download className="text-indigo-600 w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-xl font-display font-bold text-slate-800">Tải xuống bản dịch</h3>
+                    <h3 className="text-xl font-display font-semibold text-slate-800">Tải xuống bản dịch</h3>
                     <p className="text-[10px] text-slate-400 font-medium">Chọn các trang bạn muốn xuất ra file Word (.docx)</p>
                   </div>
                 </div>
@@ -7586,18 +8000,18 @@ export default function App() {
                           .map(Number);
                         setSelectedPagesToDownload(allTranslated);
                       }}
-                      className="text-[10px] font-black text-indigo-600 hover:text-indigo-700 uppercase tracking-widest"
+                      className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-700"
                     >
                       Chọn tất cả đã dịch
                     </button>
                     <button 
                       onClick={() => setSelectedPagesToDownload([])}
-                      className="text-[10px] font-black text-slate-400 hover:text-slate-500 uppercase tracking-widest"
+                      className="text-[10px] font-semibold text-slate-400 hover:text-slate-500"
                     >
                       Bỏ chọn tất cả
                     </button>
                   </div>
-                  <div className="text-[10px] font-bold text-slate-500">
+                  <div className="text-[10px] font-semibold text-slate-500">
                     Đã chọn: <span className="text-indigo-600">{selectedPagesToDownload.length}</span> trang
                   </div>
                 </div>
@@ -7619,15 +8033,15 @@ export default function App() {
                           }
                         }}
                         className={cn(
-                          "aspect-square rounded-xl border flex flex-col items-center justify-center transition-all relative group",
+                          "aspect-square rounded-xl border flex flex-col items-center justify-center transition relative group",
                           isSelected 
-                            ? "bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-100 scale-105 z-10" 
+                            ? "bg-indigo-600 border-indigo-600 text-white shadow-lg  scale-105 z-10" 
                             : isTranslated
                               ? "bg-white border-indigo-100 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/30"
                               : "bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed opacity-60"
                         )}
                       >
-                        <span className="text-xs font-black">{pageNum}</span>
+                        <span className="text-xs font-semibold">{pageNum}</span>
                         {isTranslated && !isSelected && (
                           <div className="absolute top-1 right-1 w-1.5 h-1.5 bg-emerald-500 rounded-full" />
                         )}
@@ -7643,7 +8057,7 @@ export default function App() {
               <div className="p-6 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
                 <button 
                   onClick={() => setShowDownloadModal(false)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
@@ -7653,7 +8067,7 @@ export default function App() {
                     handleDownload(selectedPagesToDownload);
                     setShowDownloadModal(false);
                   }}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200 disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2"
                 >
                   <Download className="w-4 h-4" />
                   Tải file Word ({selectedPagesToDownload.length} trang)
@@ -7672,7 +8086,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-100"
+              className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-100"
             >
               <div className="p-6 border-b border-slate-50 flex items-center justify-between bg-slate-50/50">
                 <div className="flex items-center gap-3">
@@ -7680,7 +8094,7 @@ export default function App() {
                     <Activity className="w-5 h-5 text-indigo-600" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">Chẩn đoán hệ thống</h3>
+                    <h3 className="text-base font-semibold text-slate-900">Chẩn đoán hệ thống</h3>
                     <p className="text-xs text-slate-500">Kiểm tra trạng thái kết nối Firebase</p>
                   </div>
                 </div>
@@ -7697,11 +8111,11 @@ export default function App() {
                   <>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Dự án</p>
+                        <p className="text-[10px] font-semibold text-slate-400 mb-1">Dự án</p>
                         <p className="text-xs font-mono text-slate-700 break-all">{diagnosticResults.projectId}</p>
                       </div>
                       <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Database ID</p>
+                        <p className="text-[10px] font-semibold text-slate-400 mb-1">Database ID</p>
                         <p className="text-xs font-mono text-slate-700 break-all">{diagnosticResults.databaseId || '(default)'}</p>
                       </div>
                     </div>
@@ -7717,7 +8131,7 @@ export default function App() {
                           <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />
                         )}
                         <div>
-                          <p className={cn("text-xs font-bold", diagnosticResults.auth.status === 'ok' ? "text-emerald-800" : "text-rose-800")}>
+                          <p className={cn("text-xs font-semibold", diagnosticResults.auth.status === 'ok' ? "text-emerald-800" : "text-rose-800")}>
                             Firebase Authentication API
                           </p>
                           <p className={cn("text-[10px] mt-0.5", diagnosticResults.auth.status === 'ok' ? "text-emerald-600" : "text-rose-600")}>
@@ -7732,7 +8146,7 @@ export default function App() {
                                 href={diagnosticResults.auth.link || `https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=${diagnosticResults.projectId}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 hover:underline"
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 hover:underline"
                               >
                                 {diagnosticResults.auth.link ? "Mở Console ngay" : "Kích hoạt Identity Toolkit"} <ExternalLink className="w-3 h-3" />
                               </a>
@@ -7751,7 +8165,7 @@ export default function App() {
                           <AlertCircle className="w-5 h-5 text-rose-500 shrink-0" />
                         )}
                         <div>
-                          <p className={cn("text-xs font-bold", diagnosticResults.firestore.status === 'ok' ? "text-emerald-800" : "text-rose-800")}>
+                          <p className={cn("text-xs font-semibold", diagnosticResults.firestore.status === 'ok' ? "text-emerald-800" : "text-rose-800")}>
                             Cloud Firestore API
                           </p>
                           <p className={cn("text-[10px] mt-0.5", diagnosticResults.firestore.status === 'ok' ? "text-emerald-600" : "text-rose-600")}>
@@ -7766,7 +8180,7 @@ export default function App() {
                                 href={diagnosticResults.firestore.link || `https://console.cloud.google.com/apis/library/firestore.googleapis.com?project=${diagnosticResults.projectId}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 hover:underline"
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 hover:underline"
                               >
                                 {diagnosticResults.firestore.link ? "Mở Console ngay" : "Kích hoạt Firestore API"} <ExternalLink className="w-3 h-3" />
                               </a>
@@ -7784,7 +8198,7 @@ export default function App() {
                         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100 flex items-start gap-3">
                           <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
                           <div>
-                            <p className="text-xs font-bold text-amber-800">Lưu ý: Đang sử dụng Database mặc định</p>
+                            <p className="text-xs font-semibold text-amber-800">Lưu ý: Đang sử dụng Database mặc định</p>
                             <p className="text-[10px] text-amber-600 mt-0.5">
                               Database định danh thất bại, nhưng Database mặc định (default) hoạt động. Ứng dụng sẽ tự động chuyển vùng dữ liệu.
                             </p>
@@ -7799,7 +8213,7 @@ export default function App() {
               <div className="p-6 bg-slate-50 border-t border-slate-100 flex justify-end">
                 <button 
                   onClick={() => setIsDiagnosticModalOpen(false)}
-                  className="px-6 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl text-sm font-bold hover:bg-slate-50 transition-all shadow-sm"
+                  className="px-6 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl text-sm font-semibold hover:bg-slate-50 transition shadow-sm"
                 >
                   Đóng
                 </button>
@@ -7810,7 +8224,34 @@ export default function App() {
       </AnimatePresence>
 
       {/* Admin Panel Modal */}
+      {showKeyGuide && (
+        <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowKeyGuide(false)}>
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-4 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="key-guide-title">
+            <div className="flex items-center justify-between">
+              <h3 id="key-guide-title" className="font-semibold text-slate-800 text-base flex items-center gap-2"><Info className="w-5 h-5 text-emerald-600" /> Hướng dẫn lấy key Gemini miễn phí</h3>
+              <button onClick={() => setShowKeyGuide(false)} aria-label="Đóng" className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400"><X className="w-4 h-4" /></button>
+            </div>
+            <ol className="list-decimal pl-5 space-y-2 text-[13px] text-slate-700 leading-relaxed">
+              <li>Mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-semibold hover:underline">aistudio.google.com/apikey</a> và đăng nhập bằng tài khoản Google.</li>
+              <li>Bấm <strong>Create API key</strong> (Tạo khóa API). Nếu được hỏi dự án, chọn dự án có sẵn hoặc tạo dự án mới.</li>
+              <li>Bấm biểu tượng sao chép để copy key (thường bắt đầu bằng <span className="font-mono">AIza…</span>).</li>
+              <li>Quay lại MediTran → <strong>Cài đặt → API Key</strong> → <strong>Thêm Key mới</strong>, dán key vào ô.</li>
+              <li>Bấm <strong>Dịch thử 1 đoạn</strong> để kiểm tra, rồi bấm <strong>Lưu vào Vault</strong>.</li>
+            </ol>
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-[12px] text-slate-600 space-y-1.5">
+              <p><strong>Level 1:</strong> dùng 1 key Gemini miễn phí. <strong>Level 2:</strong> thêm nhiều key, web tự đảo key khi một key hết lượt. <strong>Level 3+:</strong> thêm key của nhiều hệ thống và thêm hàng loạt.</p>
+              <p>Key được lưu trong kho riêng của bạn và luôn hiển thị dạng che (••••1234). Quản trị viên cũng không xem được. Không chia sẻ key cho người khác.</p>
+              <p>Key miễn phí có giới hạn số lượt mỗi phút/ngày do Google đặt; khi hết lượt hãy chờ hoặc thêm key khác (Level 2+).</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => { setShowKeyGuide(false); setIsAddingKey(true); }} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700">Thêm key ngay</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showAdminPanel && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-900/40"><Loader2 className="w-8 h-8 animate-spin text-white" /></div>}>
         <AdminPanelModal
           allUsers={allUsers}
           userKeysMap={userKeysMap}
@@ -7819,9 +8260,11 @@ export default function App() {
           onToggleBlock={toggleBlockUser}
           onUpdateRole={updateUserRole}
           onDeleteUser={deleteUserAccount}
+          staffLevel={effectiveUserLevel}
+          isPrimaryAdmin={isPrimaryAdminUser(user)}
+          getIdToken={() => user ? user.getIdToken() : Promise.resolve('')}
           onChangePasswordDirect={async (uid, email, newPass) => {
-            setNewPasswordInput(newPass);
-            await adminChangeUserPassword(uid, email);
+            await adminChangeUserPassword(uid, email, newPass);
           }}
           onSendResetEmail={async (email) => {
             await sendAdminPasswordResetEmail(email);
@@ -7832,13 +8275,14 @@ export default function App() {
           onRefresh={fetchAllUsers}
           showToast={showToast}
         />
+        </React.Suspense>
       )}
 
       {/* Footer Info */}
       {!pdfDoc && (
         <footer className="h-12 border-t border-slate-200 bg-white flex items-center justify-center px-6 shrink-0">
-          <p className="text-[10px] text-slate-400 font-medium uppercase tracking-[0.2em]">
-            Copyright © Dr. Hoang Hiep • Medical Grade Translation
+          <p className="text-[10px] text-slate-400 font-medium">
+            © {new Date().getFullYear()} MediTran · Dịch tài liệu y khoa Anh – Việt
           </p>
         </footer>
       )}
@@ -7859,19 +8303,19 @@ export default function App() {
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8"
+            className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
           >
             <div className="bg-indigo-50 w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto">
               <Share2 className="w-8 h-8 text-indigo-500" />
             </div>
-            <h3 className="text-xl font-display font-bold text-slate-800 mb-2 text-center">Chia sẻ API Key</h3>
+            <h3 className="text-xl font-display font-semibold text-slate-800 mb-2 text-center">Chia sẻ API Key</h3>
             <p className="text-slate-500 text-sm text-center mb-6">
-              Chia sẻ Key <span className="font-bold text-slate-700">"{showShareKeyModal.name}"</span> với bác sĩ khác.
+              Chia sẻ Key <span className="font-semibold text-slate-700">"{showShareKeyModal.name}"</span> với bác sĩ khác.
             </p>
             
             <div className="space-y-4 mb-8">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Email người nhận</label>
+                <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Email người nhận</label>
                 <input 
                   type="email" 
                   placeholder="doctor@medical.com" 
@@ -7879,7 +8323,7 @@ export default function App() {
                   onChange={(e) => setShareKeyEmail(e.target.value)}
                   autoFocus
                   onKeyDown={(e) => { if (e.key === 'Enter') handleShareKey(); }}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm font-medium"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm font-medium"
                 />
                 {(() => {
                 const live = userKeys.find(k => k.id === showShareKeyModal.id) || showShareKeyModal;
@@ -7887,13 +8331,13 @@ export default function App() {
                 if (!shared.length) return null;
                 return (
                   <div className="mt-3">
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Đang chia sẻ với ({shared.length})</label>
+                    <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Đang chia sẻ với ({shared.length})</label>
                     <div className="max-h-40 overflow-auto space-y-1.5">
                       {shared.map(email => (
                         <div key={email} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 rounded-xl border border-slate-100">
                           <span className="text-xs text-slate-600 truncate">{email}</span>
                           <button onClick={() => handleUnshareKey(email)}
-                            className="text-[10px] font-bold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg shrink-0">Thu hồi</button>
+                            className="text-[10px] font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg shrink-0">Thu hồi</button>
                         </div>
                       ))}
                     </div>
@@ -7906,14 +8350,14 @@ export default function App() {
             <div className="flex gap-3">
               <button 
                 onClick={() => setShowShareKeyModal(null)}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
               >
                 Hủy
               </button>
               <button 
                 onClick={handleShareKey}
                 disabled={isSharingKey || !shareKeyEmail.trim()}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {isSharingKey && <Loader2 className="w-4 h-4 animate-spin" />}
                 Chia sẻ ngay
@@ -7939,26 +8383,26 @@ export default function App() {
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8"
+            className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
           >
             <div className="bg-slate-50 w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto">
               <Pencil className="w-8 h-8 text-slate-500" />
             </div>
-            <h3 className="text-xl font-display font-bold text-slate-800 mb-2 text-center">Đổi tên API Key</h3>
+            <h3 className="text-xl font-display font-semibold text-slate-800 mb-2 text-center">Đổi tên API Key</h3>
             <p className="text-slate-500 text-sm text-center mb-6">
               Vui lòng nhập tên mới cho Key này.
             </p>
             
             <div className="space-y-4 mb-8">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Tên Key mới</label>
+                <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Tên Key mới</label>
                 <input 
                   type="text" 
                   placeholder="Ví dụ: Gemini Pro Key mới" 
                   value={renameKeyName}
                   onChange={(e) => setRenameKeyName(e.target.value)}
                   autoFocus
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm font-medium"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm font-medium"
                 />
               </div>
             </div>
@@ -7966,14 +8410,14 @@ export default function App() {
             <div className="flex gap-3">
               <button 
                 onClick={() => setShowRenameKeyModal(null)}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
               >
                 Hủy
               </button>
               <button 
                 onClick={handleUpdateKeyName}
                 disabled={isUpdatingKeyName || !renameKeyName.trim() || renameKeyName.trim() === showRenameKeyModal.name}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {isUpdatingKeyName && <Loader2 className="w-4 h-4 animate-spin" />}
                 Lưu thay đổi
@@ -8007,7 +8451,7 @@ export default function App() {
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
           >
             <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
@@ -8015,7 +8459,7 @@ export default function App() {
                   <Folder className="text-indigo-600 w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-xl font-display font-bold text-slate-800">Chọn thư mục lưu trữ</h3>
+                  <h3 className="text-xl font-display font-semibold text-slate-800">Chọn thư mục lưu trữ</h3>
                   <p className="text-xs text-slate-400 truncate max-w-[240px]">{driveFileToSave?.name}</p>
                 </div>
               </div>
@@ -8028,17 +8472,17 @@ export default function App() {
             </div>
             
             <div className="flex-1 overflow-y-auto p-4 space-y-2 no-scrollbar">
-              <p className="text-xs font-medium text-slate-400 px-2 mb-2 uppercase tracking-wider">Thư mục hiện có</p>
+              <p className="text-xs font-medium text-slate-400 px-2 mb-2">Thư mục hiện có</p>
               
               <button 
                 onClick={() => confirmSaveDriveFileToFolder(null)}
-                className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group border border-transparent hover:border-slate-100"
+                className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
               >
                 <div className="bg-slate-100 p-2 rounded-xl group-hover:bg-indigo-100 transition-colors">
                   <Home className="w-5 h-5 text-slate-500 group-hover:text-indigo-600" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-slate-700">Root (Thư mục gốc)</p>
+                  <p className="text-sm font-semibold text-slate-700">Root (Thư mục gốc)</p>
                   <p className="text-[10px] text-slate-400">Lưu trực tiếp vào thư mục chính</p>
                 </div>
               </button>
@@ -8047,13 +8491,13 @@ export default function App() {
                 <button 
                   key={folder.id}
                   onClick={() => confirmSaveDriveFileToFolder(folder.id)}
-                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group border border-transparent hover:border-slate-100"
+                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
                 >
                   <div className="bg-amber-50 p-2 rounded-xl group-hover:bg-amber-100 transition-colors">
                     <Folder className="w-5 h-5 text-amber-600" />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-slate-700">{folder.name}</p>
+                    <p className="text-sm font-semibold text-slate-700">{folder.name}</p>
                     <p className="text-[10px] text-slate-400">{getFolderPath(folder.id)}</p>
                   </div>
                 </button>
@@ -8069,7 +8513,7 @@ export default function App() {
             <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
               <button 
                 onClick={() => setShowDriveFolderModal(false)}
-                className="px-6 py-2 text-slate-500 text-sm font-bold hover:bg-slate-100 rounded-xl transition-colors"
+                className="px-6 py-2 text-slate-500 text-sm font-semibold hover:bg-slate-100 rounded-xl transition-colors"
               >
                 Hủy bỏ
               </button>
@@ -8096,7 +8540,7 @@ export default function App() {
           {toast.type === 'success' && <Check className="w-4 h-4" />}
           {toast.type === 'error' && <AlertCircle className="w-4 h-4" />}
           {toast.type === 'info' && <Activity className="w-4 h-4" />}
-          <span className="text-xs font-bold">{toast.message}</span>
+          <span className="text-xs font-semibold">{toast.message}</span>
         </motion.div>
       )}
     </AnimatePresence>

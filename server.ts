@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
 import { firebaseConfig } from "./lib/firebaseAdmin.js";
 
 // Import handlers for local mapping
@@ -13,15 +14,46 @@ import driveDownloadHandler from "./api/drive/download";
 import aiChatHandler from "./api/ai/chat";
 import aiGeminiHandler from "./api/ai/gemini";
 import aiStatusHandler from "./api/ai/status";
+import systemKeysHandler from "./api/admin/system-keys";
+import userKeysHandler from "./api/admin/user-keys";
+import factoryResetHandler from "./api/admin/factory-reset";
 import indexHandler from "./api/index";
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 async function start() {
   const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   // Ảnh trang (base64) có thể nặng vài MB — giới hạn mặc định 100KB của express.json() quá nhỏ.
   // Vercel tự giới hạn ~4.5MB cho serverless function nên giá trị này chủ yếu dành cho AI Studio / chạy local.
   app.use(express.json({ limit: "12mb" }));
+
+  // Header bảo mật (production): dùng cùng bộ header với vercel.json để tự host cũng được bảo vệ như trên Vercel.
+  if (process.env.NODE_ENV === "production") {
+    try {
+      const vercelCfg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "vercel.json"), "utf8"));
+      const headers: Array<{ key: string; value: string }> = (vercelCfg?.headers || []).filter((g: any) => g.source === "/(.*)").flatMap((g: any) => g.headers || []);
+      app.use((_req, res, next) => {
+        for (const h of headers) res.setHeader(h.key, h.value);
+        next();
+      });
+    } catch (e: any) {
+      console.warn("[Server] Không nạp được header bảo mật từ vercel.json:", e?.message);
+    }
+  }
+
+  // Giới hạn tần suất thô theo IP cho /api (chống dò/quét; hạn mức AI chi tiết nằm trong api/_aiQuota.ts)
+  const hits = new Map<string, { start: number; n: number }>();
+  app.use("/api", (req, res, next) => {
+    const now = Date.now();
+    const ip = String(req.ip || req.socket.remoteAddress || "?");
+    if (hits.size > 5000) for (const [k, v] of hits) if (now - v.start > 60_000) hits.delete(k);
+    const h = hits.get(ip);
+    if (!h || now - h.start > 60_000) { hits.set(ip, { start: now, n: 1 }); return next(); }
+    if (++h.n > 600) return res.status(429).json({ error: "Quá nhiều yêu cầu. Vui lòng thử lại sau." });
+    next();
+  });
 
   // Manually map routes for local development
   app.get("/api/ping", pingHandler);
@@ -34,8 +66,20 @@ async function start() {
   app.post("/api/ai/chat", aiChatHandler);
   app.post("/api/ai/gemini", aiGeminiHandler);
   app.get("/api/ai/status", aiStatusHandler);
+  app.get("/api/admin/system-keys", systemKeysHandler);
+  app.post("/api/admin/system-keys", systemKeysHandler);
+  app.get("/api/admin/user-keys", userKeysHandler);
+  app.post("/api/admin/user-keys", userKeysHandler);
+  app.post("/api/admin/factory-reset", factoryResetHandler);
   app.get("/api", indexHandler);
   app.get("/api/index", indexHandler);
+
+  // Lỗi đọc JSON (body hỏng / quá lớn) → trả JSON gọn thay vì trang HTML lỗi của Express
+  app.use("/api", (err: any, _req: any, res: any, next: any) => {
+    if (!err) return next();
+    const status = err.status === 413 || err.type === "entity.too.large" ? 413 : 400;
+    return res.status(status).json({ error: status === 413 ? "Nội dung yêu cầu quá lớn." : "Dữ liệu yêu cầu không hợp lệ." });
+  });
 
   // SPA Middleware for local development
   if (process.env.NODE_ENV !== "production") {

@@ -474,7 +474,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
     );
   };
 
-  const btn = 'inline-flex items-center justify-center gap-1 h-8 px-2 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all disabled:opacity-40 disabled:cursor-not-allowed';
+  const btn = 'inline-flex items-center justify-center gap-1 h-8 px-2 rounded-lg text-[11px] font-semibold whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed';
   const tog = (on: boolean) => `${btn} w-8 px-0 border ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`;
   const manualCount = store.boxes.length + store.extras.length + store.erase.length;
 
@@ -482,7 +482,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
     <div className="fixed inset-0 z-[200] bg-slate-900/60 flex flex-col" onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       {/* thanh công cụ */}
       <div className="bg-white border-b border-slate-200 px-2 py-1.5 flex items-center gap-1 flex-wrap">
-        <span className="text-xs font-black text-slate-700 mr-1">Chỉnh bố cục trang {page}</span>
+        <span className="text-xs font-semibold text-slate-700 mr-1">Chỉnh bố cục trang {page}</span>
         <button onClick={() => setMode('select')} className={`${btn} border ${mode === 'select' ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'border-slate-200 text-slate-600'}`} title="Chọn, kéo để di chuyển, kéo ô vuông ở góc để đổi cỡ khung"><MousePointer2 className="w-3.5 h-3.5" />Chọn</button>
         <button onClick={() => setMode('add')} className={`${btn} border ${mode === 'add' ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'border-slate-200 text-slate-600'}`} title="Kéo trên trang để thêm khung chữ mới"><SquarePlus className="w-3.5 h-3.5" />Thêm chữ</button>
         <button onClick={() => setMode('erase')} className={`${btn} border ${mode === 'erase' ? 'bg-rose-50 border-rose-300 text-rose-700' : 'border-slate-200 text-slate-600'}`} title="Kéo trên trang để xoá vùng (chữ gốc còn sót, vết bẩn)"><Eraser className="w-3.5 h-3.5" />Xoá vùng</button>
@@ -494,7 +494,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
         <button onClick={() => setZoom(z => Math.min(3, +(z + 0.25).toFixed(2)))} className={`${btn} border border-slate-200 text-slate-600`} title="Phóng to"><ZoomIn className="w-3.5 h-3.5" /></button>
         <label className="flex items-center gap-1 text-[11px] text-slate-600 ml-1"><input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} />Hiện khung tự động</label>
         <span className="w-px h-6 bg-slate-200 mx-1" />
-        <span className="text-[11px] text-slate-500 font-bold">Trang gốc:</span>
+        <span className="text-[11px] text-slate-500 font-semibold">Trang gốc:</span>
         {([['side', 'Cạnh nhau'], ['overlay', 'Phủ mờ'], ['off', 'Tắt']] as const).map(([v, l]) => (
           <button key={v} onClick={() => setOrigMode(v)} className={`${btn} border ${origMode === v ? 'bg-amber-50 border-amber-300 text-amber-800' : 'border-slate-200 text-slate-600'}`}
             title={v === 'side' ? 'Đặt trang PDF gốc bên trái để so khi chỉnh' : v === 'overlay' ? 'Phủ trang gốc mờ lên trang dịch để căn khung đúng vị trí chữ gốc' : 'Ẩn trang gốc'}>{l}</button>
@@ -522,7 +522,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
               <div className="relative flex-1 min-w-0 select-none">
                 {origUrl ? <img src={origUrl} alt={`Trang gốc ${page}`} draggable={false} className="w-full h-auto block shadow-lg bg-white" />
                   : <div className="aspect-[1/1.41] bg-white/70 flex items-center justify-center text-slate-500 text-xs gap-2"><Loader2 className="w-4 h-4 animate-spin" />Đang dựng trang gốc…</div>}
-                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold">GỐC</span>
+                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-semibold">GỐC</span>
               </div>
             )}
             <div className={`relative select-none ${origMode === 'side' ? 'flex-1 min-w-0' : 'mx-auto'}`} style={origMode === 'side' ? undefined : { width: `${zoom * 100}%`, maxWidth: zoom === 1 ? 1100 : undefined }}>
@@ -564,13 +564,13 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
               <p>Phím mũi tên dời khối 2 điểm ảnh (Shift: 10). Ctrl+Z hoàn tác.</p>
               <p><b>Trang gốc</b>: "Cạnh nhau" đặt trang PDF gốc bên trái để đối chiếu; "Phủ mờ" chồng trang gốc lên trang dịch (kéo thanh trượt để đổi độ đậm) để đặt khung đúng chỗ chữ gốc.</p>
               <p className="text-slate-400">Chỉnh tay lưu cùng bản dịch của trang (máy này + tài khoản), áp lại mỗi lần dựng trang, không tốn token. Dịch lại trang vẫn giữ các chỉnh tay.</p>
-              {manualCount > 0 && <p className="text-indigo-700 font-bold">Trang đang có {manualCount} chỉnh tay.</p>}
+              {manualCount > 0 && <p className="text-indigo-700 font-semibold">Trang đang có {manualCount} chỉnh tay.</p>}
             </div>
           )}
 
           {sel?.kind === 'erase' && (
             <div className="space-y-2">
-              <div className="font-black text-rose-700">Vùng xoá</div>
+              <div className="font-semibold text-rose-700">Vùng xoá</div>
               <p className="text-slate-500">Vùng này được tô màu nền (chữ vector được xoá sạch, ảnh nền giữ nguyên nếu có).</p>
               <button onClick={resetSelected} className={`${btn} border border-rose-200 text-rose-700 w-full`}><Trash2 className="w-3.5 h-3.5" />Bỏ vùng xoá này</button>
             </div>
@@ -579,17 +579,17 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
           {selected && sel && sel.kind !== 'erase' && (
             <>
               <div className="flex items-center gap-2">
-                <div className="font-black text-slate-700 flex-1">{sel.kind === 'extra' ? 'Khung chữ thêm mới' : selected.auto ? 'Khối (tự động)' : 'Khối (đã chỉnh tay)'}</div>
-                {sel.kind === 'block' && overflow.has(selBlock?.id || '') && <span className="text-amber-600 font-bold">Chữ không vừa</span>}
+                <div className="font-semibold text-slate-700 flex-1">{sel.kind === 'extra' ? 'Khung chữ thêm mới' : selected.auto ? 'Khối (tự động)' : 'Khối (đã chỉnh tay)'}</div>
+                {sel.kind === 'block' && overflow.has(selBlock?.id || '') && <span className="text-amber-600 font-semibold">Chữ không vừa</span>}
               </div>
               {selected.src && (
                 <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Bản gốc</div>
+                  <div className="text-[10px] font-semibold text-slate-400 mb-0.5">Bản gốc</div>
                   <div className="text-slate-500 bg-slate-50 rounded p-1.5 max-h-24 overflow-y-auto whitespace-pre-wrap">{selected.src}</div>
                 </div>
               )}
               <div>
-                <div className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Chữ hiển thị (Enter = xuống dòng)</div>
+                <div className="text-[10px] font-semibold text-slate-400 mb-0.5">Chữ hiển thị (Enter = xuống dòng)</div>
                 <textarea
                   ref={textRef}
                   value={selected.text}
@@ -603,14 +603,14 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Cỡ chữ (pt)</span>
+                  <span className="text-[10px] font-semibold text-slate-400">Cỡ chữ (pt)</span>
                   <input type="number" step={0.5} min={3} max={96} value={+(curSizePx * ptPerPx).toFixed(1)}
                     onChange={e => { const v = parseFloat(e.target.value); if (v > 0) patch(b => { b.fs = r4(v / ptPerPx / W); }, false); }}
                     onFocus={textFocusSnapshot}
                     className="w-full border border-slate-200 rounded-lg px-1.5 h-8" />
                 </label>
                 <label className="block">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Giãn dòng</span>
+                  <span className="text-[10px] font-semibold text-slate-400">Giãn dòng</span>
                   <input type="number" step={0.05} min={0.8} max={3} value={+curLh.toFixed(2)}
                     onChange={e => { const v = parseFloat(e.target.value); if (v > 0) patch(b => { b.lh = v; }, false); }}
                     onFocus={textFocusSnapshot}

@@ -3,8 +3,8 @@ export interface UserProfile {
   email: string;
   displayName?: string;
   photoURL?: string;
-  role: 'admin' | 'user';
-  level?: number; // 1: Free (Gemini 3.1 Flash-Lite), 2: VIP (Proxy Engine & Key hệ thống), 3: Pro/Admin
+  role: 'admin' | 'deputy' | 'user'; // admin = Level 5, deputy = Level 4
+  level?: number; // 1: Thành viên, 2: Trung bình, 3: Cao cấp (xem src/services/levels.ts)
   levelExpiresAt?: any; // Timestamp, ISO string or null (null = permanent/unlimited)
   isBlocked?: boolean;
   createdAt?: any;
@@ -65,10 +65,12 @@ export interface SystemShopAiKey {
  */
 export function getEffectiveUserLevel(user: Partial<UserProfile> | null | undefined): number {
   if (!user) return 1;
-  // Admin role always has highest level (Level 3)
-  if (user.role === 'admin') return 3;
+  // Vai trò quản trị: admin = Level 5, deputy (quản trị phụ) = Level 4
+  if (user.role === 'admin') return 5;
+  if (user.role === 'deputy') return 4;
 
-  const rawLevel = user.level ?? 1;
+  // Thành viên thường chỉ có Level 1–3 (dữ liệu cũ/ngoài khoảng bị cắt về 3)
+  const rawLevel = Math.min(3, Math.max(1, Math.floor(Number(user.level ?? 1)) || 1));
   if (rawLevel <= 1) return 1;
 
   // Check if level has expired

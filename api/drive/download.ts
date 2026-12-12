@@ -27,8 +27,6 @@ const sendJsonError = (res: Response, status: number, error: string, code?: stri
  */
 export default async function handler(req: Request, res: Response) {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Cache-Control", "private, no-store");
-
   if (req.method !== "GET") {
     return sendJsonError(res, 405, "Method not allowed");
   }
@@ -76,7 +74,8 @@ export default async function handler(req: Request, res: Response) {
     res.setHeader("Content-Type", upstreamType.startsWith("application/pdf") ? "application/pdf" : "application/octet-stream");
     if (contentLength && /^\d+$/.test(contentLength)) res.setHeader("Content-Length", contentLength);
     res.setHeader("Content-Disposition", `attachment; filename="${fileId}.pdf"`);
-    res.setHeader("Cache-Control", "private, max-age=3600");
+    // Tệp riêng tư của người dùng: không cho trình duyệt/proxy lưu lại sau khi đăng xuất
+    res.setHeader("Cache-Control", "private, no-store");
 
     if (driveRes.body) {
       // Direct Piping using Readable.fromWeb without server RAM buffering

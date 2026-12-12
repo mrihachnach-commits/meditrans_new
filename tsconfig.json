@@ -26,5 +26,5 @@
     "esModuleInterop": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "tests/layout-regression", "meditrans-ai-fixed"]
+  "exclude": ["node_modules", "tests/layout-regression", "meditran-old"]
 }

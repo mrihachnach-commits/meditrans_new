@@ -14,40 +14,13 @@ export const Logo: React.FC<LogoProps> = ({ className = "", size = 32 }) => {
         xmlns="http://www.w3.org/2000/svg"
         className="w-full h-full"
       >
-        {/* Main Medical Cross Shape with Rounded Corners */}
+        {/* Dấu thập y khoa phẳng một màu (mực xanh), giữa là "thấu kính" đọc tài liệu */}
         <path
-          d="M35 15C35 12.2386 37.2386 10 40 10H60C62.7614 10 65 12.2386 65 15V35H85C87.7614 35 90 37.2386 90 40V60C90 62.7614 87.7614 65 85 65H65V85C65 87.7614 62.7614 90 60 90H40C37.2386 90 35 87.7614 35 85V65H15C12.2386 65 10 62.7614 10 40V40C10 37.2386 12.2386 35 15 35H35V15Z"
-          fill="url(#logo-gradient)"
-          className="drop-shadow-sm"
+          d="M35 15C35 12.2386 37.2386 10 40 10H60C62.7614 10 65 12.2386 65 15V35H85C87.7614 35 90 37.2386 90 40V60C90 62.7614 87.7614 65 85 65H65V85C65 87.7614 62.7614 90 60 90H40C37.2386 90 35 87.7614 35 85V65H15C12.2386 65 10 62.7614 10 60V40C10 37.2386 12.2386 35 15 35H35V15Z"
+          fill="#2642a8"
         />
-        
-        {/* AI/Digital Node in the center */}
-        <circle cx="50" cy="50" r="12" fill="white" fillOpacity="0.9" />
-        <circle cx="50" cy="50" r="8" fill="url(#ai-node-gradient)" />
-        
-        {/* Connecting lines for AI feel */}
-        <path d="M50 38V30" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        <path d="M50 62V70" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        <path d="M62 50H70" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        <path d="M38 50H30" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        
-        {/* Sparkle/AI effect */}
-        <path
-          d="M75 25L77 31L83 33L77 35L75 41L73 35L67 33L73 31L75 25Z"
-          fill="#FDE047"
-          className="animate-pulse"
-        />
-
-        <defs>
-          <linearGradient id="logo-gradient" x1="10" y1="10" x2="90" y2="90" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#0EA5E9" />
-            <stop offset="1" stopColor="#6366F1" />
-          </linearGradient>
-          <linearGradient id="ai-node-gradient" x1="42" y1="42" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#6366F1" />
-            <stop offset="1" stopColor="#A855F7" />
-          </linearGradient>
-        </defs>
+        <circle cx="50" cy="50" r="12" fill="white" />
+        <circle cx="50" cy="50" r="6.5" fill="#2642a8" />
       </svg>
     </div>
   );
@@ -63,10 +36,10 @@ export const LogoWithText: React.FC<{ className?: string; onClick?: () => void }
       <Logo size={30} className="shrink-0 sm:!w-[34px] sm:!h-[34px]" />
       {/* v10.6: chữ logo không xuống dòng, không bị cắt đầu chữ trên điện thoại / máy tính bảng */}
       <div className="flex flex-col justify-center min-w-0">
-        <span className="font-display font-bold text-lg sm:text-xl text-slate-800 tracking-tight leading-tight whitespace-nowrap">
-          MediTrans <span className="text-sky-600">AI</span>
+        <span className="font-display font-semibold text-lg sm:text-xl text-slate-800 tracking-tight leading-tight whitespace-nowrap">
+          Medi<span className="text-indigo-700">Tran</span>
         </span>
-        <span className="hidden sm:block text-[9px] font-medium text-slate-500 uppercase tracking-[0.18em] leading-none whitespace-nowrap">
+        <span className="hidden sm:block text-[9px] font-medium text-slate-500 leading-none whitespace-nowrap">
           Medical Translation
         </span>
       </div>

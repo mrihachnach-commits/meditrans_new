@@ -1,5 +1,5 @@
 /**
- * MediTrans AI — Layout Engine v2 (dịch giữ định dạng, xuất dạng ảnh)
+ * MediTran — Layout Engine v2 (dịch giữ định dạng, xuất dạng ảnh)
  *
  * Module thuần (không phụ thuộc React / pdf.js / Firebase). Toạ độ = pixel canvas (gốc trên-trái).
  *

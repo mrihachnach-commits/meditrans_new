@@ -5,6 +5,12 @@
     },
     "api/ai/gemini.ts": {
       "maxDuration": 60
+    },
+    "api/admin/system-keys.ts": {
+      "maxDuration": 30
+    },
+    "api/admin/factory-reset.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [
@@ -29,15 +35,32 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://www.recaptcha.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self' https: wss: data: blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com https://apis.google.com https://content.googleapis.com https://gen-lang-client-0499211734.firebaseapp.com https://*.firebaseapp.com https://drive.google.com https://docs.google.com https://www.google.com https://www.recaptcha.net; object-src 'none'; base-uri 'self'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://www.recaptcha.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self' https: wss: data: blob:; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com https://apis.google.com https://content.googleapis.com https://gen-lang-client-0499211734.firebaseapp.com https://*.firebaseapp.com https://drive.google.com https://docs.google.com https://www.google.com https://www.recaptcha.net; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
         },
         {
           "key": "Strict-Transport-Security",
-          "value": "max-age=31536000; includeSubDomains"
+          "value": "max-age=63072000; includeSubDomains; preload"
         },
         {
           "key": "Permissions-Policy",
           "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "X-DNS-Prefetch-Control",
+          "value": "on"
+        }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
         }
       ]
     }
@@ -46,6 +69,30 @@
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.meditran.click"
+        }
+      ],
+      "destination": "https://meditran.click/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "medi-trans-ai.vercel.app"
+        }
+      ],
+      "destination": "https://meditran.click/:path*",
+      "permanent": true
     }
   ]
 }

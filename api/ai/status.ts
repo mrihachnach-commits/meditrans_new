@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
 /**
@@ -16,7 +16,7 @@ export default async function handler(req: any, res: any) {
     return res.status(500).json({ error: "Chưa cấu hình Firebase Admin SDK.", available: false, activeCount: 0 });
   }
   try {
-    await admin.auth(adminApp).verifyIdToken(authHeader.split("Bearer ")[1].trim());
+    await getAuth(adminApp).verifyIdToken(authHeader.split("Bearer ")[1].trim());
   } catch {
     return res.status(401).json({ error: "Token xác thực không hợp lệ hoặc đã hết hạn." });
   }

@@ -1,5 +1,5 @@
 /**
- * MediTrans AI Professional Word (.docx) Exporter
+ * MediTran Professional Word (.docx) Exporter
  * Formats translated medical documents with elegant covers, document headers,
  * clean typography, medical tables, callouts, and section headers.
  */
@@ -204,7 +204,7 @@ function createDocumentHeaderBlock(docTitle: string, subtitleBadge: string, page
     spacing: { before: 100, after: 100 },
     children: [
       new TextRun({
-        text: subtitleBadge || "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRANS AI",
+        text: subtitleBadge || "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRAN",
         font: "Times New Roman",
         size: 18,
         bold: true,
@@ -304,7 +304,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
   const allElements: (Paragraph | Table)[] = [];
 
   // Add Document Title / Header Block
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRANS AI", pageRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDITRAN", pageRangeText));
 
   // Process each page content
   for (let i = 0; i < availablePages.length; i++) {
@@ -483,7 +483,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         },
         children: [
           new TextRun({
-            text: `MediTrans AI  |  ${titleWithoutExt}`,
+            text: `MediTran  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
             color: "64748B",
@@ -571,7 +571,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
   const docTitle = currentFileName || "Tai_Lieu_Y_Khoa.pdf";
   const allElements: (Paragraph | Table)[] = [];
 
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN TÓM TẮT Y KHOA — MEDITRANS AI", summaryRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN TÓM TẮT Y KHOA — MEDITRAN", summaryRangeText));
 
   const preparedContent = prepareMedicalContent(summaryText);
   const lines = preparedContent.split('\n');
@@ -682,7 +682,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
         },
         children: [
           new TextRun({
-            text: `MediTrans AI Tóm Tắt  |  ${titleWithoutExt}`,
+            text: `MediTran Tóm Tắt  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
             color: "64748B",

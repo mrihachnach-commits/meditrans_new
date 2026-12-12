@@ -59,11 +59,63 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null && (
         request.auth.uid == "4cFbfQhPMpgStJXZ9EpAVcd90i33" ||
-        (request.auth.token.get('email', '').lower() == "hoanghiep1296@gmail.com") ||
-        (request.auth.token.get('email', '').lower() == "mrihachnach@gmail.com") ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin') ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == "hoanghiep1296@gmail.com") ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == "mrihachnach@gmail.com") ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) != true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    // Level 4 (quản trị phụ): role == 'deputy' trong hồ sơ; không bị khoá. Quyền hẹp hơn isAdmin() (Level 5).
+    function isDeputy() {
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'deputy' &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) != true;
+    }
+
+    function isStaff() {
+      return isAdmin() || isDeputy();
+    }
+
+    // Quản trị viên chính (UID cố định hoặc email chính đã xác minh) — người duy nhất cấp/thu hồi quyền Level 5
+    function isPrimaryAdmin() {
+      return request.auth != null && (
+        request.auth.uid == "4cFbfQhPMpgStJXZ9EpAVcd90i33" ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() in ["hoanghiep1296@gmail.com", "mrihachnach@gmail.com"])
+      );
+    }
+
+    // Đổi vai trò liên quan tới 'admin' (cấp hoặc thu hồi Level 5) chỉ quản trị viên chính được làm
+    function roleChangeAllowed() {
+      return incoming().get('role', 'user') == existing().get('role', 'user') ||
+             isPrimaryAdmin() ||
+             (incoming().get('role', 'user') != 'admin' && existing().get('role', 'user') != 'admin');
+    }
+
+    // Level 2 trở lên (hoặc quản trị) — còn hạn
+    function isLevel2Plus(userId) {
+      let p = /databases/$(database)/documents/users/$(userId);
+      return exists(p) && (
+        get(p).data.get('role', 'user') in ['admin', 'deputy'] ||
+        (
+          get(p).data.get('level', 1) is number && get(p).data.get('level', 1) >= 2 &&
+          (
+            get(p).data.get('levelExpiresAt', null) == null ||
+            (get(p).data.get('levelExpiresAt', null) is timestamp && get(p).data.get('levelExpiresAt', null) > request.time) ||
+            (get(p).data.get('levelExpiresAt', null) is string && get(p).data.get('levelExpiresAt', null).size() >= 10)
+          )
+        )
+      );
+    }
+
+    // Level 1 chỉ lưu bản dịch online cho 5 trang của CẢ TÀI KHOẢN. Suất đã dùng ghi ở users/{uid}/cloudQuota/pages.pages
+    // dạng "<mã tài liệu>/<số trang>". Mã trang lưu: "12", "layout-12", "layout-12~1" → cùng số trang 12.
+    function pageHasCloudSlot(userId, docId, pageId) {
+      let q = /databases/$(database)/documents/users/$(userId)/cloudQuota/pages;
+      return exists(q) && get(q).data.get('pages', []).hasAny([docId + '/' + pageId.split('~')[0].replace('^layout-', '')]);
     }
 
     function isProxyEligible(userId) {
@@ -72,7 +124,7 @@ service cloud.firestore {
         isOwner(userId) &&
         exists(userDocPath) &&
         (
-          get(userDocPath).data.get('role', 'user') == 'admin' ||
+          get(userDocPath).data.get('role', 'user') in ['admin', 'deputy'] ||
           (
             get(userDocPath).data.get('level', 1) is number &&
             get(userDocPath).data.get('level', 1) >= 2 &&
@@ -107,8 +159,9 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidUser(data) {
-      return (isAdmin() || data.uid == request.auth.uid) &&
-             (data.get('role', 'user') in ['user', 'admin']) &&
+      let userEmail = (request.auth != null && 'email' in request.auth.token && request.auth.token.email is string) ? request.auth.token.email.lower() : '';
+      return (isAdmin() || (data.uid == request.auth.uid && (data.get('email', null) == null || data.email.lower() == userEmail))) &&
+             (data.get('role', 'user') in ['user', 'deputy', 'admin']) &&
              (data.get('displayName', null) == null || (data.displayName is string && data.displayName.size() <= 100)) &&
              (data.get('photoURL', null) == null || (data.photoURL is string && data.photoURL.size() <= 2048)) &&
              (data.get('level', 1) is number) &&
@@ -200,29 +253,49 @@ service cloud.firestore {
              (data.createdAt is timestamp || data.createdAt is string);
     }
 
+    function isValidDailyUsage(data) {
+      return data.keys().hasAll(['date', 'normal']) &&
+             data.date is string && data.date.size() <= 32 &&
+             data.normal is number && data.normal >= 0 &&
+             data.get('layout', 0) is number && data.get('layout', 0) >= 0 &&
+             data.get('summary', 0) is number && data.get('summary', 0) >= 0 &&
+             data.get('advanced', 0) is number && data.get('advanced', 0) >= 0 &&
+             (data.get('updatedAt', null) == null || data.updatedAt is timestamp || data.updatedAt is string);
+    }
+
     // ===============================================================
     // RESOURCES
     // ===============================================================
 
     match /users {
-      allow list: if isAdmin();
+      allow list: if isStaff();
     }
 
     match /users/{userId} {
-      allow list: if isAdmin();
+      allow list: if isStaff();
       // v10.3: isSelf (không xét isBlocked) để người bị khoá vẫn đọc được trạng thái của mình
-      allow get: if isSelf(userId) || isAdmin();
-      allow create: if isSignedIn() && isSelf(userId) && (
-        isAdmin() || (
+      allow get: if isSelf(userId) || isStaff();
+      // Quản trị viên (Level 5) tạo hồ sơ cho người khác; người dùng tự tạo hồ sơ của mình (chỉ hồ sơ thường)
+      allow create: if (isAdmin() && (incoming().get('role', 'user') != 'admin' || isPrimaryAdmin())) || (isSignedIn() && isSelf(userId) && (
           isValidUser(incoming()) && 
           isValidUserResource(incoming()) &&
           incoming().uid == request.auth.uid &&
-          incoming().get('role', 'user') in ['user', 'admin'] &&
-          incoming().get('level', 1) in [1, 2, 3] &&
+          // Người dùng tự đăng ký chỉ được tạo hồ sơ thường: không tự cấp admin / Level / hạn dùng / gói
+          incoming().get('role', 'user') == 'user' &&
+          incoming().get('level', 1) == 1 &&
+          (!('levelExpiresAt' in incoming()) || incoming().levelExpiresAt == null) &&
+          !('planId' in incoming()) && !('monthlyTokenLimit' in incoming()) &&
           incoming().get('isBlocked', false) == false
-        )
-      );
-      allow update: if isAdmin() || (
+      ));
+      // Level 5: mọi thay đổi. Level 4: chỉ đặt Level 1–3 / hạn dùng / khoá-mở khoá THÀNH VIÊN THƯỜNG (không đụng role, không đụng admin/deputy).
+      allow update: if (isAdmin() && roleChangeAllowed()) || (
+        isDeputy() && userId != request.auth.uid &&
+        existing().get('role', 'user') == 'user' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['level', 'levelExpiresAt', 'isBlocked', 'updatedAt', 'blockedAt', 'blockedBy']) &&
+        incoming().get('level', 1) in [1, 2, 3] &&
+        (incoming().get('levelExpiresAt', null) == null || incoming().levelExpiresAt is timestamp || incoming().levelExpiresAt is string) &&
+        incoming().get('isBlocked', false) is bool
+      ) || (
         isOwner(userId) && 
         isValidUser(incoming()) && 
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL'])
@@ -235,6 +308,32 @@ service cloud.firestore {
         allow create: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
         allow update: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
         allow delete: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
+      }
+
+      // Suất lưu online của Level 1: chỉ được THÊM (không xoá/đặt lại), tối đa 5 trang cho cả tài khoản
+      match /cloudQuota/{qid} {
+        allow read: if isOwner(userId) || isStaff();
+        allow create: if isOwner(userId) && qid == 'pages' &&
+                         incoming().keys().hasOnly(['pages', 'updatedAt']) &&
+                         incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5;
+        allow update: if isOwner(userId) && qid == 'pages' &&
+                         incoming().keys().hasOnly(['pages', 'updatedAt']) &&
+                         incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5 &&
+                         incoming().get('pages', []).hasAll(existing().get('pages', []));
+        allow delete: if isAdmin();
+      }
+
+      match /dailyUsage/{date} {
+        allow read: if isOwner(userId) || isStaff();
+        // Bộ đếm trang/ngày chỉ được TĂNG (chống tự đặt lại về 0 để lách hạn mức Level 1)
+        allow create: if (isOwner(userId) || isAdmin()) && isValidDailyUsage(incoming()) && incoming().date == date;
+        allow update: if isAdmin() || (isOwner(userId) && isValidDailyUsage(incoming()) &&
+                         incoming().date == date && existing().get('date', date) == date &&
+                         incoming().normal >= existing().get('normal', 0) &&
+                         incoming().get('layout', 0) >= existing().get('layout', 0) &&
+                         incoming().get('summary', 0) >= existing().get('summary', 0) &&
+                         incoming().get('advanced', 0) >= existing().get('advanced', 0));
+        allow delete: if isAdmin();
       }
 
       match /folders/{folderId} {
@@ -255,12 +354,14 @@ service cloud.firestore {
 
         match /pages/{pageNum} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow write: if (isOwner(userId) || isAdmin()) && isValidTranslation(incoming());
+          allow create, update: if isAdmin() ||
+                                   (isOwner(userId) && isValidTranslation(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum)));
+          allow delete: if isOwner(userId) || isAdmin();
         }
 
         match /layoutPages/{pageNum} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if (isOwner(userId) && isValidLayoutPage(incoming())) || isAdmin();
+          allow create, update: if (isOwner(userId) && isValidLayoutPage(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum))) || isAdmin();
           allow delete: if isOwner(userId) || isAdmin();
         }
 
@@ -273,8 +374,10 @@ service cloud.firestore {
 
     match /apiKeys/{keyId} {
       // v10.3: email chia sẻ phải đã xác minh; người bị khoá không dùng được; ownerId bất biến khi cập nhật
-      allow get: if isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || isSharedWithMe(existing()) || isAdmin());
-      allow list: if isSignedIn() && ((isActiveUser() && resource.data.ownerId == request.auth.uid) || isSharedWithMe(resource.data) || isAdmin());
+      // KEY LÀ BÍ MẬT: chỉ CHỦ SỞ HỮU đọc được giá trị key. Quản trị viên/quản trị phụ KHÔNG đọc được key của ai
+      // (xem danh sách đã che qua /api/admin/user-keys); không còn chia sẻ giá trị key cho người khác.
+      allow get: if isSignedIn() && isActiveUser() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isActiveUser() && resource.data.ownerId == request.auth.uid;
       allow create: if isSignedIn() && ((isActiveUser() && incoming().ownerId == request.auth.uid) || isAdmin()) && isValidApiKey(incoming());
       allow update: if (isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || isAdmin()) &&
                         isValidApiKey(incoming()) && incoming().ownerId == existing().ownerId);
@@ -283,12 +386,13 @@ service cloud.firestore {
 
     // v10.4: lượng dùng AI hệ thống (máy chủ ghi bằng Admin SDK); người dùng chỉ xem được của mình
     match /aiUsage/{uid} {
-      allow read: if isSelf(uid) || isAdmin();
+      allow read: if isSelf(uid) || isStaff();
       allow write: if false;
     }
 
+    // Key hệ thống: KHÔNG client nào (kể cả quản trị viên) đọc/ghi trực tiếp. Chỉ máy chủ (Admin SDK) qua /api/admin/system-keys.
     match /systemShopAiKeys/{keyId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /blacklist/{email} {

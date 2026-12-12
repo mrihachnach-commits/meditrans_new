@@ -62,8 +62,8 @@ export function providerDisplayName(baseUrl: string): string {
 export function providerExtraHeaders(baseUrl: string): Record<string, string> {
   const host = providerHost(baseUrl);
   if (host === 'openrouter.ai') {
-    const referer = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://medi-trans-ai.vercel.app';
-    return { 'HTTP-Referer': referer, 'X-Title': 'MediTrans AI' };
+    const referer = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://meditran.click';
+    return { 'HTTP-Referer': referer, 'X-Title': 'MediTran' };
   }
   return {};
 }

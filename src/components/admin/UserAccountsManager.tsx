@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile, getEffectiveUserLevel, formatLevelExpiration } from '../../types';
+import { levelName } from '../../services/levels';
 import { UserKeysManagerModal } from './UserKeysManagerModal';
 import { 
   Users, 
@@ -32,13 +33,17 @@ interface UserAccountsManagerProps {
   userKeysMap: Record<string, { freeCount: number; shopAiCount: number }>;
   onUpdateLevel: (uid: string, level: number, durationDays?: number | null) => Promise<void>;
   onToggleBlock: (uid: string, email: string, isBlocked: boolean) => Promise<void>;
-  onUpdateRole: (uid: string, email: string, role: 'admin' | 'user') => Promise<void>;
+  onUpdateRole: (uid: string, email: string, role: 'admin' | 'deputy' | 'user') => Promise<void>;
   onDeleteUser: (uid: string, email: string) => Promise<void>;
   onChangePasswordDirect: (uid: string, email: string, newPass: string) => Promise<void>;
   onSendResetEmail: (email: string) => Promise<void>;
   onCreateNewUser: (data: any) => Promise<void>;
   onRefresh: () => void;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  /** Cấp của người đang quản trị: 4 = Quản trị phụ, 5 = Quản trị viên */
+  staffLevel: number;
+  isPrimaryAdmin: boolean;
+  getIdToken: () => Promise<string>;
 }
 
 export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
@@ -52,11 +57,21 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   onSendResetEmail,
   onCreateNewUser,
   onRefresh,
-  showToast
+  showToast,
+  staffLevel,
+  isPrimaryAdmin,
+  getIdToken
 }) => {
+  const isFull = staffLevel >= 5;
+  const levelBadge = (lv: number) => lv >= 5 ? 'bg-amber-100 text-amber-700 border border-amber-200'
+    : lv === 4 ? 'bg-orange-100 text-orange-700 border border-orange-200'
+    : lv === 3 ? 'bg-sky-100 text-sky-700 border border-sky-200'
+    : lv === 2 ? 'bg-purple-100 text-purple-700 border border-purple-200'
+    : 'bg-slate-100 text-slate-700 border border-slate-200';
+  const avatarColor = (lv: number) => lv >= 5 ? 'bg-amber-500' : lv === 4 ? 'bg-orange-500' : lv === 3 ? 'bg-sky-600' : lv === 2 ? 'bg-purple-600' : 'bg-slate-500';
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'user' | 'admin' | 'blocked'>('all');
-  const [levelFilter, setLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'user' | 'deputy' | 'admin' | 'blocked'>('all');
+  const [levelFilter, setLevelFilter] = useState<'all' | '1' | '2' | '3' | '4' | '5'>('all');
 
   const [managedKeyUser, setManagedKeyUser] = useState<UserProfile | null>(null);
 
@@ -72,7 +87,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserDisplayName, setNewUserDisplayName] = useState('');
-  const [newUserRole, setNewUserRole] = useState<'user' | 'admin'>('user');
+  const [newUserRole, setNewUserRole] = useState<'user' | 'deputy' | 'admin'>('user');
   const [newUserLevel, setNewUserLevel] = useState<number>(1);
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
@@ -82,14 +97,13 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                        (u.displayName || '').toLowerCase().includes(search.toLowerCase());
     let roleMatch = true;
     if (roleFilter === 'admin') roleMatch = u.role === 'admin';
-    else if (roleFilter === 'user') roleMatch = u.role === 'user';
+    else if (roleFilter === 'deputy') roleMatch = u.role === 'deputy';
+    else if (roleFilter === 'user') roleMatch = (u.role || 'user') === 'user';
     else if (roleFilter === 'blocked') roleMatch = u.isBlocked === true;
 
     let levelMatch = true;
     const effLevel = getEffectiveUserLevel(u);
-    if (levelFilter === '1') levelMatch = effLevel === 1;
-    else if (levelFilter === '2') levelMatch = effLevel === 2;
-    else if (levelFilter === '3') levelMatch = effLevel === 3;
+    if (levelFilter !== 'all') levelMatch = effLevel === Number(levelFilter);
 
     return searchMatch && roleMatch && levelMatch;
   });
@@ -123,35 +137,27 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Key Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="bg-indigo-50/80 p-4 rounded-2xl border border-indigo-100 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-bold uppercase text-indigo-400 tracking-wider">Tổng tài khoản</span>
-            <p className="text-2xl font-black text-indigo-900">{allUsers.length}</p>
+            <span className="text-[10px] font-semibold text-indigo-400">Tổng tài khoản</span>
+            <p className="text-2xl font-semibold text-indigo-900">{allUsers.length}</p>
           </div>
           <Users className="w-6 h-6 text-indigo-400 opacity-60" />
         </div>
-
-        <div className="bg-emerald-50/80 p-4 rounded-2xl border border-emerald-100 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold uppercase text-emerald-600 tracking-wider">Level 1 (Thường)</span>
-            <p className="text-2xl font-black text-emerald-900">{allUsers.filter(u => getEffectiveUserLevel(u) === 1).length}</p>
+        {[1, 2, 3].map(lv => (
+          <div key={lv} className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <span className="text-[10px] font-semibold text-slate-500">Level {lv} · {levelName(lv)}</span>
+              <p className="text-2xl font-semibold text-slate-900">{allUsers.filter(u => getEffectiveUserLevel(u) === lv).length}</p>
+            </div>
+            {lv === 1 ? <UserIcon className="w-6 h-6 text-slate-400 opacity-60" /> : <Sparkles className="w-6 h-6 text-purple-400 opacity-60" />}
           </div>
-          <UserIcon className="w-6 h-6 text-emerald-500 opacity-60" />
-        </div>
-
-        <div className="bg-purple-50/80 p-4 rounded-2xl border border-purple-100 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold uppercase text-purple-600 tracking-wider">Level 2 (VIP)</span>
-            <p className="text-2xl font-black text-purple-900">{allUsers.filter(u => getEffectiveUserLevel(u) === 2).length}</p>
-          </div>
-          <Sparkles className="w-6 h-6 text-purple-500 opacity-60" />
-        </div>
-
+        ))}
         <div className="bg-amber-50/80 p-4 rounded-2xl border border-amber-100 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-bold uppercase text-amber-600 tracking-wider">Level 3 (Admin)</span>
-            <p className="text-2xl font-black text-amber-900">{allUsers.filter(u => getEffectiveUserLevel(u) === 3).length}</p>
+            <span className="text-[10px] font-semibold text-amber-600">Level 4–5 · Quản trị</span>
+            <p className="text-2xl font-semibold text-amber-900">{allUsers.filter(u => getEffectiveUserLevel(u) >= 4).length}</p>
           </div>
           <ShieldCheck className="w-6 h-6 text-amber-500 opacity-60" />
         </div>
@@ -161,12 +167,12 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
       <section className="bg-slate-50/80 p-5 rounded-2xl border border-slate-200 space-y-3">
         <div className="flex items-center gap-2">
           <UserPlus className="w-4 h-4 text-indigo-600" />
-          <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Thêm người dùng mới</h4>
+          <h4 className="text-xs font-semibold text-slate-800">Thêm người dùng mới</h4>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Tên hiển thị</label>
+            <label className="text-[10px] font-semibold text-slate-400">Tên hiển thị</label>
             <input 
               type="text"
               placeholder="Nguyễn Văn A"
@@ -177,7 +183,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Email</label>
+            <label className="text-[10px] font-semibold text-slate-400">Email</label>
             <input 
               type="email"
               placeholder="user@example.com"
@@ -188,7 +194,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Mật khẩu</label>
+            <label className="text-[10px] font-semibold text-slate-400">Mật khẩu</label>
             <div className="relative mt-1">
               <input 
                 type={showNewUserPassword ? "text" : "password"}
@@ -208,27 +214,29 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Level mặc định</label>
+            <label className="text-[10px] font-semibold text-slate-400">Level mặc định</label>
             <select
               value={newUserLevel}
+              disabled={newUserRole !== 'user'}
               onChange={(e) => setNewUserLevel(Number(e.target.value))}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 cursor-pointer"
             >
-              <option value={1}>Level 1 (Thường / Gemini Free)</option>
-              <option value={2}>Level 2 (VIP / Proxy & Key hệ thống)</option>
-              <option value={3}>Level 3 (Pro / Admin)</option>
+              <option value={1}>Level 1 · Thành viên</option>
+              <option value={2}>Level 2 · Thành viên trung bình</option>
+              <option value={3}>Level 3 · Thành viên cao cấp</option>
             </select>
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Vai trò</label>
+            <label className="text-[10px] font-semibold text-slate-400">Vai trò</label>
             <select
               value={newUserRole}
               onChange={(e) => setNewUserRole(e.target.value as any)}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1 cursor-pointer"
             >
-              <option value="user">Người dùng</option>
-              <option value="admin">Quản trị viên</option>
+              <option value="user">Thành viên (Level 1–3)</option>
+              {isFull && <option value="deputy">Quản trị phụ (Level 4)</option>}
+              {isPrimaryAdmin && <option value="admin">Quản trị viên (Level 5)</option>}
             </select>
           </div>
 
@@ -236,7 +244,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
             <button
               onClick={handleCreateUserSubmit}
               disabled={isCreatingUser}
-              className="w-full py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-xs hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 shadow-md disabled:opacity-50"
+              className="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-xl text-xs hover:bg-indigo-700 transition flex items-center justify-center gap-2 shadow-md disabled:opacity-50"
             >
               {isCreatingUser ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
               Tạo tài khoản
@@ -265,9 +273,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none font-medium cursor-pointer"
           >
             <option value="all">Tất cả Level</option>
-            <option value="1">Level 1 (Thường)</option>
-            <option value="2">Level 2 (VIP)</option>
-            <option value="3">Level 3 (Admin)</option>
+            {[1, 2, 3, 4, 5].map(lv => <option key={lv} value={String(lv)}>Level {lv} · {levelName(lv)}</option>)}
           </select>
 
           <select 
@@ -277,6 +283,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           >
             <option value="all">Tất cả vai trò</option>
             <option value="user">Thành viên</option>
+            <option value="deputy">Quản trị phụ</option>
             <option value="admin">Quản trị viên</option>
             <option value="blocked">Đã chặn</option>
           </select>
@@ -295,7 +302,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-400 font-bold uppercase tracking-wider border-b border-slate-100">
+            <thead className="bg-slate-50 text-slate-400 font-semibold border-b border-slate-100">
               <tr>
                 <th className="px-5 py-3.5">Người dùng</th>
                 <th className="px-5 py-3.5">Level & Thời gian</th>
@@ -316,6 +323,9 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                   const effLevel = getEffectiveUserLevel(u);
                   const expInfo = formatLevelExpiration(u.levelExpiresAt);
                   const keyCounts = userKeysMap[u.uid] || { freeCount: 0, shopAiCount: 0 };
+                  const isMember = (u.role || 'user') === 'user';
+                  // Quản trị phụ chỉ thao tác trên thành viên thường; Quản trị viên thao tác mọi tài khoản
+                  const canManage = isFull || isMember;
 
                   return (
                     <tr key={u.uid} className={`hover:bg-slate-50/60 transition-colors ${u.isBlocked ? 'bg-rose-50/20' : ''}`}>
@@ -323,16 +333,14 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                       {/* User Info */}
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs text-white shadow-inner ${
-                            effLevel === 3 ? 'bg-amber-500' : effLevel === 2 ? 'bg-purple-600' : 'bg-slate-500'
-                          }`}>
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-semibold text-xs text-white shadow-inner ${avatarColor(effLevel)}`}>
                             {(u.displayName || u.email || 'U').charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-800 text-xs">{u.displayName || u.email.split('@')[0]}</span>
+                              <span className="font-semibold text-slate-800 text-xs">{u.displayName || u.email.split('@')[0]}</span>
                               {u.isBlocked && (
-                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[8px] font-black uppercase rounded-md">Bị chặn</span>
+                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[8px] font-semibold rounded-md">Bị chặn</span>
                               )}
                             </div>
                             <span className="text-[10px] text-slate-400 block">{u.email}</span>
@@ -345,17 +353,12 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                         <div className="space-y-1.5">
                           {/* Level Badge and Controls */}
                           <div className="flex items-center gap-2">
-                            <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider ${
-                              effLevel === 3 
-                                ? 'bg-amber-100 text-amber-700 border border-amber-200' 
-                                : effLevel === 2 
-                                ? 'bg-purple-100 text-purple-700 border border-purple-200' 
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}>
-                              Level {effLevel} {effLevel === 2 ? '(VIP)' : effLevel === 3 ? '(Pro/Admin)' : '(Thường)'}
+                            <span className={`px-2 py-0.5 rounded-lg text-[9px] font-semibold   ${levelBadge(effLevel)}`}>
+                              Level {effLevel} · {levelName(effLevel)}
                             </span>
 
-                            {/* Increase / Decrease Level Buttons */}
+                            {/* Increase / Decrease Level Buttons (chỉ thành viên Level 1–3) */}
+                            {isMember && (
                             <div className="flex items-center bg-slate-100 rounded-lg p-0.5">
                               <button
                                 onClick={() => onUpdateLevel(u.uid, Math.max(1, effLevel - 1))}
@@ -374,12 +377,14 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                                 <Plus className="w-3 h-3" />
                               </button>
                             </div>
+                            )}
                           </div>
 
                           {/* Level Expiration Display & Preset Extender */}
+                          {isMember && (
                           <div className="flex items-center gap-2 text-[10px]">
                             <span className={`font-medium flex items-center gap-1 ${
-                              expInfo.isExpired ? 'text-rose-500 font-bold' : 'text-slate-500'
+                              expInfo.isExpired ? 'text-rose-500 font-semibold' : 'text-slate-500'
                             }`}>
                               <Clock className="w-3 h-3" />
                               {expInfo.text}
@@ -389,7 +394,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                             <div className="relative">
                               <button
                                 onClick={() => setDurationPickerUid(durationPickerUid === u.uid ? null : u.uid)}
-                                className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md font-bold text-[9px] transition-colors flex items-center gap-1"
+                                className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md font-semibold text-[9px] transition-colors flex items-center gap-1"
                               >
                                 Gia hạn
                                 <ChevronDown className="w-2.5 h-2.5" />
@@ -397,7 +402,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
 
                               {durationPickerUid === u.uid && (
                                 <div className="absolute left-0 mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-20 space-y-1 animate-in fade-in duration-150">
-                                  <p className="text-[9px] font-bold text-slate-400 uppercase px-2 py-1">Gia hạn thời gian dùng</p>
+                                  <p className="text-[9px] font-semibold text-slate-400 px-2 py-1">Gia hạn thời gian dùng</p>
                                   <button
                                     onClick={() => {
                                       onUpdateLevel(u.uid, Math.max(2, effLevel), 7);
@@ -439,7 +444,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                                       onUpdateLevel(u.uid, Math.max(2, effLevel), null); // null = unlimited
                                       setDurationPickerUid(null);
                                     }}
-                                    className="w-full text-left px-2 py-1 text-xs hover:bg-indigo-50 text-indigo-700 rounded-lg font-bold"
+                                    className="w-full text-left px-2 py-1 text-xs hover:bg-indigo-50 text-indigo-700 rounded-lg font-semibold"
                                   >
                                     Vĩnh viễn (Không giới hạn)
                                   </button>
@@ -447,6 +452,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                               )}
                             </div>
                           </div>
+                          )}
                         </div>
                       </td>
 
@@ -454,17 +460,17 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                       <td className="px-5 py-4">
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-md font-bold">
+                            <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-md font-semibold">
                               Gemini Free: {keyCounts.freeCount}
                             </span>
-                            <span className="text-[10px] px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md font-bold">
+                            <span className="text-[10px] px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded-md font-semibold">
                               Proxy: {keyCounts.shopAiCount}
                             </span>
                           </div>
 
                           <button
                             onClick={() => setManagedKeyUser(u)}
-                            className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1.5"
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 rounded-lg text-[10px] font-semibold transition flex items-center gap-1.5"
                           >
                             <KeyRound className="w-3 h-3" />
                             Quản lý Keys ({keyCounts.freeCount + keyCounts.shopAiCount})
@@ -472,24 +478,41 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                         </div>
                       </td>
 
-                      {/* Role */}
+                      {/* Role: chỉ Quản trị viên (Level 5) đổi được; cấp Level 5 chỉ dành cho quản trị viên chính */}
                       <td className="px-5 py-4">
-                        <button
-                          onClick={() => onUpdateRole(u.uid, u.email, u.role === 'admin' ? 'user' : 'admin')}
-                          className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-colors ${
-                            u.role === 'admin' ? 'bg-amber-100 text-amber-700' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                          }`}
-                        >
-                          {u.role === 'admin' ? 'Quản trị viên' : 'Thành viên'}
-                        </button>
+                        {isFull && (u.role !== 'admin' || isPrimaryAdmin) ? (
+                          <select
+                            value={u.role || 'user'}
+                            onChange={(e) => onUpdateRole(u.uid, u.email, e.target.value as 'admin' | 'deputy' | 'user')}
+                            className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 outline-none cursor-pointer"
+                          >
+                            <option value="user">Thành viên</option>
+                            <option value="deputy">Quản trị phụ (L4)</option>
+                            {(isPrimaryAdmin || u.role === 'admin') && <option value="admin">Quản trị viên (L5)</option>}
+                          </select>
+                        ) : (
+                          <span className={`px-2.5 py-1 rounded-lg text-[9px] font-semibold   ${levelBadge(effLevel)}`}>
+                            {u.role === 'admin' ? 'Quản trị viên' : u.role === 'deputy' ? 'Quản trị phụ' : 'Thành viên'}
+                          </span>
+                        )}
                       </td>
 
                       {/* Actions */}
                       <td className="px-5 py-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           
-                          {/* Direct password change inline */}
-                          {pendingPasswordUid === u.uid ? (
+                          {/* Direct password change inline (chỉ Level 5) */}
+                          {!isFull ? (
+                            canManage && (
+                              <button 
+                                onClick={() => onSendResetEmail(u.email)}
+                                className="p-2 hover:bg-indigo-50 text-indigo-600 rounded-lg transition-colors"
+                                title="Gửi email đổi mật khẩu"
+                              >
+                                <Mail className="w-4 h-4" />
+                              </button>
+                            )
+                          ) : pendingPasswordUid === u.uid ? (
                             <div className="flex items-center gap-1">
                               <input 
                                 type="text"
@@ -537,6 +560,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                           )}
 
                           {/* Block/Unblock toggle */}
+                          {canManage && (
                           <button 
                             onClick={() => onToggleBlock(u.uid, u.email, !!u.isBlocked)}
                             className={`p-2 rounded-lg transition-colors ${
@@ -546,15 +570,16 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                           >
                             {u.isBlocked ? <ShieldCheck className="w-4 h-4" /> : <ShieldAlert className="w-4 h-4" />}
                           </button>
+                          )}
 
-                          {/* Delete account confirmation */}
-                          {pendingDeleteUid === u.uid ? (
+                          {/* Delete account confirmation (chỉ Level 5) */}
+                          {!isFull ? null : pendingDeleteUid === u.uid ? (
                             <button 
                               onClick={() => {
                                 onDeleteUser(u.uid, u.email);
                                 setPendingDeleteUid(null);
                               }}
-                              className="px-2 py-1 bg-rose-600 text-white text-[10px] font-bold rounded-lg hover:bg-rose-700"
+                              className="px-2 py-1 bg-rose-600 text-white text-[10px] font-semibold rounded-lg hover:bg-rose-700"
                             >
                               Xóa luôn
                             </button>
@@ -586,6 +611,8 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           user={managedKeyUser}
           onClose={() => setManagedKeyUser(null)}
           showToast={showToast}
+          staffLevel={staffLevel}
+          getIdToken={getIdToken}
         />
       )}
     </div>

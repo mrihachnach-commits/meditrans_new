@@ -1,19 +1,21 @@
-import admin from "firebase-admin";
+import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 import { getEffectiveUserLevel } from "../../src/types";
+import { monthlyTokenLimitFor } from "../../src/services/pricing";
+import { capsFor } from "../../src/services/levels";
+import { resolveSystemKeyBaseUrl } from "../_providers";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota";
 
 let roundRobinCounter = 0;
 
 // v10.3: chỉ cho phép các model rẻ mà ứng dụng thực sự dùng (geminiService.mapModelForOpenAI + ô chọn trong Cài đặt).
-// Model khác (đắt: gpt-4o, gpt-4.5, claude, o3, *-pro…) phải được thêm có chủ đích qua biến môi trường SYSTEM_AI_ALLOWED_MODELS.
+// Model đắt (gpt-4.1, claude-sonnet/opus, grok, o3, *-pro…) phải được thêm có chủ đích qua biến môi trường SYSTEM_AI_ALLOWED_MODELS.
 const ALLOWED_MODELS = new Set([
   "gpt-6-luna", // v10.4
   "gpt-4.1-nano", // v10.8: mặc định dịch giữ định dạng
   "gpt-4.1-mini",
   "gpt-4o-mini",
-  "gpt-4.1",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
@@ -21,8 +23,8 @@ const ALLOWED_MODELS = new Set([
   "gemini-2.5-flash",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
-  "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", // Coarena
-  "gemini-3-8-flash", "deepseek-v4-1-flash-1017", "kimi-k2-5", "qwen3-8-2-4t-a95b", "glm-5-3-flash", "grok-4-7", // Coarena
+  "claude-haiku-5-5", // Coarena
+  "gemini-3-8-flash", "deepseek-v4-1-flash-1017", "kimi-k2-5", "qwen3-8-2-4t-a95b", "glm-5-3-flash", // Coarena
   ...String(process.env.SYSTEM_AI_ALLOWED_MODELS || "")
     .split(",")
     .map(m => m.trim())
@@ -104,9 +106,9 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  let decodedToken: admin.auth.DecodedIdToken;
+  let decodedToken: DecodedIdToken;
   try {
-    decodedToken = await admin.auth(adminApp!).verifyIdToken(idToken);
+    decodedToken = await getAuth(adminApp!).verifyIdToken(idToken);
   } catch (err: any) {
     return res.status(401).json({ error: "Token xác thực không hợp lệ hoặc đã hết hạn." });
   }
@@ -190,7 +192,7 @@ export default async function handler(req: any, res: any) {
   }
 
   // v10.4: model OpenAI có suy nghĩ (gpt-5.x / gpt-6.x / o-series) không nhận temperature và max_tokens
-  const isOpenAIReasoning = /^(gpt-5|gpt-6|o\d)/i.test(selectedModel);
+  const isOpenAIReasoning = /^(gpt-5|gpt-6|o\d)/i.test(String(selectedModel).split('/').pop() || '');
   const requestPayload = {
     model: selectedModel,
     messages,
@@ -204,15 +206,18 @@ export default async function handler(req: any, res: any) {
 
   // v10.4: xin hạn mức (nguyên tử qua Firestore): tần suất / số yêu cầu đồng thời / token trong ngày
   const est = estimateTokens(messages, cappedMaxTokens);
-  const isAdmin = isPrimaryAdmin || userProfile?.role === 'admin';
-  const effectiveMaxConcurrent = isAdmin ? Math.max(AI_MAX_CONCURRENT, 200) : AI_MAX_CONCURRENT;
-  const effectiveRatePerMin = isAdmin ? Math.max(120, 1200) : undefined;
+  // Level 4–5 (quản trị phụ / quản trị viên): không giới hạn tháng, nới tần suất. Số luồng theo cấp (levels.ts).
+  const isAdmin = isPrimaryAdmin || effectiveLevel >= 4;
+  const effectiveMaxConcurrent = Math.max(AI_MAX_CONCURRENT, capsFor(effectiveLevel).maxThreads);
+  const effectiveRatePerMin = isAdmin ? 1200 : undefined;
   // v10.6: báo giới hạn đồng thời cho trình duyệt (bộ điều tiết phía máy đặt trần theo số này)
   res.setHeader?.("X-AI-Concurrency-Limit", String(effectiveMaxConcurrent));
   const ticket = await acquireQuota(adminDb, uid, est.total, {
     unlimitedDaily: isPrimaryAdmin,
     maxConcurrent: effectiveMaxConcurrent,
     ratePerMin: effectiveRatePerMin,
+    // Hạn mức tháng theo gói/ghi đè của admin (0 = không giới hạn). Admin không bị giới hạn.
+    monthlyLimit: isAdmin ? 0 : monthlyTokenLimitFor(userProfile, effectiveLevel),
   });
   if (isDenied(ticket)) {
     res.setHeader?.("Retry-After", String(ticket.retryAfter));
@@ -242,6 +247,9 @@ export default async function handler(req: any, res: any) {
   // Mỗi key hệ thống có thể thuộc nhà cung cấp khác nhau (ShopAIKey/OpenRouter/Coarena/OpenAI/custom):
   // trường tuỳ chọn `baseUrl` trên tài liệu key quyết định điểm gọi; để trống thì dùng mặc định của máy chủ.
   const resolveKeyBaseUrl = (keyObj: any): string => {
+    // Ưu tiên Base URL của key → preset theo nhà cung cấp của key → biến môi trường/mặc định
+    const viaProvider = resolveSystemKeyBaseUrl(keyObj);
+    if (viaProvider) return viaProvider;
     const raw = String(keyObj?.baseUrl || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
     if (!raw) return defaultBaseUrl;
     try {
@@ -255,7 +263,7 @@ export default async function handler(req: any, res: any) {
     let host = '';
     try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
     if (host === 'openrouter.ai') {
-      return { 'HTTP-Referer': process.env.SYSTEM_AI_HTTP_REFERER || String((req as any).headers?.origin || 'https://medi-trans-ai.vercel.app'), 'X-Title': 'MediTrans AI' };
+      return { 'HTTP-Referer': process.env.SYSTEM_AI_HTTP_REFERER || String((req as any).headers?.origin || 'https://meditran.click'), 'X-Title': 'MediTran' };
     }
     return {};
   };
@@ -373,6 +381,14 @@ export default async function handler(req: any, res: any) {
       }
       console.warn(`[api/ai/chat] Network error with key ${maskedKey}:`, fetchErr.message);
       lastErrorMsg = fetchErr.message;
+      // Luồng đã bắt đầu gửi cho trình duyệt → không thể thử key khác; báo lỗi trong luồng rồi kết thúc.
+      if (res.headersSent) {
+        if (!res.writableEnded) {
+          try { res.write(`data: ${JSON.stringify({ error: { message: "Luồng dữ liệu từ AI Provider bị gián đoạn." } })}\n\n`); } catch { /* */ }
+          res.end();
+        }
+        return;
+      }
       continue;
     }
   }

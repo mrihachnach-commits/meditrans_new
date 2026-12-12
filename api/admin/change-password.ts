@@ -9,7 +9,7 @@ export default async function handler(req: CustomRequest, res: any) {
     const caller = await checkAdmin(req);
     
     const { uid, newPassword, email } = req.body || {};
-    if (!uid || !newPassword) return res.status(400).json({ error: "UID và mật khẩu mới là bắt buộc" });
+    if (!uid || !newPassword) return res.status(400).json({ error: "UID và mật khẩu mới là bắt buộc." });
     // v10.3: kiểm tra kiểu / độ dài mật khẩu
     if (typeof uid !== "string" || typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
       return res.status(400).json({ error: "Mật khẩu mới phải từ 6 đến 128 ký tự." });

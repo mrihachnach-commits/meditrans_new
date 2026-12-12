@@ -56,8 +56,8 @@ export const UploadStatus: React.FC<UploadStatusProps> = ({ tasks, onDismiss }) 
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-slate-800 truncate">{task.fileName}</p>
-                  <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
+                  <p className="text-sm font-semibold text-slate-800 truncate">{task.fileName}</p>
+                  <p className="text-[10px] font-medium text-slate-400">
                     {task.status === 'uploading' ? 'Đang tải lên...' : 
                      task.status === 'success' ? 'Hoàn tất' : 'Lỗi tải lên'}
                   </p>

@@ -11,11 +11,25 @@ export default async function handler(req: CustomRequest, res: any) {
     const { uid, email } = req.body || {};
     // v10.3: kiểm tra đầu vào
     if (!uid || typeof uid !== "string") return res.status(400).json({ error: "Thiếu UID người dùng." });
+    // Không tự xóa chính mình
+    if (uid === caller.uid) return res.status(400).json({ error: "Không thể tự xóa tài khoản của chính mình." });
     // v10.3: chỉ admin chính mới được xóa admin chính
     if (!isPrimaryAdminToken(caller) && await isPrimaryAdminTarget(uid, email)) {
       return res.status(403).json({ error: "Không được xóa tài khoản quản trị viên chính." });
     }
-    console.log(`[Server] Admin delete-user request for ${email} (${uid})`);
+    // Admin thường không được xóa admin khác (chỉ admin chính). Vai trò đọc từ DB, không tin body.
+    if (!isPrimaryAdminToken(caller)) {
+      try {
+        const target = await firestoreRest.getDoc("users", uid, req.idToken);
+        if (target.exists && target.data?.role === "admin") {
+          return res.status(403).json({ error: "Chỉ quản trị viên chính mới được xóa tài khoản quản trị." });
+        }
+      } catch (e: any) {
+        console.warn("[delete-user] Không đọc được vai trò tài khoản đích:", e?.message);
+        return res.status(500).json({ error: "Không xác minh được vai trò tài khoản cần xóa." });
+      }
+    }
+    console.log(`[Server] Admin delete-user request for ${uid}`);
     
     let authDeleted = false;
     const currentAdminApp = getAdminApp();

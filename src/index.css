@@ -3,14 +3,50 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Playfair Display", serif;
-  --font-serif: "Cormorant Garamond", serif;
+  /* Giao diện dùng một họ chữ (Inter); chữ in (Tinos) dành cho phần đọc bản dịch */
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Tinos", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Dải trung tính "giấy & mực": thay dải slate mặc định (xám lạnh) bằng giấy ngà và mực nâu đen, độ bão hoà rất thấp */
+  --color-slate-50: #f7f5f0;
+  --color-slate-100: #efebe3;
+  --color-slate-200: #e2dcd1;
+  --color-slate-300: #cdc5b7;
+  --color-slate-400: #9d9487;
+  --color-slate-500: #776f64;
+  --color-slate-600: #5b5349;
+  --color-slate-700: #443e36;
+  --color-slate-800: #2a2621;
+  --color-slate-900: #1d1a16;
+  --color-slate-950: #13110e;
+
+  /* Màu nhấn chính "mực xanh coban": thay dải indigo mặc định (ngả tím) — nút chính, mục đang chọn, logo */
+  --color-indigo-50: #eef3ff;
+  --color-indigo-100: #dde6fe;
+  --color-indigo-200: #c3d2fb;
+  --color-indigo-300: #9bb4f5;
+  --color-indigo-400: #6d8eec;
+  --color-indigo-500: #4a6de0;
+  --color-indigo-600: #2f52cc;
+  --color-indigo-700: #2642a8;
+  --color-indigo-800: #233a87;
+  --color-indigo-900: #22336b;
+  --color-indigo-950: #151f42;
+
+  /* Một đường cong chuyển động cho mọi thứ */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 160ms;
 }
 
 @layer base {
   body {
     @apply bg-slate-50 text-slate-900 font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  .tabular, time, [data-num] {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -19,7 +55,7 @@
 }
 
 .markdown-body {
-  @apply prose prose-slate max-w-none prose-headings:font-display prose-headings:text-slate-800 prose-p:leading-relaxed prose-strong:text-indigo-900;
+  @apply prose prose-slate max-w-none prose-headings:font-serif prose-headings:text-slate-800 prose-p:leading-relaxed prose-strong:text-indigo-900;
 }
 
 .markdown-body p {
@@ -175,4 +211,9 @@
   z-index: -1;
   cursor: default;
   user-select: none;
+}
+
+/* Tôn trọng người dùng tắt chuyển động */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

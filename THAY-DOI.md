@@ -1,3 +1,55 @@
+# v11.5 — Level 1 lưu online 5 trang/tài khoản, nút đặt lại toàn bộ hệ thống (12/12/2026)
+
+- **Level 1 chỉ lưu online bản dịch của 5 trang cho cả tài khoản** (dùng thử; thay cho 20 trang/tài liệu ở v11.4). Suất đã dùng ghi ở `users/{uid}/cloudQuota/pages` (trường `pages`, chỉ thêm, không xoá được). Trang khác vẫn dịch, chỉ lưu trên máy đang dùng. Chặn ở web và Firestore rules (`pageHasCloudSlot`); test mới.
+- **Thông báo cho Level 1**: thanh "Lưu bản dịch online x / 5 trang" + lời nhắc nâng cấp Level 2 trong khung hạn mức; nhãn "Chưa lưu online · Cần Level 2" ngay trên khung bản dịch khi trang hiện tại không được lưu; thông báo khi vừa hết suất; dòng giới thiệu Level 1 và điều khoản cập nhật.
+- **Đặt lại toàn bộ hệ thống** (Trang quản trị → Vùng nguy hiểm, chỉ quản trị viên chính): xoá toàn bộ Firestore và mọi tài khoản đăng nhập, chỉ giữ tài khoản quản trị viên chính; tuỳ chọn giữ kho key hệ thống; chuyển thư mục MediTran trên Drive của quản trị viên vào thùng rác; xoá bộ đệm trình duyệt. Bảo vệ: chỉ quản trị viên chính, phải đăng nhập lại (≤ 10 phút), gõ "XÓA TOÀN BỘ", xác nhận lần cuối; máy chủ kiểm tra lại tất cả; ghi nhật ký `adminLogs`. API `/api/admin/factory-reset` chạy theo đợt.
+
+# v11.4 — Sửa hiển thị điện thoại (12/12/2026)
+- **Điện thoại**: thanh đầu quá rộng làm trang tràn ngang và cắt mép phải (ảnh đại diện, khung thư viện). Trên màn hình nhỏ chỉ giữ logo, nút dịch và ảnh đại diện; Cài đặt, API Key, Google Drive, Quản trị chuyển vào menu tài khoản. Đã kiểm tra không tràn ở 307–430px. Minh hoạ thư viện trống không còn bị cắt đầu.
+
+# v11.3 — Giao diện "giấy & mực" nhiều màu theo chức năng (unslop) (12/12/2026)
+
+- **Hướng thiết kế**: công cụ của bác sĩ đọc tạp chí y khoa — nền giấy ngà, chữ mực, các "bút dạ quang" màu mang nghĩa và dùng nhất quán: chàm = dịch thường & nút chính, xanh ngọc = giữ định dạng, hổ phách = tóm tắt, hồng mận = thuật ngữ, xanh trời = API key, tím = kho key hệ thống.
+- **Màu**: thay dải xám lạnh (slate) bằng dải giấy/mực độ bão hoà thấp; màu nhấn chính chuyển từ chàm ngả tím sang "mực xanh coban" (`src/index.css`). Bỏ toàn bộ dải màu chuyển (khung hạn mức, kho key hệ thống, Proxy Engine, Google Drive, báo cáo) và 43 bóng đổ màu.
+- **Chữ**: một họ chữ Inter cho giao diện (bỏ Playfair/Cormorant), Tinos cho tiêu đề trong bản dịch; bỏ 90 chỗ chữ in hoa giãn chữ, trọng lượng chữ tối đa 600, số liệu dùng chữ số đều.
+- **Icon**: cài đặt dùng ô icon màu theo chức năng; emoji trong giao diện đổi thành icon lucide (riêng các ký hiệu dùng để đọc báo cáo AI giữ nguyên vì là định dạng dữ liệu).
+- **Lời văn**: bỏ dấu chấm than trong thông báo, "Reset lúc 00:00" → "Đặt lại lúc 0:00", chân trang bỏ khẩu hiệu "Medical Grade".
+- **Chi tiết**: khung hạn mức Level 1 thành 3 thanh đo màu; ảnh đại diện mặc định là chữ cái đầu (không còn gửi tên người dùng tới dịch vụ ảnh bên ngoài ui-avatars.com); logo dấu thập phẳng một màu, không còn ngôi sao nhấp nháy; thư viện trống có minh hoạ trang Anh – Việt và nút "Tải PDF lên".
+- **Chuyển động**: `transition-all` → chỉ màu/độ mờ/biến hình, một đường cong `cubic-bezier(0.22, 1, 0.36, 1)`, bỏ phóng to khi rê chuột, chỉ còn nhấp nháy ở trạng thái đang chạy thật; tôn trọng cài đặt giảm chuyển động của hệ điều hành.
+
+# v11.2 — Đổi thương hiệu MediTran (meditran.click) + chuẩn bị phát hành (12/12/2026)
+
+- **Thương hiệu**: đổi toàn bộ tên hiển thị thành **MediTran** (tiêu đề, logo, trang đăng nhập, chân trang "© MediTran" thay cho tên cá nhân, điều khoản, chính sách, xuất Word, header OpenRouter). Giữ nguyên khoá lưu trữ nội bộ (`mediTrans_*`) để người dùng cũ không mất cài đặt. Thư mục Google Drive "MediTrans AI" cũ được tự đổi tên thành "MediTran".
+- **Logo**: sửa đường vẽ SVG làm méo cánh trái dấu thập; thêm icon 192/512, apple-touch-icon, ảnh chia sẻ mạng xã hội 1200×630.
+- **Tên miền & SEO**: canonical, Open Graph/Twitter card, `site.webmanifest`, `sitemap.xml`, robots trỏ sitemap; `vercel.json` chuyển `www.meditran.click` và `medi-trans-ai.vercel.app` về `meditran.click`.
+- **Bảo mật**: CSP bỏ `unsafe-eval`, thêm `form-action`, `frame-ancestors`, `upgrade-insecure-requests`; HSTS 2 năm + preload; API không lưu đệm, không lập chỉ mục; `/api/ping` không còn lộ thông tin môi trường; Express tắt `X-Powered-By`; giới hạn 120 yêu cầu/phút/người cho đường chuyển tiếp Gemini; xoá tệp thừa `api/ai/chat.ts.orig`.
+- **Thư viện**: nâng `firebase` 11 → 13 và `firebase-admin` 13 → 14 (vá lỗ hổng grpc/uuid), chuyển máy chủ sang API mô-đun của Admin SDK; nâng `@firebase/rules-unit-testing` lên 6 cho khớp firebase 13 (bản v11.2 đầu tiên bị lỗi `npm install` vì xung đột phiên bản này).
+- **Hiệu năng**: tách thư viện lớn thành tệp riêng (lưu đệm lâu dài), trang quản trị chỉ tải khi mở.
+- **Pháp lý**: chính sách riêng tư căn cứ Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, công khai việc Quản trị viên có thể xem key (có ghi dấu), chia sẻ tài liệu cấp quyền Drive, bộ nhớ trình duyệt, máy chủ ngoài Việt Nam; điều khoản ghi rõ quyền theo Level.
+- **PHAT-HANH.md**: danh sách việc phải làm trên Vercel/Firebase/Google Cloud và lưu ý pháp lý trước khi phát hành.
+
+# v11.0 — Cấp thành viên Level 1–5, khóa chặt key, rà chính tả (12/12/2026)
+
+- **Cấp mới** (`src/services/levels.ts`): L1 Thành viên (100 trang dịch thường / 20 trang giữ định dạng / 20 trang tóm tắt mỗi ngày, 2 luồng, 1 key Gemini), L2 Trung bình (nhiều key Gemini + tự đảo key, tuỳ chỉnh luồng, key hệ thống), L3 Cao cấp (key nhiều hệ thống, thêm hàng loạt tự nhận diện), L4 Quản trị phụ (`role: deputy`), L5 Quản trị viên (`role: admin`).
+- **Hạn mức Level 1** tách 3 loại (dịch thường/giữ định dạng/tóm tắt); dịch chuyên sâu tính vào dịch thường. Rules chỉ cho bộ đếm ngày TĂNG.
+- **Key**: rules chỉ cho chủ sở hữu đọc key; tắt chia sẻ key; key hệ thống chỉ qua máy chủ (`/api/admin/system-keys`). Quản trị phụ thấy key dạng che; Quản trị viên (Level 5) bấm xem/sao chép (máy chủ kiểm tra quyền, ghi dấu, tự ẩn sau 30 giây). Ô nhập key dạng ẩn.
+- **Vá bảo mật sau rà soát độc lập**: admin không chính không tự tạo được admin qua xóa-tạo lại hồ sơ; không tạo tài khoản bằng email quản trị viên chính và không tự đánh dấu email đã xác minh; bộ đếm ngày không lách được bằng đổi trường `date`; admin bị khóa mất quyền admin.
+- **Level 3**: mỗi key nhớ nhà cung cấp riêng và gọi đúng điểm gọi (OpenRouter/Coarena/OpenAI/DeepSeek/Groq/Together), model mặc định theo nhà cung cấp khi khác cấu hình chung.
+- **Quản trị**: phân quyền L4/L5 ở rules + API + giao diện; chỉ quản trị viên chính cấp/thu hồi Level 5; sửa nút “Đổi mật khẩu trực tiếp” và “Gửi email đặt lại mật khẩu” (trước đây không làm gì); tạo hồ sơ người dùng bằng Admin SDK (trước đây bị rules chặn).
+- **Máy chủ**: số luồng AI hệ thống theo cấp; key hệ thống không có Base URL thì dùng preset theo nhà cung cấp (trước đây rơi về ShopAIKey).
+- **Tài liệu được chia sẻ**: sửa nút "Di chuyển tới" ở mục Được chia sẻ (trước đây gửi trường `token` rỗng nên Firestore từ chối, không có gì xảy ra). Nay lưu bản sao vào Của tôi: chép tệp PDF sang Google Drive của người nhận, kèm bản dịch thường, bản dịch giữ định dạng và tóm tắt. Khi chia sẻ, web cấp quyền xem tệp trên Google Drive cho người nhận (trước đây chỉ ghi email vào Firestore nên người nhận không mở được PDF); chia sẻ lại cho cùng email sẽ cấp lại quyền. Đổi nhãn "Root" thành "Của tôi".
+- **Chính tả**: sửa 2 chỗ hiện nguyên chuỗi `\u00b7`/`\u2014` trên giao diện, thống nhất dấu chấm cuối câu ở thông báo lỗi API.
+
+# v10.9 — Bản vá rà soát lỗi (12/12/2026)
+
+- **firestore.rules**: tự đăng ký chỉ tạo được hồ sơ `role=user`, `level=1`, không `levelExpiresAt/planId/monthlyTokenLimit`, email hồ sơ phải khớp token; `isAdmin()` chỉ tin email ĐÃ XÁC MINH. Thêm test tương ứng. **Cần deploy lại rules.**
+- **api/ai/chat.ts + _aiQuota.ts**: máy chủ nay ép hạn mức THÁNG theo gói (`monthlyTokenLimitFor`); bỏ model đắt (gpt-4.1, claude-opus-5-5, grok-4-7) khỏi danh sách mặc định; sửa luồng stream đứt giữa chừng; nhận diện model suy nghĩ dạng `vendor/model`.
+- **api/admin**: chỉ admin chính được tạo/xóa admin; không tự xóa mình; kiểm tra email/mật khẩu; tạo lại tài khoản thì gỡ khỏi blacklist; EMAIL_EXISTS không còn rơi sang đường dự phòng.
+- **App.tsx**: kiểm tra blacklist khi đăng ký/đăng nhập lần đầu.
+- **drive/download.ts**: Cache-Control `private, no-store`.
+- **server.ts**: đọc `PORT`, thêm header bảo mật (từ vercel.json), giới hạn tần suất /api, trả JSON khi body lỗi.
+- **Dự án**: xóa `bun.lock` (chỉ giữ package-lock đã đồng bộ, `npm ci` chạy được), xóa thư mục trùng `meditrans-ai-fixed/` và ảnh `public/assets/aistudio`, bỏ dependency không dùng (axios, multer, form-data, @google/generative-ai, dotenv, @types/*).
+
 # MediTrans AI — Ghi chú cập nhật (11/2026)
 
 ## 1. Tính năng mới: Dịch giữ định dạng (xuất ảnh)

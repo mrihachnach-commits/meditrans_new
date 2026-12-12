@@ -52,7 +52,7 @@ import {
 import { cn } from '../../lib/utils.js';
 import { motion, AnimatePresence } from 'motion/react';
 import { saveAs } from 'file-saver';
-import { downloadDriveFileAsArrayBuffer } from '../services/googleDriveService';
+import { downloadDriveFileAsArrayBuffer, uploadFileToDrive, shareDriveFileWithEmail } from '../services/googleDriveService';
 
 interface FolderData {
   id: string;
@@ -105,7 +105,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
   const [folders, setFolders] = useState<FolderData[]>([]);
   const [files, setFiles] = useState<FileData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [path, setPath] = useState<{id: string | null, name: string}[]>([{id: null, name: 'Root'}]);
+  const [path, setPath] = useState<{id: string | null, name: string}[]>([{id: null, name: 'Của tôi'}]);
   
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -318,49 +318,83 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     }
   };
 
+  /**
+   * Tài liệu được chia sẻ → "Di chuyển tới" = lưu BẢN SAO vào "Của tôi" (tài liệu gốc vẫn thuộc người chia sẻ).
+   * - Tệp PDF: chép sang Google Drive của mình (để vẫn mở được kể cả khi người chia sẻ thu hồi/xoá);
+   *   không chép được thì dùng tạm tệp gốc (cần người chia sẻ đã cấp quyền Drive).
+   * - Chép kèm bản dịch thường, bản dịch giữ định dạng và tóm tắt.
+   * Trước đây lỗi vì gửi trường undefined (token) nên Firestore từ chối, không có gì xảy ra.
+   */
   const handleCloneSharedFile = async (file: FileData, targetFolderId: string | null) => {
     if (!user) return;
     setLoading(true);
+    showToast?.(`Đang lưu bản sao "${file.name}" vào Của tôi...`, 'info');
     try {
-      // 1. Create the document metadata in current user's collection
-      const newDocRef = await addDoc(collection(db, `users/${user.uid}/documents`), {
-        name: file.name,
-        folderId: targetFolderId,
-        ownerId: user.uid,
-        token: file.token,
-        downloadUrl: file.downloadUrl,
-        size: file.size,
-        type: file.type,
-        createdAt: serverTimestamp(),
-        clonedFrom: file.id // Reference to original
-      });
-
-      // 2. Copy the translations (pages)
-      // Find the original owner path
-      // Note: We need to know who the original owner was. 
-      // The FileData should have ownerId.
-      if (file.ownerId) {
-        const pagesRef = collection(db, `users/${file.ownerId}/documents/${file.id}/pages`);
-        const pagesSnap = await getDocs(pagesRef);
-        
-        for (const pageDoc of pagesSnap.docs) {
-          await setDoc(doc(db, `users/${user.uid}/documents/${newDocRef.id}/pages`, pageDoc.id), pageDoc.data());
-        }
-
-        // Also copy summaries if any
-        const summariesRef = collection(db, `users/${file.ownerId}/documents/${file.id}/summaries`);
-        const summariesSnap = await getDocs(summariesRef);
-        for (const sumDoc of summariesSnap.docs) {
-          await addDoc(collection(db, `users/${user.uid}/documents/${newDocRef.id}/summaries`), sumDoc.data());
+      // 1. Tệp PDF: thử tạo bản sao trên Google Drive của mình
+      let driveFileId: string | undefined = file.driveFileId;
+      let downloadUrl: string = file.downloadUrl || '';
+      let copiedToMyDrive = false;
+      if (file.driveFileId) {
+        try {
+          const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId);
+          const uploaded = await uploadFileToDrive(new File([buf], file.name, { type: file.type || 'application/pdf' }));
+          driveFileId = uploaded.id;
+          downloadUrl = (uploaded as any).webViewLink || '';
+          copiedToMyDrive = true;
+        } catch (e) {
+          console.warn('[Clone] Không chép được tệp sang Drive của bạn, dùng tệp gốc:', e);
         }
       }
 
+      // 2. Hồ sơ tài liệu — chỉ gửi trường có giá trị (Firestore từ chối undefined)
+      const meta: Record<string, any> = {
+        name: file.name,
+        folderId: targetFolderId,
+        ownerId: user.uid,
+        sharedWith: [],
+        downloadUrl,
+        size: Number(file.size) || 0,
+        type: file.type || 'application/pdf',
+        createdAt: serverTimestamp(),
+        clonedFrom: file.id,
+      };
+      if (driveFileId) meta.driveFileId = driveFileId;
+      if (file.token) meta.token = file.token;
+      const newDocRef = await addDoc(collection(db, `users/${user.uid}/documents`), meta);
+
+      // 3. Chép bản dịch / bản dịch giữ định dạng / tóm tắt (lỗi từng phần không chặn cả quá trình)
+      let copied = 0;
+      if (file.ownerId) {
+        const src = `users/${file.ownerId}/documents/${file.id}`;
+        const dst = `users/${user.uid}/documents/${newDocRef.id}`;
+        for (const sub of ['pages', 'layoutPages'] as const) {
+          try {
+            const snap = await getDocs(collection(db, `${src}/${sub}`));
+            for (const d of snap.docs) {
+              try { await setDoc(doc(db, `${dst}/${sub}`, d.id), d.data()); copied++; } catch (e) { console.warn(`[Clone] ${sub}/${d.id}:`, e); }
+            }
+          } catch (e) { console.warn(`[Clone] Không đọc được ${sub}:`, e); }
+        }
+        try {
+          const sums = await getDocs(collection(db, `${src}/summaries`));
+          for (const d of sums.docs) {
+            try { await setDoc(doc(db, `${dst}/summaries`, d.id), d.data()); } catch (e) { console.warn('[Clone] summary:', e); }
+          }
+        } catch (e) { console.warn('[Clone] Không đọc được tóm tắt:', e); }
+      }
+
       setShowMoveModal(null);
-      // Switch to 'my' view to see the result
       setViewMode('my');
       setCurrentFolderId(targetFolderId);
-    } catch (error) {
+      setPath(targetFolderId ? [{ id: null, name: 'Của tôi' }, { id: targetFolderId, name: myFolders.find(f => f.id === targetFolderId)?.name || 'Thư mục' }] : [{ id: null, name: 'Của tôi' }]);
+      showToast?.(
+        `Đã lưu bản sao "${file.name}" vào Của tôi (${copied} trang bản dịch)` +
+          (file.driveFileId && !copiedToMyDrive ? '. Chưa chép được tệp PDF sang Drive của bạn: bản sao vẫn dùng tệp của người chia sẻ.' : '.'),
+        'success'
+      );
+    } catch (error: any) {
       console.error("Error cloning shared file:", error);
+      showToast?.('Không lưu được bản sao: ' + (error?.message || 'lỗi không xác định'), 'error');
       handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/documents`);
     } finally {
       setLoading(false);
@@ -413,7 +447,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
         const data = snap.data();
         const currentSharedWith: string[] = (data.sharedWith || []).map((e: string) => String(e).toLowerCase());
         if (currentSharedWith.includes(targetEmail)) {
-          showToast?.(`Tài liệu đã được chia sẻ cho ${targetEmail}.`, 'info');
+          // Đã chia sẻ trước đây (có thể khi chưa cấp quyền Drive) → cấp lại quyền xem tệp trên Drive
+          let regranted = false;
+          if (data.driveFileId) {
+            try { await shareDriveFileWithEmail(String(data.driveFileId), targetEmail); regranted = true; }
+            catch (e) { console.warn('[Share] Không cấp lại được quyền Drive:', e); }
+          }
+          showToast?.(regranted
+            ? `Tài liệu đã được chia sẻ cho ${targetEmail}; đã cấp lại quyền xem tệp trên Google Drive.`
+            : `Tài liệu đã được chia sẻ cho ${targetEmail}.`, 'info');
         } else if (currentSharedWith.length >= 50) {
           showToast?.('Mỗi tài liệu chỉ chia sẻ tối đa 50 email.', 'error');
           return;
@@ -421,7 +463,18 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           await updateDoc(docRef, {
             sharedWith: [...currentSharedWith, targetEmail]
           });
-          showToast?.(`Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}. Người nhận cần đăng nhập bằng email đã xác minh.`, 'success');
+          // Cấp quyền xem tệp PDF trên Google Drive cho người nhận (không có thì người nhận không mở được tệp)
+          let driveOk = true;
+          if (data.driveFileId) {
+            try { await shareDriveFileWithEmail(String(data.driveFileId), targetEmail); }
+            catch (e) { driveOk = false; console.warn('[Share] Không cấp được quyền Drive:', e); }
+          }
+          showToast?.(
+            driveOk
+              ? `Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}. Người nhận đăng nhập bằng email này để mở hoặc lưu bản sao.`
+              : `Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}, nhưng chưa cấp được quyền xem tệp trên Google Drive. Hãy kết nối lại Google Drive rồi chia sẻ lại.`,
+            driveOk ? 'success' : 'info'
+          );
         }
       }
       setShareEmail('');
@@ -435,7 +488,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
 
   const navigateToFolder = async (folderId: string | null, folderName: string) => {
     if (folderId === null) {
-      setPath([{id: null, name: 'Root'}]);
+      setPath([{id: null, name: 'Của tôi'}]);
     } else {
       // Build path
       const newPath = [...path];
@@ -490,21 +543,21 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
   };
 
   return (
-    <div className="flex flex-col h-full bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100">
+    <div className="flex flex-col h-full bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-100">
       {/* Header */}
       {/* v10.6: điện thoại — tiêu đề + tab ở trên, thanh tìm/sắp xếp xuống hàng dưới (trước đây bóp tab, tràn thanh sắp xếp) */}
       <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-white sticky top-0 z-10">
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-          <div className="bg-indigo-600 p-2 sm:p-2.5 rounded-2xl shadow-lg shadow-indigo-100 shrink-0 self-start">
+          <div className="bg-indigo-600 p-2 sm:p-2.5 rounded-2xl shadow-lg shrink-0 self-start">
             <Folder className="text-white w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-display font-bold text-slate-800 leading-tight whitespace-nowrap">Quản lý tài liệu</h2>
+            <h2 className="text-lg sm:text-xl font-display font-semibold text-slate-800 leading-tight whitespace-nowrap">Quản lý tài liệu</h2>
             <div className="inline-flex bg-slate-50 p-1 rounded-xl border border-slate-100 mt-2">
               <button 
-                onClick={() => { setViewMode('my'); setCurrentFolderId(null); setPath([{id: null, name: 'Root'}]); }}
+                onClick={() => { setViewMode('my'); setCurrentFolderId(null); setPath([{id: null, name: 'Của tôi'}]); }}
                 className={cn(
-                  "px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap",
+                  "px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 sm:gap-2 whitespace-nowrap",
                   viewMode === 'my' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
                 )}
               >
@@ -514,7 +567,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               <button 
                 onClick={() => { setViewMode('shared'); setCurrentFolderId(null); setPath([{id: 'shared', name: 'Được chia sẻ'}]); }}
                 className={cn(
-                  "px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap",
+                  "px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 sm:gap-2 whitespace-nowrap",
                   viewMode === 'shared' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
                 )}
               >
@@ -528,7 +581,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                   <React.Fragment key={p.id || 'root'}>
                     <button 
                       onClick={() => navigateToFolder(p.id, p.name)}
-                      className="text-[10px] font-bold text-slate-400 hover:text-indigo-600 transition-colors uppercase tracking-widest"
+                      className="text-[10px] font-semibold text-slate-400 hover:text-indigo-600 transition-colors"
                     >
                       {p.name}
                     </button>
@@ -548,7 +601,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               placeholder="Tìm kiếm..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all w-40"
+              className="pl-10 pr-4 py-2 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition w-40"
             />
           </div>
 
@@ -556,7 +609,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             <button 
               onClick={() => toggleSort('name')}
               className={cn(
-                "p-1.5 rounded-lg transition-all flex items-center gap-1",
+                "p-1.5 rounded-lg transition flex items-center gap-1",
                 sortBy === 'name' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
               )}
               title="Sắp xếp theo tên"
@@ -567,7 +620,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             <button 
               onClick={() => toggleSort('date')}
               className={cn(
-                "p-1.5 rounded-lg transition-all flex items-center gap-1",
+                "p-1.5 rounded-lg transition flex items-center gap-1",
                 sortBy === 'date' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
               )}
               title="Sắp xếp theo thời gian"
@@ -578,7 +631,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             <button 
               onClick={() => toggleSort('size')}
               className={cn(
-                "p-1.5 rounded-lg transition-all flex items-center gap-1",
+                "p-1.5 rounded-lg transition flex items-center gap-1",
                 sortBy === 'size' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
               )}
               title="Sắp xếp theo dung lượng"
@@ -591,28 +644,28 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           {onOpenGoogleDrive && (
             <button 
               onClick={onOpenGoogleDrive}
-              className="p-2.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all shadow-sm flex items-center gap-1.5"
+              className="p-2.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-xl hover:bg-indigo-100 transition shadow-sm flex items-center gap-1.5"
               title="Mở hoặc chọn tài liệu từ Google Drive"
             >
               <HardDrive className="w-5 h-5" />
-              <span className="text-xs font-bold hidden md:inline">Google Drive</span>
+              <span className="text-xs font-semibold hidden md:inline">Google Drive</span>
             </button>
           )}
 
           <button 
             onClick={() => setShowNewFolderModal(true)}
-            className="p-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition-all shadow-sm"
+            className="p-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition shadow-sm"
             title="Tạo thư mục mới"
           >
             <FolderPlus className="w-5 h-5" />
           </button>
           
-          <label className="p-2.5 bg-white border border-slate-200 text-indigo-600 rounded-xl hover:bg-slate-50 transition-all shadow-sm cursor-pointer" title="Mở tệp cục bộ (Không tải lên)">
+          <label className="p-2.5 bg-white border border-slate-200 text-indigo-600 rounded-xl hover:bg-slate-50 transition shadow-sm cursor-pointer" title="Mở tệp cục bộ (Không tải lên)">
             <FileText className="w-5 h-5" />
             <input type="file" className="hidden" accept=".pdf" onChange={handleLocalOpen} />
           </label>
 
-          <label className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 cursor-pointer" title="Tải lên đám mây">
+          <label className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-lg cursor-pointer" title="Tải lên đám mây">
             <Upload className="w-5 h-5" />
             <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
           </label>
@@ -627,14 +680,48 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             <p className="text-sm font-medium">Đang tải tài liệu...</p>
           </div>
         ) : (folders.length === 0 && files.length === 0) ? (
-          <div className="h-full flex flex-col items-center justify-center text-slate-300 gap-6">
-            <div className="bg-slate-50 p-8 rounded-[40px] border border-slate-100">
-              <Upload className="w-16 h-16 opacity-20" />
+          <div className="min-h-full flex flex-col items-center justify-center gap-6 sm:gap-8 py-6 sm:py-8">
+            {/* Minh hoạ: một trang tạp chí tiếng Anh và bản dịch tiếng Việt giữ nguyên bố cục, các dòng đánh dấu theo màu chức năng */}
+            <div className="flex items-end gap-3 sm:gap-4" aria-hidden="true">
+              {(['en', 'vi'] as const).map(side => (
+                <div key={side} className={`w-28 sm:w-44 aspect-[3/4] bg-white rounded-lg border border-slate-200 shadow-[0_8px_24px_rgba(29,26,22,0.06)] p-3 sm:p-4 flex flex-col gap-1.5 ${side === 'en' ? '-rotate-2' : 'rotate-1'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="font-mono text-[10px] text-slate-400">{side === 'en' ? 'EN' : 'VI'}</span>
+                    <span className="font-mono text-[10px] text-slate-400">tr. 12</span>
+                  </div>
+                  <div className={`h-2 rounded-sm w-4/5 ${side === 'en' ? 'bg-slate-300' : 'bg-slate-800/80'}`} />
+                  <div className="h-1.5 rounded-sm bg-slate-200 w-full mt-1" />
+                  <div className={`h-1.5 rounded-sm w-11/12 ${side === 'vi' ? 'bg-indigo-300' : 'bg-slate-200'}`} />
+                  <div className="h-1.5 rounded-sm bg-slate-200 w-full" />
+                  <div className="flex gap-1.5 mt-1.5">
+                    <div className={`flex-1 h-10 rounded ${side === 'vi' ? 'bg-teal-100 border border-teal-300' : 'bg-slate-100'}`} />
+                    <div className="flex-1 flex flex-col gap-1">
+                      <div className="h-1.5 rounded-sm bg-slate-200" />
+                      <div className={`h-1.5 rounded-sm ${side === 'vi' ? 'bg-fuchsia-300' : 'bg-slate-200'}`} />
+                      <div className="h-1.5 rounded-sm bg-slate-200 w-3/4" />
+                    </div>
+                  </div>
+                  <div className="h-1.5 rounded-sm bg-slate-200 w-full mt-1" />
+                  <div className={`h-1.5 rounded-sm w-2/3 ${side === 'vi' ? 'bg-amber-300' : 'bg-slate-200'}`} />
+                </div>
+              ))}
             </div>
-            <div className="text-center">
-              <p className="text-lg font-bold text-slate-400">Thư mục trống</p>
-              <p className="text-sm">Tải lên file PDF hoặc tạo thư mục mới để bắt đầu</p>
+            <div className="text-center space-y-1.5 max-w-sm">
+              <p className="text-base font-medium text-slate-800">Thư mục trống</p>
+              <p className="text-sm text-slate-500">Tải PDF lên để dịch song song Anh – Việt, giữ nguyên bố cục trang</p>
             </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[12px]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700"><span className="w-1.5 h-1.5 rounded-full bg-teal-600" />Giữ định dạng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Tóm tắt</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700"><span className="w-1.5 h-1.5 rounded-full bg-fuchsia-600" />Thuật ngữ</span>
+            </div>
+            {viewMode === 'my' && (
+              <label className="inline-flex items-center gap-2 h-10 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer active:scale-[0.98]">
+                <Upload className="w-4 h-4" /> Tải PDF lên
+                <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
+              </label>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -644,14 +731,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                 key={folder.id}
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
-                className="group relative bg-white border border-slate-100 rounded-2xl p-4 hover:border-indigo-200 hover:shadow-xl hover:shadow-indigo-50 transition-all cursor-pointer"
+                className="group relative bg-white border border-slate-100 rounded-2xl p-4 hover:border-indigo-200 hover:shadow-xl transition cursor-pointer"
                 onClick={() => navigateToFolder(folder.id, folder.name)}
               >
                 <div className="flex flex-col items-center gap-3">
                   <div className="bg-amber-100 p-3 rounded-xl group-hover:bg-amber-200 transition-colors">
                     <Folder className="text-amber-600 w-8 h-8" />
                   </div>
-                  <span className="text-xs font-bold text-slate-700 text-center truncate w-full">
+                  <span className="text-xs font-semibold text-slate-700 text-center truncate w-full">
                     {folder.name}
                   </span>
                 </div>
@@ -667,7 +754,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                   </button>
                   
                   <div className={cn(
-                    "absolute right-0 top-full mt-2 w-44 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 flex flex-col gap-0.5 transition-all origin-top-right",
+                    "absolute right-0 top-full mt-2 w-44 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 flex flex-col gap-0.5 transition origin-top-right",
                     activeMenuId === folder.id ? "opacity-100 scale-100" : "opacity-0 scale-95 pointer-events-none"
                   )}>
                     <button 
@@ -676,7 +763,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                         setShowMoveModal({ id: folder.id, type: 'folder' });
                         setActiveMenuId(null);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                     >
                       <Move className="w-4 h-4 text-slate-400" />
                       <span>Di chuyển</span>
@@ -688,7 +775,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                         setShowRenameModal({ id: folder.id, name: folder.name, type: 'folder' });
                         setActiveMenuId(null);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                     >
                       <Edit className="w-4 h-4 text-slate-400" />
                       <span>Đổi tên</span>
@@ -699,7 +786,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                         setShowDeleteConfirm({ id: folder.id, type: 'folder', name: folder.name });
                         setActiveMenuId(null);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors"
+                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors"
                     >
                       <Trash2 className="w-4 h-4 text-rose-500" />
                       <span>Xóa</span>
@@ -716,8 +803,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 className={cn(
-                  "group relative bg-white border border-slate-100 rounded-2xl p-4 hover:border-indigo-200 hover:shadow-xl hover:shadow-indigo-50 transition-all cursor-pointer",
-                  openingFileId === file.id && "border-indigo-500 shadow-indigo-50 bg-indigo-50/30"
+                  "group relative bg-white border border-slate-100 rounded-2xl p-4 hover:border-indigo-200 hover:shadow-xl  transition cursor-pointer",
+                  openingFileId === file.id && "border-indigo-500  bg-indigo-50/30"
                 )}
                 onClick={() => {
                   if (openingFileId) return;
@@ -737,7 +824,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                     )}
                   </div>
                   <span className={cn(
-                    "text-xs font-bold text-center truncate w-full",
+                    "text-xs font-semibold text-center truncate w-full",
                     openingFileId === file.id ? "text-indigo-700" : "text-slate-700"
                   )}>
                     {file.name}
@@ -758,7 +845,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                   </button>
 
                   <div className={cn(
-                    "absolute right-0 top-full mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 flex flex-col gap-0.5 transition-all origin-top-right",
+                    "absolute right-0 top-full mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 flex flex-col gap-0.5 transition origin-top-right",
                     activeMenuId === file.id ? "opacity-100 scale-100" : "opacity-0 scale-95 pointer-events-none"
                   )}>
                     {(file.driveFileId || file.downloadUrl) && (
@@ -787,7 +874,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           }
                         }}
                         disabled={downloadingFileId === file.id}
-                        className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-emerald-600 flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-emerald-600 flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-50"
                         title="Tải trực tiếp file PDF về máy tính"
                       >
                         {downloadingFileId === file.id ? (
@@ -805,7 +892,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           onBulkTranslate(file);
                           setActiveMenuId(null);
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                       >
                         <Zap className="w-4 h-4 text-amber-500" />
                         <span>Dịch toàn bộ</span>
@@ -818,7 +905,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           onAddToNotebook(file);
                           setActiveMenuId(null);
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors cursor-pointer"
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors cursor-pointer"
                         title="Thêm tài liệu này vào Notebook AI Workspace"
                       >
                         <Bot className="w-4 h-4 text-indigo-600" />
@@ -833,7 +920,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                             setShowShareModal({ id: file.id, type: 'file', name: file.name });
                             setActiveMenuId(null);
                           }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                         >
                           <Share2 className="w-4 h-4 text-slate-400" />
                           <span>Chia sẻ</span>
@@ -844,7 +931,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                             setShowMoveModal({ id: file.id, type: 'file' });
                             setActiveMenuId(null);
                           }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                         >
                           <Move className="w-4 h-4 text-slate-400" />
                           <span>Di chuyển</span>
@@ -856,7 +943,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                             setShowRenameModal({ id: file.id, name: file.name, type: 'file' });
                             setActiveMenuId(null);
                           }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                         >
                           <Edit className="w-4 h-4 text-slate-400" />
                           <span>Đổi tên</span>
@@ -867,7 +954,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                             setShowDeleteConfirm({ id: file.id, type: 'file', name: file.name });
                             setActiveMenuId(null);
                           }}
-                          className="w-full px-3.5 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors"
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors"
                         >
                           <Trash2 className="w-4 h-4 text-rose-500" />
                           <span>Xóa</span>
@@ -881,7 +968,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           setShowMoveModal({ id: file.id, type: 'file' });
                           setActiveMenuId(null);
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
                       >
                         <Move className="w-4 h-4 text-slate-400" />
                         <span>Di chuyển về của tôi</span>
@@ -910,10 +997,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="text-xl font-display font-bold text-slate-800">Di chuyển tới...</h3>
+                <h3 className="text-xl font-display font-semibold text-slate-800">{viewMode === 'shared' ? 'Lưu bản sao vào...' : 'Di chuyển tới...'}</h3>
                 <button onClick={() => setShowMoveModal(null)} className="p-2 hover:bg-slate-50 rounded-full transition-colors">
                   <X className="w-5 h-5 text-slate-400" />
                 </button>
@@ -921,23 +1008,23 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               <div className="flex-1 overflow-y-auto p-4 space-y-2">
                 <button 
                   onClick={() => handleMoveItem(null)}
-                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group"
+                  className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group"
                 >
                   <div className="bg-slate-100 p-2 rounded-xl group-hover:bg-indigo-100 transition-colors">
                     <Home className="w-5 h-5 text-slate-500 group-hover:text-indigo-600" />
                   </div>
-                  <span className="text-sm font-bold text-slate-700">Root</span>
+                  <span className="text-sm font-semibold text-slate-700">Của tôi (thư mục gốc)</span>
                 </button>
                 {myFolders.filter(f => f.id !== showMoveModal.id).map(folder => (
                   <button 
                     key={folder.id}
                     onClick={() => handleMoveItem(folder.id)}
-                    className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition-all text-left group"
+                    className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group"
                   >
                     <div className="bg-amber-50 p-2 rounded-xl group-hover:bg-amber-100 transition-colors">
                       <Folder className="w-5 h-5 text-amber-600" />
                     </div>
-                    <span className="text-sm font-bold text-slate-700">{folder.name}</span>
+                    <span className="text-sm font-semibold text-slate-700">{folder.name}</span>
                   </button>
                 ))}
               </div>
@@ -961,27 +1048,27 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8"
+              className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
             >
-              <h3 className="text-xl font-display font-bold text-slate-800 mb-6">Đổi tên {showRenameModal.type === 'file' ? 'tệp' : 'thư mục'}</h3>
+              <h3 className="text-xl font-display font-semibold text-slate-800 mb-6">Đổi tên {showRenameModal.type === 'file' ? 'tệp' : 'thư mục'}</h3>
               <input 
                 type="text" 
                 placeholder="Tên mới" 
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
                 autoFocus
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm mb-6"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm mb-6"
               />
               <div className="flex gap-3">
                 <button 
                   onClick={() => setShowRenameModal(null)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
                 <button 
                   onClick={handleRename}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg"
                 >
                   Lưu
                 </button>
@@ -1006,25 +1093,25 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8"
+              className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
             >
               <div className="bg-rose-50 w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto">
                 <Trash2 className="w-8 h-8 text-rose-500" />
               </div>
-              <h3 className="text-xl font-display font-bold text-slate-800 mb-2 text-center">Xác nhận xóa?</h3>
+              <h3 className="text-xl font-display font-semibold text-slate-800 mb-2 text-center">Xác nhận xóa?</h3>
               <p className="text-slate-500 text-sm text-center mb-8">
-                Bạn có chắc chắn muốn xóa {showDeleteConfirm.type === 'file' ? 'tệp' : 'thư mục'} <span className="font-bold text-slate-700">"{showDeleteConfirm.name}"</span>? Hành động này không thể hoàn tác.
+                Bạn có chắc chắn muốn xóa {showDeleteConfirm.type === 'file' ? 'tệp' : 'thư mục'} <span className="font-semibold text-slate-700">"{showDeleteConfirm.name}"</span>? Hành động này không thể hoàn tác.
               </p>
               <div className="flex gap-3">
                 <button 
                   onClick={() => setShowDeleteConfirm(null)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
                 <button 
                   onClick={handleDeleteItem}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-rose-500 text-white hover:bg-rose-600 transition-all shadow-lg shadow-rose-100"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-rose-500 text-white hover:bg-rose-600 transition shadow-lg"
                 >
                   Xóa ngay
                 </button>
@@ -1049,26 +1136,26 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden p-8"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden p-8"
             >
               <div className="bg-indigo-50 w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto">
                 <Share2 className="w-8 h-8 text-indigo-500" />
               </div>
-              <h3 className="text-xl font-display font-bold text-slate-800 mb-2 text-center">Chia sẻ tài liệu</h3>
+              <h3 className="text-xl font-display font-semibold text-slate-800 mb-2 text-center">Chia sẻ tài liệu</h3>
               <p className="text-slate-500 text-sm text-center mb-6">
-                Chia sẻ <span className="font-bold text-slate-700">"{showShareModal.name}"</span> với người dùng khác qua email.
+                Chia sẻ <span className="font-semibold text-slate-700">"{showShareModal.name}"</span> với người dùng khác qua email.
               </p>
               
               <div className="space-y-4 mb-8">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Email người nhận</label>
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Email người nhận</label>
                   <input 
                     type="email" 
                     placeholder="example@gmail.com" 
                     value={shareEmail}
                     onChange={(e) => setShareEmail(e.target.value)}
                     autoFocus
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm"
                   />
                 </div>
               </div>
@@ -1076,14 +1163,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               <div className="flex gap-3">
                 <button 
                   onClick={() => setShowShareModal(null)}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
                 <button 
                   onClick={handleShare}
                   disabled={isSharing || !shareEmail.trim()}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {isSharing && <Loader2 className="w-4 h-4 animate-spin" />}
                   Chia sẻ ngay
@@ -1116,16 +1203,16 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden p-8"
+              className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
             >
-              <h3 className="text-xl font-display font-bold text-slate-800 mb-6">Tạo thư mục mới</h3>
+              <h3 className="text-xl font-display font-semibold text-slate-800 mb-6">Tạo thư mục mới</h3>
               <input 
                 type="text" 
                 placeholder="Tên thư mục" 
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 autoFocus
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm mb-6"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm mb-6"
               />
               <div className="flex gap-3">
                 <button 
@@ -1134,14 +1221,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                     setShowNewFolderModal(false);
                     setNewFolderName('');
                   }}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition-colors"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
                 >
                   Hủy
                 </button>
                 <button 
                   type="submit"
                   disabled={isCreatingFolder || !newFolderName.trim()}
-                  className="flex-1 px-6 py-3 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {isCreatingFolder ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

@@ -1,4 +1,4 @@
-# Security Specification for MediTrans AI
+# Security Specification for MediTran
 
 ## 1. Data Invariants
 

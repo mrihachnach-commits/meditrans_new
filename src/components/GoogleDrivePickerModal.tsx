@@ -83,7 +83,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
 
     try {
       const uploaded = await uploadFileToDrive(file);
-      setUploadProgress(`Tải lên thành công!`);
+      setUploadProgress(`Đã tải lên`);
       if (onFileUploaded) {
         onFileUploaded(uploaded);
       } else {
@@ -112,22 +112,22 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
-        className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-indigo-50/30">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-indigo-600 text-white rounded-2xl shadow-md shadow-indigo-100">
+            <div className="p-2.5 bg-indigo-600 text-white rounded-2xl shadow-md">
               <HardDrive className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-800 text-base">Google Drive (Thư mục "MediTrans AI")</h3>
-              <p className="text-xs text-slate-500">Quản lý và chọn tệp PDF trong thư mục MediTrans AI trên Google Drive</p>
+              <h3 className="font-semibold text-slate-800 text-base">Google Drive (Thư mục "MediTran")</h3>
+              <p className="text-xs text-slate-500">Quản lý và chọn tệp PDF trong thư mục MediTran trên Google Drive</p>
             </div>
           </div>
           <button 
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-all"
+            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -139,23 +139,23 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input 
               type="text"
-              placeholder="Tìm kiếm tài liệu PDF trong thư mục MediTrans AI..."
+              placeholder="Tìm kiếm tài liệu PDF trong thư mục MediTran..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
+              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
             />
           </form>
 
           <button 
             onClick={fetchDriveFiles}
             disabled={loading}
-            className="p-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+            className="p-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
             title="Làm mới"
           >
             <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <label className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer active:scale-95">
+          <label className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-md flex items-center gap-2 cursor-pointer active:scale-[0.98]">
             <Upload className="w-3.5 h-3.5" />
             <span>Tải tệp mới lên Drive</span>
             <input 
@@ -195,7 +195,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                   setLoading(false);
                 }
               }}
-              className="px-3 py-1 bg-rose-600 text-white text-[10px] font-bold rounded-lg hover:bg-rose-700 transition-all shrink-0"
+              className="px-3 py-1 bg-rose-600 text-white text-[10px] font-semibold rounded-lg hover:bg-rose-700 transition shrink-0"
             >
               Cấp quyền lại
             </button>
@@ -214,7 +214,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
               <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3 shadow-sm">
                 <HardDrive className="w-7 h-7" />
               </div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">Kết nối Google Drive</h4>
+              <h4 className="font-semibold text-slate-800 text-sm mb-1">Kết nối Google Drive</h4>
               <p className="text-xs text-slate-500 max-w-sm mb-5 leading-relaxed">
                 Ứng dụng cần quyền xem và quản lý tệp trên Google Drive cá nhân của bạn để mở tài liệu PDF và lưu bản dịch.
               </p>
@@ -231,7 +231,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                     setLoading(false);
                   }
                 }}
-                className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-200 transition-all active:scale-95 flex items-center gap-2"
+                className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-lg transition active:scale-[0.98] flex items-center gap-2"
               >
                 <HardDrive className="w-4 h-4" />
                 <span>Kết nối & Cấp quyền Google Drive</span>
@@ -242,9 +242,9 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
               <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
                 <FileText className="w-6 h-6" />
               </div>
-              <h4 className="font-bold text-slate-700 text-sm mb-1">Chưa có tài liệu PDF trong thư mục "MediTrans AI"</h4>
+              <h4 className="font-semibold text-slate-700 text-sm mb-1">Chưa có tài liệu PDF trong thư mục "MediTran"</h4>
               <p className="text-xs text-slate-400 max-w-sm mb-4">
-                Hãy dùng nút "Tải tệp mới lên Drive" ở trên để đưa tài liệu y khoa vào thư mục "MediTrans AI" trên Google Drive.
+                Hãy dùng nút "Tải tệp mới lên Drive" ở trên để đưa tài liệu y khoa vào thư mục "MediTran" trên Google Drive.
               </p>
             </div>
           ) : (
@@ -252,7 +252,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
               {files.map((file) => (
                 <div 
                   key={file.id}
-                  className="p-3 bg-white border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/30 rounded-2xl flex items-center justify-between gap-3 transition-all group"
+                  className="p-3 bg-white border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/30 rounded-2xl flex items-center justify-between gap-3 transition group"
                 >
                   <div 
                     onClick={() => {
@@ -261,11 +261,11 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                     }}
                     className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
                   >
-                    <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl group-hover:bg-indigo-600 group-hover:text-white transition-all shrink-0">
+                    <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl group-hover:bg-indigo-600 group-hover:text-white transition shrink-0">
                       <FileText className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-semibold text-slate-800 text-xs truncate group-hover:text-indigo-700 transition-all">
+                      <h4 className="font-semibold text-slate-800 text-xs truncate group-hover:text-indigo-700 transition">
                         {file.name}
                       </h4>
                       <p className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2">
@@ -286,7 +286,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                         onOpenDriveFile(file);
                         onClose();
                       }}
-                      className="px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white rounded-xl text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
                       title="Mở tài liệu để dịch ngay"
                     >
                       <span>Mở dịch</span>
@@ -306,7 +306,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                         }
                       }}
                       disabled={downloadingDriveFileId === file.id}
-                      className="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-xl text-xs font-semibold transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       title="Tải trực tiếp file PDF về máy tính"
                     >
                       {downloadingDriveFileId === file.id ? (
@@ -321,7 +321,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                         onSaveDriveFile(file);
                         onClose();
                       }}
-                      className="px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-800 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-800 hover:text-white rounded-xl text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
                       title="Lưu vào quản lý tài liệu và chọn thư mục"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
