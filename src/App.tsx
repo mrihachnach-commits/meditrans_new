@@ -5074,13 +5074,13 @@ export default function App() {
             <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
               <Logo size={56} />
             </div>
-            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">MedTran</h1>
+            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">Med<span className="text-indigo-700">Tran</span></h1>
             <p className="text-slate-500 text-sm mt-2 text-center">Dịch tài liệu y khoa Anh – Việt, giữ nguyên bố cục trang</p>
             <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-[12px]">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Giữ định dạng</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Tóm tắt</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Thuật ngữ</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700"><span className="w-1.5 h-1.5 rounded-full bg-teal-600" />Giữ định dạng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Tóm tắt</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700"><span className="w-1.5 h-1.5 rounded-full bg-fuchsia-600" />Thuật ngữ</span>
             </div>
           </div>
 
