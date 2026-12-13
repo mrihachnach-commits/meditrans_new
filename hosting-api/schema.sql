@@ -121,3 +121,52 @@ CREATE TABLE IF NOT EXISTS mt_rate_limits (
   PRIMARY KEY (k),
   KEY idx_expire (expire_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+-- ================= v11.15: tài liệu, thư mục, chia sẻ, cài đặt =================
+
+-- Thư mục của mỗi tài khoản (parent_id NULL = gốc "Của tôi")
+CREATE TABLE IF NOT EXISTS mt_folders (
+  id         VARCHAR(32)  NOT NULL,
+  owner_id   VARCHAR(128) NOT NULL,
+  name       VARCHAR(128) NOT NULL,
+  parent_id  VARCHAR(32)  NULL,
+  created_at DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_owner_parent (owner_id, parent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Hồ sơ tài liệu (tệp PDF nằm trên Google Drive của người dùng; ở đây chỉ lưu liên kết)
+CREATE TABLE IF NOT EXISTS mt_documents (
+  id            VARCHAR(32)   NOT NULL,
+  owner_id      VARCHAR(128)  NOT NULL,
+  folder_id     VARCHAR(32)   NULL,
+  name          VARCHAR(256)  NOT NULL,
+  drive_file_id VARCHAR(128)  NULL,
+  token         VARCHAR(128)  NULL,
+  download_url  VARCHAR(2048) NOT NULL DEFAULT '',
+  size          BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  type          VARCHAR(128)  NOT NULL DEFAULT '',
+  cloned_from   VARCHAR(128)  NULL,
+  created_at    DATETIME(3)   NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_owner_folder (owner_id, folder_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Chia sẻ tài liệu theo email (tối đa 50 email / tài liệu)
+CREATE TABLE IF NOT EXISTS mt_doc_shares (
+  doc_id     VARCHAR(32)  NOT NULL,
+  owner_id   VARCHAR(128) NOT NULL,
+  email      VARCHAR(254) NOT NULL,
+  created_at DATETIME(3)  NOT NULL,
+  PRIMARY KEY (doc_id, email),
+  KEY idx_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Cài đặt theo tài khoản (hiện có: proxyEngine — cấu hình máy dịch của Level 2+)
+CREATE TABLE IF NOT EXISTS mt_settings (
+  uid        VARCHAR(128) NOT NULL,
+  setting_id VARCHAR(32)  NOT NULL,
+  data       TEXT         NOT NULL,
+  updated_at DATETIME(3)  NOT NULL,
+  PRIMARY KEY (uid, setting_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

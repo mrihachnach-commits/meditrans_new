@@ -7,10 +7,10 @@ Từ v11.13, MedTran có thể lưu bản dịch trên **MySQL của hosting** t
 
 | Chuyển sang MySQL | Giữ ở Firebase |
 |---|---|
-| Bản dịch từng trang, bản dịch giữ định dạng, tóm tắt | Đăng nhập Google, hồ sơ tài khoản, Level, hạn dùng |
-| Suất lưu online của Level 1, số trang Level 1 đã dùng mỗi ngày | **Kho key cá nhân và key hệ thống** (không đưa key lên hosting) |
-| Bài viết, trang Nâng cấp/Liên hệ, tác giả (v11.14) | Danh sách tài liệu, thư mục, chia sẻ |
-| Bình luận, tin nhắn liên hệ, bộ đếm chống spam (v11.14) | Hạn mức key hệ thống, nhật ký quản trị |
+| Bản dịch từng trang, bản dịch giữ định dạng, tóm tắt | Đăng nhập Google |
+| Suất lưu online Level 1, số trang Level 1 đã dùng mỗi ngày | Hồ sơ tài khoản, Level, hạn dùng, khoá tài khoản |
+| Bài viết, trang Nâng cấp/Liên hệ, tác giả, bình luận, tin liên hệ (v11.14) | **Kho key cá nhân và key hệ thống** (không đưa key lên hosting) |
+| Danh sách tài liệu, thư mục, chia sẻ, cấu hình máy dịch (v11.15) | Hạn mức key hệ thống, nhật ký quản trị |
 
 Bình luận và tin liên hệ do khách (cả bot) gửi không còn tốn lượt Firebase.
 
@@ -38,7 +38,7 @@ Mở một tài liệu 300 trang: trước tốn 300 lượt đọc Firestore, n
 - cPanel → **MySQL Databases**: tạo database (ví dụ `abc_medtran`), tạo user với mật khẩu mạnh, **Add User To Database**
   với quyền **ALL PRIVILEGES**.
 - Mở **phpMyAdmin** → chọn database vừa tạo → tab **Nhập (Import)** → chọn tệp `hosting-api/schema.sql` → **Thực hiện**.
-  Sẽ có 10 bảng `mt_…`. (Đã nhập schema bản v11.13 rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
+  Sẽ có 14 bảng `mt_…`. (Đã nhập schema bản cũ rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
 
 ### 3. Tải API lên hosting
 - Tải **toàn bộ nội dung** thư mục `hosting-api/` (gồm `index.php`, `lib/`, `cache/`, `.htaccess`, `config.sample.php`)

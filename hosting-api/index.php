@@ -13,6 +13,8 @@
  *   deleteDoc   { ownerId, docId }                    → { deleted }
  *   usageGet    { day }                               → { normal, layout, summary }
  *   usageSet    { day, normal, layout, summary }      → số đếm sau khi gộp (chỉ tăng, không giảm)
+ *   docsList / foldersAll / sharedList / docGet / docCreate / docUpdate / docShare / docUnshare /
+ *   folderCreate / folderUpdate / folderDelete / settingGet / settingSet   — xem lib/docs.php (v11.15)
  *   health      {}                                    → { ok, db } (không cần đăng nhập)
  *
  * Từ máy chủ Vercel (header "X-Purge-Secret"):
@@ -116,12 +118,14 @@ try {
     $counts = [];
     if ($action === 'purgeUser') {
       $uid = str_arg($body, 'uid');
-      foreach (['mt_pages' => 'owner_id', 'mt_summaries' => 'owner_id', 'mt_cloud_slots' => 'uid', 'mt_daily_usage' => 'uid', 'mt_profile_cache' => 'uid', 'mt_access_cache' => 'uid'] as $t => $col) {
+      foreach (['mt_pages' => 'owner_id', 'mt_summaries' => 'owner_id', 'mt_cloud_slots' => 'uid', 'mt_daily_usage' => 'uid', 'mt_profile_cache' => 'uid', 'mt_access_cache' => 'uid',
+                'mt_documents' => 'owner_id', 'mt_folders' => 'owner_id', 'mt_doc_shares' => 'owner_id', 'mt_settings' => 'uid'] as $t => $col) {
         $st = $db->prepare("DELETE FROM $t WHERE $col = ?"); $st->execute([$uid]); $counts[$t] = $st->rowCount();
       }
       $db->prepare('DELETE FROM mt_access_cache WHERE owner_id = ?')->execute([$uid]);
     } else {
-      foreach (['mt_pages', 'mt_summaries', 'mt_cloud_slots', 'mt_daily_usage', 'mt_profile_cache', 'mt_access_cache'] as $t) {
+      foreach (['mt_pages', 'mt_summaries', 'mt_cloud_slots', 'mt_daily_usage', 'mt_profile_cache', 'mt_access_cache',
+                'mt_documents', 'mt_folders', 'mt_doc_shares', 'mt_settings'] as $t) {
         $counts[$t] = (int)$db->exec("DELETE FROM $t");
       }
     }
@@ -130,6 +134,12 @@ try {
 
   // ---- Yêu cầu từ trình duyệt (cần đăng nhập) ----
   $me = caller_context($db, $cfg);
+
+  // v11.15: tài liệu, thư mục, chia sẻ, cài đặt
+  if (in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'docCreate', 'docUpdate', 'docShare', 'docUnshare', 'folderCreate', 'folderUpdate', 'folderDelete', 'settingGet', 'settingSet'], true)) {
+    require __DIR__ . '/lib/docs.php';
+    docs_handle($db, $cfg, $me, $action, $body); // luôn trả lời và thoát
+  }
 
   switch ($action) {
     case 'load': {
@@ -215,6 +225,9 @@ try {
       $n = $st->rowCount();
       $db->prepare('DELETE FROM mt_summaries WHERE owner_id = ? AND doc_id = ?')->execute([$owner, $docId]);
       $db->prepare('DELETE FROM mt_access_cache WHERE owner_id = ? AND doc_id = ?')->execute([$owner, $docId]);
+      // v11.15: xoá luôn hồ sơ tài liệu và danh sách chia sẻ
+      $db->prepare('DELETE FROM mt_doc_shares WHERE doc_id = ? AND owner_id = ?')->execute([$docId, $owner]);
+      $db->prepare('DELETE FROM mt_documents WHERE id = ? AND owner_id = ?')->execute([$docId, $owner]);
       // Suất lưu online Level 1 KHÔNG trả lại khi xoá (giống bản Firebase) — tránh xoá/lưu lại để vượt giới hạn
       respond(200, ['deleted' => $n]);
     }

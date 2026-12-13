@@ -18,6 +18,7 @@ import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken,
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote } from './services/translationStore';
+import * as docStore from './services/docStore';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
@@ -997,6 +998,17 @@ export default function App() {
       return;
     }
 
+    if (isMysqlStore()) {
+      // v11.15: thư mục lưu trên MySQL — tải lại khi có thay đổi
+      let alive = true;
+      const load = () => docStore.listAllFolders()
+        .then(list => { if (alive) setAllFolders(list.map(f => ({ id: f.id, name: f.name, parentId: f.parentId }))); })
+        .catch(e => console.warn('[docStore] Không tải được thư mục:', e));
+      load();
+      const off = docStore.onDocsChanged(load);
+      return () => { alive = false; off(); };
+    }
+
     const q = query(collection(db, `users/${user.uid}/folders`), orderBy('name'));
     return onSnapshot(q, (snapshot) => {
       const folderList = snapshot.docs.map(doc => ({
@@ -1171,7 +1183,12 @@ export default function App() {
       const uploadedDriveFile = await uploadFileToDrive(fileToUpload);
 
       try {
-        await addDoc(collection(db, `users/${user.uid}/documents`), {
+        if (isMysqlStore()) {
+          await docStore.createDoc({
+            name: fileToUpload.name, folderId, driveFileId: uploadedDriveFile.id,
+            downloadUrl: uploadedDriveFile.webViewLink || '', size: fileToUpload.size, type: fileToUpload.type || 'application/pdf',
+          });
+        } else await addDoc(collection(db, `users/${user.uid}/documents`), {
           name: fileToUpload.name,
           folderId: folderId,
           ownerId: user.uid,
@@ -1443,10 +1460,8 @@ export default function App() {
       return;
     }
 
-    const proxyDocRef = doc(db, 'users', user.uid, 'settings', 'proxyEngine');
-    const unsub = onSnapshot(proxyDocRef, (snap) => {
-      if (snap.exists()) {
-        const d = snap.data() as Partial<ProxyEngineConfig>;
+    const applyRemote = (exists: boolean, d: Partial<ProxyEngineConfig>) => {
+      if (exists) {
         const maxConc = Number.isFinite(Number(d.maxConcurrent))
           ? Math.max(1, Math.min(capsFor(effectiveUserLevel).maxThreads, Math.round(Number(d.maxConcurrent))))
           : DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent;
@@ -1474,6 +1489,23 @@ export default function App() {
         setProxyMaxConcurrentInput(String(DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent));
         applyProxyConfigToLocalStorage(DEFAULT_PROXY_ENGINE_CONFIG);
       }
+    };
+
+    if (isMysqlStore()) {
+      // v11.15: cấu hình lưu trên MySQL — tải khi mở web và khi quay lại tab
+      let alive = true;
+      const load = () => docStore.getSetting<Partial<ProxyEngineConfig>>('proxyEngine')
+        .then(d => { if (alive) applyRemote(!!d, d || {}); })
+        .catch(err => console.warn('[ProxyConfig] Không tải được cấu hình:', err));
+      load();
+      const vis = () => { if (document.visibilityState === 'visible') load(); };
+      document.addEventListener('visibilitychange', vis);
+      return () => { alive = false; document.removeEventListener('visibilitychange', vis); };
+    }
+
+    const proxyDocRef = doc(db, 'users', user.uid, 'settings', 'proxyEngine');
+    const unsub = onSnapshot(proxyDocRef, (snap) => {
+      applyRemote(snap.exists(), (snap.exists() ? snap.data() : {}) as Partial<ProxyEngineConfig>);
     }, (err) => {
       console.warn('[ProxyConfig] Listener error:', err);
     });
@@ -1514,12 +1546,14 @@ export default function App() {
     applyProxyConfigToLocalStorage(normalized);
 
     try {
-      await setDoc(doc(db, 'users', user.uid, 'settings', 'proxyEngine'), {
+      if (isMysqlStore()) await docStore.setSetting('proxyEngine', normalized);
+      else await setDoc(doc(db, 'users', user.uid, 'settings', 'proxyEngine'), {
         ...normalized,
         updatedAt: serverTimestamp(),
       });
     } catch (err: any) {
       console.error('[ProxyConfig] Failed to save per-account config:', err);
+      if (isMysqlStore()) { showToast(err?.message || 'Không lưu được cấu hình máy dịch.', 'error'); return; }
       handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/settings/proxyEngine`);
     }
   }, [user, effectiveUserLevel, applyProxyConfigToLocalStorage]);
@@ -2981,12 +3015,18 @@ export default function App() {
           return;
         }
         
-        await deleteDoc(doc(db, `users/${uId}/documents`, fileId));
-        if (isMysqlStore()) await deleteDocRemote(uId, fileId).catch(e => console.warn('[MySQL] Chưa xoá được bản dịch:', e));
+        if (isMysqlStore()) {
+          // v11.15: xoá hồ sơ tài liệu + bản dịch + chia sẻ trên MySQL
+          await deleteDocRemote(uId, fileId);
+          docStore.notifyDocsChanged();
+        } else {
+          await deleteDoc(doc(db, `users/${uId}/documents`, fileId));
+        }
         showToast("Đã xóa tài liệu thành công", 'success');
         clearFile();
       } catch (error: any) {
         console.error("Lỗi khi xóa tài liệu:", error);
+        if (isMysqlStore()) { showToast(error?.message || 'Không xoá được tài liệu.', 'error'); return; }
         handleFirestoreError(error, OperationType.DELETE, `users/${uId}/documents/${fileId}`);
       }
     }
@@ -3403,7 +3443,12 @@ export default function App() {
     if (!currentUser || !driveFileToSave) return;
 
     try {
-      await addDoc(collection(db, `users/${currentUser.uid}/documents`), {
+      if (isMysqlStore()) {
+        await docStore.createDoc({
+          name: driveFileToSave.name, folderId, driveFileId: driveFileToSave.id, token: driveFileToSave.id,
+          downloadUrl: driveFileToSave.webViewLink || '', size: Number(driveFileToSave.size) || 0, type: driveFileToSave.mimeType || 'application/pdf',
+        });
+      } else await addDoc(collection(db, `users/${currentUser.uid}/documents`), {
         name: driveFileToSave.name,
         folderId: folderId,
         ownerId: currentUser.uid,

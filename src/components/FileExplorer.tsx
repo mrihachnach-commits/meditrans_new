@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { isMysqlStore, copyDocRemote, deleteDocRemote } from '../services/translationStore';
+import * as docStore from '../services/docStore';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { 
   Folder, 
@@ -147,6 +148,14 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       setMyFolders([]);
       return;
     }
+    if (isMysqlStore()) {
+      // v11.15: MySQL — tải lại khi có thay đổi
+      let alive = true;
+      const load = () => docStore.listAllFolders().then(list => { if (alive) setMyFolders(list as any); }).catch(e => console.error('Error fetching my folders:', e));
+      load();
+      const off = docStore.onDocsChanged(load);
+      return () => { alive = false; off(); };
+    }
     const q = query(collection(db, `users/${user.uid}/folders`), orderBy('name'));
     return onSnapshot(q, (snapshot) => {
       const folderList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as FolderData));
@@ -165,6 +174,42 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     // v10.3: đổi thư mục / chế độ xem → xoá danh sách cũ ngay (trước đây thoáng hiện tệp của thư mục trước)
     setFiles([]);
     setFolders([]);
+
+    if (isMysqlStore()) {
+      // v11.15: MySQL — danh sách tải bằng 1 yêu cầu, tải lại sau mỗi thao tác / khi quay lại tab
+      let alive = true;
+      if (viewMode === 'shared') {
+        const myEmail = (user.email || '').trim().toLowerCase();
+        if (!myEmail || !user.emailVerified) {
+          setLoading(false);
+          if (myEmail && !user.emailVerified) showToast?.('Hãy xác minh email (mở liên kết trong hộp thư) để xem tài liệu được chia sẻ.', 'info');
+          return;
+        }
+      }
+      const load = async () => {
+        try {
+          if (viewMode === 'my') {
+            const r = await docStore.listDocs(currentFolderId);
+            if (!alive) return;
+            setFolders(r.folders as any);
+            setFiles(r.documents as any);
+          } else {
+            const list = await docStore.listSharedDocs();
+            if (!alive) return;
+            setFolders([]);
+            setFiles(list as any);
+          }
+        } catch (e: any) {
+          console.error('[docStore] Không tải được danh sách:', e);
+          if (alive) showToast?.(e?.message || 'Không tải được danh sách tài liệu.', 'error');
+        } finally {
+          if (alive) setLoading(false);
+        }
+      };
+      load();
+      const off = docStore.onDocsChanged(load);
+      return () => { alive = false; off(); };
+    }
 
     if (viewMode === 'my') {
       // v10.3: chỉ tắt trạng thái tải khi CẢ hai danh sách (thư mục + tệp) đã về
@@ -247,7 +292,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     
     setIsCreatingFolder(true);
     try {
-      if (user) {
+      if (user && isMysqlStore()) {
+        await docStore.createFolder(trimmed, currentFolderId);
+      } else if (user) {
         await addDoc(collection(db, `users/${user.uid}/folders`), {
           name: trimmed,
           parentId: currentFolderId,
@@ -291,13 +338,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     if (!user || !showDeleteConfirm) return;
 
     try {
+      if (isMysqlStore()) {
+        // v11.15: xoá tài liệu = xoá hồ sơ + bản dịch + chia sẻ trên MySQL; xoá thư mục: nội dung chuyển lên thư mục cha
+        if (showDeleteConfirm.type === 'file') { await deleteDocRemote(user.uid, showDeleteConfirm.id); docStore.notifyDocsChanged(); }
+        else await docStore.deleteFolder(showDeleteConfirm.id);
+        return;
+      }
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       const path = `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`;
       await deleteDoc(doc(db, `users/${user.uid}/${collectionName}`, showDeleteConfirm.id));
       if (collectionName === 'documents' && isMysqlStore()) {
         await deleteDocRemote(user.uid, showDeleteConfirm.id).catch(e => console.warn('[MySQL] Chưa xoá được bản dịch:', e));
       }
-    } catch (error) {
+    } catch (error: any) {
+      if (isMysqlStore()) { showToast?.(error?.message || 'Không xoá được.', 'error'); return; }
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`);
     } finally {
@@ -309,14 +363,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     if (!user || !showRenameModal || !renameValue.trim()) return;
 
     try {
-      const collectionName = showRenameModal.type === 'file' ? 'documents' : 'folders';
-      const path = `users/${user.uid}/${collectionName}/${showRenameModal.id}`;
-      await updateDoc(doc(db, `users/${user.uid}/${collectionName}`, showRenameModal.id), {
-        name: renameValue.trim()
-      });
+      if (isMysqlStore()) {
+        if (showRenameModal.type === 'file') await docStore.updateDoc2(showRenameModal.id, { name: renameValue.trim() });
+        else await docStore.updateFolder(showRenameModal.id, { name: renameValue.trim() });
+      } else {
+        const collectionName = showRenameModal.type === 'file' ? 'documents' : 'folders';
+        await updateDoc(doc(db, `users/${user.uid}/${collectionName}`, showRenameModal.id), {
+          name: renameValue.trim()
+        });
+      }
       setShowRenameModal(null);
       setRenameValue('');
-    } catch (error) {
+    } catch (error: any) {
+      if (isMysqlStore()) { showToast?.(error?.message || 'Không đổi tên được.', 'error'); return; }
       const collectionName = showRenameModal.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/${collectionName}/${showRenameModal.id}`);
     }
@@ -364,7 +423,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       };
       if (driveFileId) meta.driveFileId = driveFileId;
       if (file.token) meta.token = file.token;
-      const newDocRef = await addDoc(collection(db, `users/${user.uid}/documents`), meta);
+      let newDocRef: { id: string };
+      if (isMysqlStore()) {
+        newDocRef = await docStore.createDoc({
+          name: file.name, folderId: targetFolderId, driveFileId, token: file.token, downloadUrl,
+          size: Number(file.size) || 0, type: file.type || 'application/pdf', clonedFrom: file.id,
+        });
+      } else {
+        newDocRef = await addDoc(collection(db, `users/${user.uid}/documents`), meta);
+      }
 
       // 3. Chép bản dịch / bản dịch giữ định dạng / tóm tắt (lỗi từng phần không chặn cả quá trình)
       let copied = 0;
@@ -402,7 +469,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     } catch (error: any) {
       console.error("Error cloning shared file:", error);
       showToast?.('Không lưu được bản sao: ' + (error?.message || 'lỗi không xác định'), 'error');
-      handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/documents`);
+      if (!isMysqlStore()) handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/documents`);
     } finally {
       setLoading(false);
     }
@@ -420,14 +487,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     }
 
     try {
+      if (isMysqlStore()) {
+        if (showMoveModal.type === 'file') await docStore.updateDoc2(showMoveModal.id, { folderId: targetFolderId });
+        else await docStore.updateFolder(showMoveModal.id, { parentId: targetFolderId });
+        setShowMoveModal(null);
+        return;
+      }
       const collectionName = showMoveModal.type === 'file' ? 'documents' : 'folders';
-      const path = `users/${user.uid}/${collectionName}/${showMoveModal.id}`;
       await updateDoc(doc(db, `users/${user.uid}/${collectionName}`, showMoveModal.id), {
         folderId: targetFolderId, // for files
         parentId: targetFolderId  // for folders
       });
       setShowMoveModal(null);
-    } catch (error) {
+    } catch (error: any) {
+      if (isMysqlStore()) { showToast?.(error?.message || 'Không di chuyển được.', 'error'); return; }
       const collectionName = showMoveModal.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/${collectionName}/${showMoveModal.id}`);
     }
@@ -446,6 +519,38 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       return;
     }
     setIsSharing(true);
+    if (isMysqlStore()) {
+      try {
+        const r = await docStore.shareDoc(showShareModal.id, targetEmail);
+        if (r.status === 'limit') { showToast?.('Mỗi tài liệu chỉ chia sẻ tối đa 50 email.', 'error'); return; }
+        // Cấp quyền xem tệp PDF trên Google Drive cho người nhận (không có thì người nhận không mở được tệp)
+        let driveOk = true;
+        if (r.document.driveFileId) {
+          try { await shareDriveFileWithEmail(String(r.document.driveFileId), targetEmail); }
+          catch (e) { driveOk = false; console.warn('[Share] Không cấp được quyền Drive:', e); }
+        }
+        if (r.status === 'exists') {
+          showToast?.(driveOk && r.document.driveFileId
+            ? `Tài liệu đã được chia sẻ cho ${targetEmail}; đã cấp lại quyền xem tệp trên Google Drive.`
+            : `Tài liệu đã được chia sẻ cho ${targetEmail}.`, 'info');
+        } else {
+          showToast?.(
+            driveOk
+              ? `Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}. Người nhận đăng nhập bằng email này để mở hoặc lưu bản sao.`
+              : `Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}, nhưng chưa cấp được quyền xem tệp trên Google Drive. Hãy kết nối lại Google Drive rồi chia sẻ lại.`,
+            driveOk ? 'success' : 'info'
+          );
+        }
+        docStore.notifyDocsChanged();
+        setShareEmail('');
+        setShowShareModal(null);
+      } catch (e: any) {
+        showToast?.(e?.message || 'Không chia sẻ được.', 'error');
+      } finally {
+        setIsSharing(false);
+      }
+      return;
+    }
     try {
       const docRef = doc(db, `users/${user.uid}/documents`, showShareModal.id);
       

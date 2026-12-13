@@ -111,12 +111,24 @@ let siteData = null;
           redirect: "error",
           signal: AbortSignal.timeout(20_000),
         });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (!r.ok) {
+          const text = await r.text().catch(() => "");
+          let why = `HTTP ${r.status}`;
+          let msg = "";
+          try { msg = String(JSON.parse(text)?.error || ""); } catch { /* không phải JSON */ }
+          if (r.status === 403 && msg) why += ` — API báo "${msg}": TRANSLATION_API_PURGE_SECRET trên Vercel phải TRÙNG purge_secret trong config.php trên hosting (≥ 32 ký tự)`;
+          else if (r.status === 403 || r.status === 406 || r.status === 429) why += " — trang trả về không phải của API MedTran: tường lửa hosting / OneShield đang chặn máy chủ Vercel (ở nước ngoài)";
+          else if (msg) why += ` — ${msg}`;
+          lastErr = why;
+          if (r.status === 403 || r.status === 404) break; // thử lại cũng vậy
+          throw new Error(why);
+        }
         siteData = await r.json();
       } catch (e) { lastErr = e?.message || String(e); await new Promise((ok) => setTimeout(ok, 2000)); }
     }
     if (!siteData) {
       console.error(`[build-site] Không đọc được dữ liệu trang web từ MySQL (${lastErr}). Dừng build để không đăng trang thiếu bài.`);
+      console.error("[build-site] Cần deploy gấp: đặt biến SKIP_DB_POSTS=1 (trang Bài viết tạm trống), sửa xong thì xoá biến.");
       process.exit(1);
     }
     console.log(`[build-site] MySQL: ${siteData.posts?.length || 0} bài, ${siteData.comments?.length || 0} bình luận đã duyệt.`);

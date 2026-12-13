@@ -5,7 +5,7 @@
  * Không đặt biến → web dùng Firestore như trước (không đổi gì).
  *
  * Chuyển sang MySQL: bản dịch từng trang, bản dịch giữ định dạng, tóm tắt, suất lưu online Level 1,
- * số trang đã dùng mỗi ngày. Giữ ở Firebase: đăng nhập, hồ sơ/Level, key, danh sách tài liệu/thư mục/chia sẻ.
+ * số trang đã dùng mỗi ngày; v11.15: tài liệu, thư mục, chia sẻ, cài đặt (src/services/docStore.ts). Giữ ở Firebase: đăng nhập, hồ sơ/Level, key.
  * API kiểm tra token Firebase và quyền (chủ tài liệu / được chia sẻ / quản trị viên) — xem hosting-api/index.php.
  */
 import { auth } from '../firebase';
@@ -19,7 +19,7 @@ export class TranslationApiError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new TranslationApiError(401, 'Chưa đăng nhập.');
   const send = async (force: boolean) => {

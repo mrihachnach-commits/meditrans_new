@@ -165,12 +165,22 @@ function caller_context(PDO $db, array $cfg): array {
   }
   if ($isPrimary) { $level = 5; $blocked = false; }
   if ($blocked) throw new ApiError(403, 'Tài khoản đã bị khoá.');
-  return ['uid' => $uid, 'email' => $email, 'level' => $level, 'primary' => $isPrimary, 'token' => $token];
+  return ['uid' => $uid, 'email' => $email, 'verified' => $verified, 'level' => $level, 'primary' => $isPrimary, 'token' => $token];
 }
 
-/** Quyền đọc bản dịch: chủ tài liệu, Quản trị viên (Level 5), hoặc được chia sẻ (Firebase rules quyết định). */
+/** Quyền đọc tài liệu/bản dịch: chủ tài liệu, Quản trị viên (Level 5), hoặc được chia sẻ (bảng mt_doc_shares; tài liệu cũ: Firebase rules). */
 function can_read_doc(PDO $db, array $cfg, array $me, string $owner, string $docId): bool {
   if ($owner === $me['uid'] || $me['level'] >= 5) return true;
+  // v11.15: tài liệu lưu trên MySQL → bảng chia sẻ quyết định (chỉ email đã xác minh)
+  $st = $db->prepare('SELECT 1 FROM mt_documents WHERE id = ? AND owner_id = ?');
+  $st->execute([$docId, $owner]);
+  if ($st->fetchColumn() !== false) {
+    if (empty($me['verified']) || $me['email'] === '') return false;
+    $st = $db->prepare('SELECT 1 FROM mt_doc_shares WHERE doc_id = ? AND owner_id = ? AND email = ?');
+    $st->execute([$docId, $owner, $me['email']]);
+    return $st->fetchColumn() !== false;
+  }
+  // Tài liệu cũ còn trên Firestore: Firebase rules quyết định (có bộ đệm)
   $ttl = (int)($cfg['cache_seconds'] ?? 300);
   $st = $db->prepare('SELECT ok FROM mt_access_cache WHERE uid = ? AND owner_id = ? AND doc_id = ? AND fetched_at > (NOW() - INTERVAL ? SECOND)');
   $st->execute([$me['uid'], $owner, $docId, $ttl]);

@@ -1,3 +1,15 @@
+# v11.15 — Tài liệu, thư mục, chia sẻ, cài đặt chuyển sang MySQL (13/12/2026)
+
+- **Chuyển sang MySQL (khi đã bật API hosting):** danh sách tài liệu, thư mục, chia sẻ tài liệu theo email, cấu hình máy dịch (proxyEngine) của Level 2+. Firebase chỉ còn: đăng nhập Google, hồ sơ/Level/khoá tài khoản, key (cá nhân + hệ thống), hạn mức key hệ thống, nhật ký quản trị.
+- `hosting-api/lib/docs.php` + 4 bảng mới (`mt_documents`, `mt_folders`, `mt_doc_shares`, `mt_settings`). Quyền như Firestore rules trước đây: chủ toàn quyền; Quản trị viên Level 5 xem/sửa/xoá của mọi người (Level 4 không); người được chia sẻ (email đã xác minh) chỉ xem; tối đa 50 email/tài liệu; liên kết tệp chỉ Google Drive/Storage; cấu hình máy dịch chỉ Level 2+.
+- Quyền đọc bản dịch của tài liệu được chia sẻ nay kiểm tra ngay trong MySQL (không gọi Firebase nữa → nhanh hơn). Tài liệu cũ còn trên Firestore vẫn theo Firebase rules.
+- Xoá thư mục: thư mục con và tài liệu bên trong chuyển lên thư mục cha (trước đây bị ẩn mất). Chặn chuyển thư mục vào chính nó / thư mục con.
+- Người nhận chia sẻ không còn thấy danh sách email khác được chia sẻ cùng tài liệu.
+- Xoá tài liệu xoá luôn hồ sơ + bản dịch + chia sẻ; xoá tài khoản / Đặt lại hệ thống xoá cả 4 bảng mới.
+- Giao diện: `src/services/docStore.ts`; Quản lý tài liệu, cây thư mục, tải lên, lưu từ Drive, lưu bản sao tài liệu chia sẻ, chia sẻ, cấu hình máy dịch dùng MySQL khi bật. Danh sách tự tải lại sau mỗi thao tác và khi quay lại tab (MySQL không đẩy thay đổi tức thì như Firestore).
+- Build: lỗi 403 khi đọc bài viết từ MySQL nay ghi rõ nguyên nhân (sai khoá bí mật hay tường lửa hosting chặn) và gợi ý SKIP_DB_POSTS=1.
+- Kiểm thử: 55 ca API mới (thư mục, tài liệu, chia sẻ, thu hồi, email chưa xác minh, Level 4/5, khoá tài khoản, cài đặt, tiêm SQL, purge) + 36 ca bản dịch cũ + 10 ca đầu-cuối từ mã web.
+
 # v11.14.1 — 3 bài viết mẫu chuyển vào MySQL (13/12/2026)
 
 - 3 bài mẫu (Dịch tài liệu y khoa PDF, Lấy API key Gemini, Thuật ngữ siêu âm tuyến giáp) bỏ khỏi `content/bai-viet/`, chuyển thành dữ liệu trong `hosting-api/bai-viet-mau.sql` (nhập bằng phpMyAdmin). Từ nay mọi bài viết đều nằm trong cơ sở dữ liệu, sửa/ẩn được trong Trang quản trị như bài tự viết.
