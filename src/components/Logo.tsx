@@ -6,6 +6,7 @@ interface LogoProps {
 }
 
 export const Logo: React.FC<LogoProps> = ({ className = "", size = 32 }) => {
+  const clipId = `medtran-cross-${React.useId().replace(/:/g, '')}`;
   return (
     <div className={`relative flex items-center justify-center ${className}`} style={{ width: size, height: size }}>
       <svg
@@ -14,13 +15,8 @@ export const Logo: React.FC<LogoProps> = ({ className = "", size = 32 }) => {
         xmlns="http://www.w3.org/2000/svg"
         className="w-full h-full"
       >
-        {/* Dấu thập y khoa phẳng một màu (mực xanh), giữa là "thấu kính" đọc tài liệu */}
-        <path
-          d="M35 15C35 12.2386 37.2386 10 40 10H60C62.7614 10 65 12.2386 65 15V35H85C87.7614 35 90 37.2386 90 40V60C90 62.7614 87.7614 65 85 65H65V85C65 87.7614 62.7614 90 60 90H40C37.2386 90 35 87.7614 35 85V65H15C12.2386 65 10 62.7614 10 60V40C10 37.2386 12.2386 35 15 35H35V15Z"
-          fill="#2642a8"
-        />
-        <circle cx="50" cy="50" r="12" fill="white" />
-        <circle cx="50" cy="50" r="6.5" fill="#2642a8" />
+        {/* Chữ thập chia chéo hai màu, hai mũi tên chuyển ngữ */}
+        <clipPath id={clipId}><path d="M35 15C35 12.2386 37.2386 10 40 10H60C62.7614 10 65 12.2386 65 15V35H85C87.7614 35 90 37.2386 90 40V60C90 62.7614 87.7614 65 85 65H65V85C65 87.7614 62.7614 90 60 90H40C37.2386 90 35 87.7614 35 85V65H15C12.2386 65 10 62.7614 10 60V40C10 37.2386 12.2386 35 15 35H35V15Z"/></clipPath><g clipPath={`url(#${clipId})`}><path d="M0 0H97L0 97Z" fill="#2642a8"/><path d="M100 3V100H3Z" fill="#1a9ad6"/></g><path transform="rotate(-45 50 50)" d="M30 45V39H56V30L71 45Z M70 55V61H44V70L29 55Z" fill="#fff"/>
       </svg>
     </div>
   );

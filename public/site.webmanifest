@@ -4,7 +4,7 @@
   "lang": "vi",
   "start_url": "/app/",
   "display": "standalone",
-  "background_color": "#f7f5f0",
+  "background_color": "#f5f8fc",
   "theme_color": "#2642a8",
   "icons": [
     {

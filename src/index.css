@@ -8,18 +8,18 @@
   --font-serif: "Tinos", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Dải trung tính "giấy & mực": thay dải slate mặc định (xám lạnh) bằng giấy ngà và mực nâu đen, độ bão hoà rất thấp */
-  --color-slate-50: #f7f5f0;
-  --color-slate-100: #efebe3;
-  --color-slate-200: #e2dcd1;
-  --color-slate-300: #cdc5b7;
-  --color-slate-400: #9d9487;
-  --color-slate-500: #776f64;
-  --color-slate-600: #5b5349;
-  --color-slate-700: #443e36;
-  --color-slate-800: #2a2621;
-  --color-slate-900: #1d1a16;
-  --color-slate-950: #13110e;
+  /* Dải trung tính "giấy & mực": thay dải slate mặc định (xám lạnh) bằng trắng y khoa và mực xanh đen, độ bão hoà rất thấp */
+  --color-slate-50: #f5f8fc;
+  --color-slate-100: #ecf1f8;
+  --color-slate-200: #dde5ef;
+  --color-slate-300: #c5d0de;
+  --color-slate-400: #93a0b4;
+  --color-slate-500: #66738a;
+  --color-slate-600: #4d5970;
+  --color-slate-700: #3a4459;
+  --color-slate-800: #232b3d;
+  --color-slate-900: #172033;
+  --color-slate-950: #0e1524;
 
   /* Màu nhấn chính "mực xanh coban": thay dải indigo mặc định (ngả tím) — nút chính, mục đang chọn, logo */
   --color-indigo-50: #eef3ff;
@@ -33,6 +33,21 @@
   --color-indigo-800: #233a87;
   --color-indigo-900: #22336b;
   --color-indigo-950: #151f42;
+
+  /* Màu thương hiệu thứ hai: xanh da trời (nửa "bản dịch" của logo) */
+  --color-sky-50: #eef8fd;
+  --color-sky-100: #d9effa;
+  --color-sky-200: #b3dff5;
+  --color-sky-300: #7fcbee;
+  --color-sky-400: #45b3e4;
+  --color-sky-500: #1a9ad6;
+  --color-sky-600: #127aad;
+  --color-sky-700: #106590;
+  --color-sky-800: #125474;
+  --color-sky-900: #134661;
+  --color-brand-cobalt: #2642a8;
+  --color-brand-sky: #1a9ad6;
+  --color-brand-navy: #16286b;
 
   /* Một đường cong chuyển động cho mọi thứ */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
