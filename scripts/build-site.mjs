@@ -287,7 +287,7 @@ ${jsonLd(ld)}
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/favicon.svg" alt="" width="32" height="32" /><span class="wm">Med<span>Tran</span></span></a>
+    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/favicon.svg" alt="" width="32" height="32" /><span class="wm">MedTran</span></a>
     <nav class="nav" aria-label="Điều hướng chính">
 ${NAV.map(([href, name]) => `      <a href="${href}"${href !== "/#tinh-nang" && path_.startsWith(href) ? ' aria-current="page"' : ""}>${name}</a>`).join("\n")}
     </nav>

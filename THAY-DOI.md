@@ -1,3 +1,11 @@
+# v11.19 — Nhận diện thương hiệu v2 (13/12/2026)
+
+- Biểu tượng: khôi phục và nới rộng khe chéo giữa hai nửa chữ thập; thêm bản cỡ nhỏ (dưới 48 px chỉ giữ khe chéo, bỏ mũi tên) cho favicon, tab trình duyệt, đầu trang. Phần cắt (khe, mũi tên) trong suốt nên đặt được trên mọi nền.
+- Chữ logo "MedTran" một màu (bỏ tô riêng chữ "Tran"); khẩu hiệu "Dịch y văn Anh – Việt" thay cho "Medical Translation".
+- Thay favicon.svg/.ico, favicon 48/96, apple-touch-icon, icon 192/512 (thường và maskable), og-image.png.
+- Màn đăng nhập: bốn nhãn tính năng dùng màu trong bảng màu thương hiệu.
+- Bộ tệp và hướng dẫn: `MedTran-Nhan-dien-v2.zip` (gửi riêng).
+
 # v11.18 — Sửa các mục rà soát 3, 5, 7, 8, 11, 13–19, 22 (13/12/2026)
 
 **Hạn mức Firestore (mục 3)**
