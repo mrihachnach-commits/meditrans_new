@@ -1,7 +1,7 @@
 <?php
 require __DIR__ . '/t_helpers.php';
 $S = str_repeat('s', 40); $SH = ["X-Purge-Secret: $S"];
-$u1 = tok('u1', 'u1@x.vn'); $u2 = tok('u2', 'u2@x.vn');
+$u1 = tok('u1', 'u1@x.vn'); $u2 = tok('u2', 'u2@x.vn'); $u4 = tok('u4', 'u4@x.vn');
 function sql($q) { $db = new PDO('mysql:host=' . (getenv('MT_DB_HOST') ?: 'localhost') . ';dbname=' . (getenv('MT_DB_NAME') ?: 'mtapi') . ';charset=utf8mb4', getenv('MT_DB_USER') ?: 'mt', getenv('MT_DB_PASS') ?: 'mtpass'); return $db->exec($q); }
 sql('DELETE FROM mt_error_log'); sql('DELETE FROM mt_rate_limits');
 
@@ -19,7 +19,7 @@ ok('site.diag không khoá → 403', call(null, ['action' => 'site.diag'])[0] ==
 
 // Lỗi 500 của chính API được ghi lại
 sql('RENAME TABLE mt_settings TO mt_settings_bak');
-[$c, $r] = call($u2, ['action' => 'settingGet', 'id' => 'proxyEngine']);
+[$c, $r] = call($u4, ['action' => 'settingGet', 'id' => 'proxyEngine']);
 ok('lỗi database → 500', $c === 500, [$c, $r]);
 sql('RENAME TABLE mt_settings_bak TO mt_settings');
 

@@ -25,6 +25,8 @@
  */
 declare(strict_types=1);
 require __DIR__ . '/lib/auth.php';
+/** v11.20: phiên bản một trang = thời điểm sửa tính bằng micro giây (cột DATETIME(6); bảng cũ DATETIME → bội số 1.000.000) */
+const PAGE_VERSION_SQL = 'CAST(UNIX_TIMESTAMP(updated_at) * 1000000 AS UNSIGNED)';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
@@ -89,7 +91,7 @@ function require_server_secret(array $cfg, string $kind = 'server'): void {
 function reserve_slot(PDO $db, array $cfg, array $me, string $owner, string $docId, int $page): bool {
   if (!empty($me['storage']) || $me['level'] >= 5 || $owner !== $me['uid']) return true;
   $key = "$docId/$page";
-  $limit = (int)$cfg['level1_cloud_pages'];
+  $limit = trial_cloud_pages($cfg, $me);
   $db->beginTransaction();
   try {
     // Khoá các suất của tài khoản để hai yêu cầu song song không cùng vượt giới hạn
@@ -105,7 +107,10 @@ function reserve_slot(PDO $db, array $cfg, array $me, string $owner, string $doc
 }
 
 try {
-  $raw = file_get_contents('php://input', false, null, 0, 12_000_000);
+  // v11.20: yêu cầu quá 12 MB → 413 rõ ràng (trước đây bị cắt cụt rồi báo "Thao tác không hợp lệ")
+  if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 12_000_000) throw new ApiError(413, 'Nội dung gửi lên quá lớn (tối đa 12 MB).');
+  $raw = file_get_contents('php://input', false, null, 0, 12_000_001);
+  if ($raw !== false && strlen($raw) > 12_000_000) throw new ApiError(413, 'Nội dung gửi lên quá lớn (tối đa 12 MB).');
   $body = json_decode($raw === false ? '' : $raw, true);
   if (!is_array($body)) $body = [];
   $action = (string)($body['action'] ?? '');
@@ -176,7 +181,7 @@ try {
   }
 
   // v11.15: tài liệu, thư mục, chia sẻ, cài đặt
-  if (in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'docCreate', 'docUpdate', 'docShare', 'docUnshare', 'folderCreate', 'folderUpdate', 'folderDelete', 'settingGet', 'settingSet'], true)) {
+  if (in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'docFindByDrive', 'docCreate', 'docUpdate', 'docShare', 'docUnshare', 'folderCreate', 'folderUpdate', 'folderDelete', 'settingGet', 'settingSet'], true)) {
     require __DIR__ . '/lib/docs.php';
     docs_handle($db, $cfg, $me, $action, $body); // luôn trả lời và thoát
   }
@@ -185,7 +190,7 @@ try {
     case 'load': {
       $owner = str_arg($body, 'ownerId'); $docId = str_arg($body, 'docId');
       if (!can_read_doc($db, $cfg, $me, $owner, $docId)) throw new ApiError(403, 'Bạn không có quyền xem tài liệu này.');
-      $st = $db->prepare('SELECT kind, page, content, status, UNIX_TIMESTAMP(updated_at) AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ?');
+      $st = $db->prepare('SELECT kind, page, content, status, ' . PAGE_VERSION_SQL . ' AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ?');
       $st->execute([$owner, $docId]);
       $pages = new stdClass(); $layout = new stdClass(); $versions = new stdClass();
       foreach ($st as $r) {
@@ -208,43 +213,59 @@ try {
       write_rate_check($db, $cfg, $me);
       $kind = $isLayout ? 'layout' : 'text';
       // v11.18: phiên bản trang hiện có (dung lượng cũ + thời điểm sửa) — chống ghi đè bản mới hơn từ máy khác
-      $st = $db->prepare('SELECT LENGTH(content) AS len, UNIX_TIMESTAMP(updated_at) AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
+      // v11.20: phiên bản = micro giây (cột DATETIME(6), xem nang-cap-v11.20.sql); bảng cũ DATETIME vẫn chạy (độ phân giải 1 giây)
+      $st = $db->prepare('SELECT LENGTH(content) AS len, ' . PAGE_VERSION_SQL . ' AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
       $st->execute([$owner, $docId, $kind, $page]);
       $old = $st->fetch() ?: null;
       $base = $body['baseVersion'] ?? null;
+      if (is_int($base) && $base > 0 && $base < 100_000_000_000) $base *= 1_000_000; // máy khách cũ gửi theo giây
       if ($old && is_int($base) && $base >= 0 && (int)$old['ts'] > $base) {
         respond(409, ['error' => "Trang $page đã được lưu từ máy khác sau khi bạn mở tài liệu. Tải lại tài liệu để xem bản mới nhất trước khi lưu đè.", 'conflict' => true, 'serverVersion' => (int)$old['ts']]);
       }
       $delta = strlen($content) - ($old ? (int)$old['len'] : 0);
       storage_check($db, $cfg, $me, $owner, $delta);
-      if (!reserve_slot($db, $cfg, $me, $owner, $docId, $page)) respond(200, ['saved' => false, 'reason' => 'LEVEL1_LIMIT', 'limit' => (int)$cfg['level1_cloud_pages']]);
-      $db->prepare('INSERT INTO mt_pages (owner_id, doc_id, kind, page, content, status) VALUES (?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE content = VALUES(content), status = VALUES(status), updated_at = CURRENT_TIMESTAMP')
-         ->execute([$owner, $docId, $kind, $page, $content, 'success']);
-      storage_bytes($db, $owner); storage_add($db, $owner, $delta);
-      $st = $db->prepare('SELECT UNIX_TIMESTAMP(updated_at) FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
-      $st->execute([$owner, $docId, $kind, $page]);
-      respond(200, ['saved' => true, 'version' => (int)$st->fetchColumn()]);
+      if (!reserve_slot($db, $cfg, $me, $owner, $docId, $page)) respond(200, ['saved' => false, 'reason' => 'LEVEL1_LIMIT', 'limit' => trial_cloud_pages($cfg, $me)]);
+      // v11.20: tạo dòng mt_storage TRƯỚC khi ghi (trước đây tính sau → trang mới bị cộng hai lần); ghi + cộng dung lượng trong một giao dịch
+      storage_bytes($db, $owner);
+      $db->beginTransaction();
+      try {
+        $db->prepare('INSERT INTO mt_pages (owner_id, doc_id, kind, page, content, status) VALUES (?, ?, ?, ?, ?, ?)
+                      ON DUPLICATE KEY UPDATE content = VALUES(content), status = VALUES(status), updated_at = CURRENT_TIMESTAMP(6)')
+           ->execute([$owner, $docId, $kind, $page, $content, 'success']);
+        storage_add($db, $owner, $delta);
+        $st = $db->prepare('SELECT ' . PAGE_VERSION_SQL . ' FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
+        $st->execute([$owner, $docId, $kind, $page]);
+        $version = (int)$st->fetchColumn();
+        $db->commit();
+      } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+      respond(200, ['saved' => true, 'version' => $version]);
     }
 
     case 'saveSummary': {
       $owner = str_arg($body, 'ownerId'); $docId = str_arg($body, 'docId');
       if (!can_write_doc($me, $owner)) throw new ApiError(403, 'Chỉ chủ tài liệu mới lưu được tóm tắt.');
       $content = text_arg($body, 'content', (int)$cfg['max_summary_bytes']);
-      $type = in_array($body['type'] ?? '', ['page', 'chapter', 'document'], true) ? $body['type'] : 'page';
+      // v11.20: thêm 'range' (tóm tắt theo khoảng trang), khớp firestore.rules
+      $type = in_array($body['type'] ?? '', ['page', 'chapter', 'document', 'range'], true) ? $body['type'] : 'page';
       $range = preg_match('/^[0-9\-]{1,32}$/', (string)($body['range'] ?? '')) ? (string)$body['range'] : '';
       write_rate_check($db, $cfg, $me);
       storage_check($db, $cfg, $me, $owner, strlen($content));
-      storage_bytes($db, $owner); storage_add($db, $owner, strlen($content));
-      $db->prepare('INSERT INTO mt_summaries (owner_id, doc_id, content, type, range_label) VALUES (?, ?, ?, ?, ?)')
-         ->execute([$owner, $docId, $content, $type, $range]);
-      respond(200, ['saved' => true, 'id' => (int)$db->lastInsertId()]);
+      storage_bytes($db, $owner);
+      $db->beginTransaction();
+      try {
+        $db->prepare('INSERT INTO mt_summaries (owner_id, doc_id, content, type, range_label) VALUES (?, ?, ?, ?, ?)')
+           ->execute([$owner, $docId, $content, $type, $range]);
+        $id = (int)$db->lastInsertId();
+        storage_add($db, $owner, strlen($content));
+        $db->commit();
+      } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+      respond(200, ['saved' => true, 'id' => $id]);
     }
 
     case 'slots': {
       $st = $db->prepare('SELECT slot_key FROM mt_cloud_slots WHERE uid = ? ORDER BY created_at');
       $st->execute([$me['uid']]);
-      respond(200, ['keys' => $st->fetchAll(PDO::FETCH_COLUMN), 'limit' => (!empty($me['storage']) || $me['level'] >= 5) ? null : (int)$cfg['level1_cloud_pages']]);
+      respond(200, ['keys' => $st->fetchAll(PDO::FETCH_COLUMN), 'limit' => (!empty($me['storage']) || $me['level'] >= 5) ? null : trial_cloud_pages($cfg, $me)]);
     }
 
     case 'copyDoc': {

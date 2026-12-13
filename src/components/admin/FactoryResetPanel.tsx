@@ -3,6 +3,7 @@ import { GoogleAuthProvider, EmailAuthProvider, reauthenticateWithPopup, reauthe
 import { AlertTriangle, Loader2, Trash2, ShieldAlert, Check } from 'lucide-react';
 import { auth } from '../../firebase';
 import { trashMedTranDriveFolders } from '../../services/googleDriveService';
+import { askConfirm } from '../ConfirmDialog';
 
 const CONFIRM_PHRASE = 'XÓA TOÀN BỘ';
 
@@ -32,7 +33,7 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
 
   const run = async () => {
     if (!user || !ready) return;
-    if (!window.confirm('Lần xác nhận cuối: toàn bộ dữ liệu của mọi người dùng sẽ bị xoá vĩnh viễn và không thể khôi phục. Tiếp tục?')) return;
+    if (!await askConfirm('Lần xác nhận cuối: toàn bộ dữ liệu của mọi người dùng sẽ bị xoá vĩnh viễn và không thể khôi phục. Tiếp tục?')) return;
     setRunning(true);
     setProgress([]);
     try {

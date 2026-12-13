@@ -123,6 +123,13 @@ function health_site(PDO $db, array $cfg, string $action, array $b): void {
   elseif (hash_equals((string)$cfg['server_secret'], (string)($cfg['purge_secret'] ?? ''))) $warn[] = 'server_secret đang trùng purge_secret — nên dùng hai chuỗi khác nhau';
   if (basename((string)($GLOBALS['cfgFile'] ?? '')) === 'config.php') $warn[] = 'Tệp cấu hình đang nằm trong thư mục web — nên chuyển thành ../medtran-config.php';
   if (version_compare(PHP_VERSION, '8.1.0', '<')) $warn[] = 'PHP cần 8.1 trở lên';
+  // v11.20: cột thời điểm sửa trang cần độ chính xác micro giây (phát hiện ghi đè giữa hai máy trong cùng một giây)
+  if (in_array('mt_pages', $have, true)) {
+    try {
+      $prec = (int)$db->query("SELECT DATETIME_PRECISION FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'mt_pages' AND column_name = 'updated_at'")->fetchColumn();
+      if ($prec < 6) $warn[] = 'Bảng mt_pages chưa nâng cấp v11.20 — chạy tệp nang-cap-v11.20.sql trong phpMyAdmin';
+    } catch (Throwable $e) { /* */ }
+  }
   $out['configWarnings'] = $warn;
 
   // Dữ liệu lệch / chưa đồng bộ trong MySQL

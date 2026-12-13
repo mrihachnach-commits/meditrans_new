@@ -7,7 +7,7 @@ import { SiteContentManager } from './admin/SiteContentManager';
 import { SystemHealthPanel } from './admin/SystemHealthPanel';
 import { SystemConfigManager } from './admin/SystemConfigManager';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Sparkles, ShieldAlert, Newspaper, Activity, Sliders } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -52,158 +52,104 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   getIdToken
 }) => {
   const isFull = staffLevel >= 5;
-  const [activeTab, setActiveTab] = useState<'users' | 'config' | 'systemShopKeys' | 'posts' | 'health' | 'danger'>('users');
+  // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
+  type Group = 'users' | 'pricing' | 'site' | 'system';
+  type SysTab = 'health' | 'keys' | 'danger';
+  const [group, setGroup] = useState<Group>('users');
+  const [sysTab, setSysTab] = useState<SysTab>('health');
+
+  const groups: Array<{ id: Group; label: string; hint: string; icon: React.ElementType; show: boolean }> = [
+    { id: 'users', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
+    { id: 'pricing', label: 'Gói & bảng giá', hint: 'Giới hạn Level 1, giá, chuyển khoản', icon: Sliders, show: isFull },
+    { id: 'site', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
+    { id: 'system', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
+  ];
+  const sysTabs: Array<{ id: SysTab; label: string; show: boolean }> = [
+    { id: 'health', label: 'Kiểm tra hệ thống', show: true },
+    { id: 'keys', label: 'Key hệ thống', show: true },
+    { id: 'danger', label: 'Đặt lại toàn bộ', show: isPrimaryAdmin },
+  ];
+  const current = groups.find(g => g.id === group && g.show) ? group : 'users';
+  const sub = sysTabs.find(t => t.id === sysTab && t.show) ? sysTab : 'health';
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
-        
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-3">
-            <div className="bg-amber-500 text-white p-2.5 rounded-2xl shadow-md">
-              <Shield className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="font-semibold text-slate-800 text-lg">Trang Quản Trị Hệ Thống</h2>
-              <p className="text-xs text-slate-400">
-                {isPrimaryAdmin
-                  ? 'Quản trị viên chính (Level 6): toàn quyền hệ thống, cấp/thu hồi Level 5 và đặt lại dữ liệu'
-                  : 'Quản trị (Level 5): quản lý tài khoản, nâng cấp Level 1–4, gói Lưu trữ, giới hạn & bảng giá'}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+      <div role="dialog" aria-modal="true" aria-labelledby="admin-title"
+        className="bg-white w-full max-w-6xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[94vh] sm:h-[90vh] border border-slate-200">
+        {/* Đầu */}
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Shield className="w-5 h-5 text-amber-600 shrink-0" />
+            <h2 id="admin-title" className="font-semibold text-slate-900 text-base">Quản trị</h2>
+            <span className="text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : 'Quản trị · Level 5'}</span>
           </div>
+          <button onClick={onClose} aria-label="Đóng"
+            className="p-2 -m-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-          <div className="flex items-center gap-2">
-            <button 
-              onClick={onClose}
-              className="p-2 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          {/* Nhóm */}
+          <nav role="tablist" aria-label="Nhóm quản trị"
+            className="shrink-0 md:w-60 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 overflow-x-auto">
+            {groups.filter(g => g.show).map(g => (
+              <button key={g.id} type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
+                className={`shrink-0 text-left rounded-xl px-3 py-2.5 transition-colors flex items-start gap-2.5 border ${
+                  current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
+                <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <span className="min-w-0">
+                  <span className={`block text-[13px] font-medium whitespace-nowrap ${current === g.id ? 'text-slate-900' : 'text-slate-700'}`}>{g.label}</span>
+                  <span className="hidden md:block text-[11px] text-slate-500 leading-snug">{g.hint}</span>
+                </span>
+              </button>
+            ))}
+          </nav>
+
+          {/* Nội dung */}
+          <div className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6 bg-white">
+            {current === 'system' && (
+              <div className="mb-5 inline-flex bg-slate-100 rounded-xl p-1" role="tablist" aria-label="Hệ thống">
+                {sysTabs.filter(t => t.show).map(t => (
+                  <button key={t.id} type="button" role="tab" aria-selected={sub === t.id} onClick={() => setSysTab(t.id)}
+                    className={`px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      sub === t.id ? (t.id === 'danger' ? 'bg-white text-rose-700 shadow-sm' : 'bg-white text-slate-900 shadow-sm') : (t.id === 'danger' ? 'text-rose-600 hover:text-rose-800' : 'text-slate-600 hover:text-slate-900')}`}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {current === 'users' && (
+              <UserAccountsManager
+                allUsers={allUsers}
+                userKeysMap={userKeysMap}
+                onUpdateLevel={onUpdateLevel}
+                onUpdateCloudStorage={onUpdateCloudStorage}
+                onToggleBlock={onToggleBlock}
+                onUpdateRole={onUpdateRole}
+                onDeleteUser={onDeleteUser}
+                onChangePasswordDirect={onChangePasswordDirect}
+                onSendResetEmail={onSendResetEmail}
+                onCreateNewUser={onCreateNewUser}
+                onRefresh={onRefresh}
+                showToast={showToast}
+                staffLevel={staffLevel}
+                isPrimaryAdmin={isPrimaryAdmin}
+                getIdToken={getIdToken}
+              />
+            )}
+            {current === 'pricing' && (
+              <SystemConfigManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
+            )}
+            {current === 'site' && (
+              <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />
+            )}
+            {current === 'system' && sub === 'health' && <SystemHealthPanel showToast={showToast} getIdToken={getIdToken} />}
+            {current === 'system' && sub === 'keys' && <SystemShopAiKeyManager showToast={showToast} getIdToken={getIdToken} />}
+            {current === 'system' && sub === 'danger' && isPrimaryAdmin && <FactoryResetPanel showToast={showToast} />}
           </div>
         </div>
-
-        {/* Tab Navigation Bar */}
-        <div className="px-6 pt-3 bg-slate-50/30 border-b border-slate-100 flex items-center gap-2 overflow-x-auto [&>button]:whitespace-nowrap [&>button]:shrink-0">
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'users'
-                ? 'bg-white border-slate-200 text-indigo-600 shadow-sm -mb-px'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Tài Khoản, Level & Lưu Trữ
-          </button>
-
-          {isFull && (
-          <button
-            onClick={() => setActiveTab('config')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'config'
-                ? 'bg-white border-slate-200 text-indigo-600 shadow-sm -mb-px'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-            }`}
-          >
-            <Sliders className="w-4 h-4" />
-            Giới Hạn & Bảng Giá
-          </button>
-          )}
-
-          {isFull && (
-          <button
-            onClick={() => setActiveTab('systemShopKeys')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'systemShopKeys'
-                ? 'bg-white border-slate-200 text-purple-600 shadow-sm -mb-px'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            Kho Key Hệ Thống (Pool)
-          </button>
-          )}
-
-          <button
-            onClick={() => setActiveTab('posts')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'posts'
-                ? 'bg-white border-slate-200 text-teal-700 shadow-sm -mb-px'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-            }`}
-          >
-            <Newspaper className="w-4 h-4" />
-            Trang web & Bài viết
-          </button>
-
-          {isFull && (
-          <button
-            onClick={() => setActiveTab('health')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'health'
-                ? 'bg-white border-slate-200 text-emerald-700 shadow-sm -mb-px'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-            }`}
-          >
-            <Activity className="w-4 h-4" />
-            Kiểm tra hệ thống
-          </button>
-          )}
-
-          {isPrimaryAdmin && (
-          <button
-            onClick={() => setActiveTab('danger')}
-            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
-              activeTab === 'danger'
-                ? 'bg-white border-slate-200 text-rose-600 -mb-px'
-                : 'border-transparent text-slate-500 hover:text-rose-700 hover:bg-slate-100/50'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4" />
-            Vùng nguy hiểm
-          </button>
-          )}
-        </div>
-
-        {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 bg-white">
-          {activeTab === 'danger' && isPrimaryAdmin ? (
-            <FactoryResetPanel showToast={showToast} />
-          ) : activeTab === 'config' && isFull ? (
-            <SystemConfigManager
-              settings={appSettings}
-              currentUserEmail={currentUserEmail}
-              showToast={showToast}
-            />
-          ) : activeTab === 'health' && isFull ? (
-            <SystemHealthPanel showToast={showToast} getIdToken={getIdToken} />
-          ) : activeTab === 'posts' ? (
-            <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />
-          ) : activeTab === 'users' || !isFull ? (
-            <UserAccountsManager
-              allUsers={allUsers}
-              userKeysMap={userKeysMap}
-              onUpdateLevel={onUpdateLevel}
-              onUpdateCloudStorage={onUpdateCloudStorage}
-              onToggleBlock={onToggleBlock}
-              onUpdateRole={onUpdateRole}
-              onDeleteUser={onDeleteUser}
-              onChangePasswordDirect={onChangePasswordDirect}
-              onSendResetEmail={onSendResetEmail}
-              onCreateNewUser={onCreateNewUser}
-              onRefresh={onRefresh}
-              showToast={showToast}
-              staffLevel={staffLevel}
-              isPrimaryAdmin={isPrimaryAdmin}
-              getIdToken={getIdToken}
-            />
-          ) : (
-            <SystemShopAiKeyManager showToast={showToast} getIdToken={getIdToken} />
-          )}
-        </div>
-
       </div>
     </div>
   );

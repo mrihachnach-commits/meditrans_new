@@ -159,6 +159,28 @@ function has_cloud_storage(array $p, int $level): bool {
   return true;
 }
 
+/**
+ * v11.20: số trang lưu online dùng thử (chưa mua gói Lưu trữ) — lấy từ cấu hình Quản trị (Firestore appConfig/settings,
+ * level1Limits.cloudSavePages) để khớp với giao diện; đệm 5 phút trong cache/; đọc lỗi → giá trị trong config.php.
+ */
+function trial_cloud_pages(array $cfg, array $me): int {
+  $fallback = (int)($cfg['level1_cloud_pages'] ?? 5);
+  $file = cache_dir() . '/app-settings.json';
+  $c = @json_decode((string)@file_get_contents($file), true);
+  if (is_array($c) && isset($c['pages'], $c['at']) && $c['at'] > time() - 300) return (int)$c['pages'];
+  $pages = $fallback;
+  if (!empty($me['token'])) {
+    $r = firestore_get('appConfig/settings', $me['token'], $cfg);
+    if ($r['status'] === 200) {
+      $l1 = fs_value($r['doc']['fields']['level1Limits'] ?? ['nullValue' => null]);
+      $v = is_array($l1) ? ($l1['cloudSavePages'] ?? null) : null;
+      if (is_numeric($v) && $v >= 0 && $v <= 100000) $pages = (int)$v;
+    }
+    if ($r['status'] === 200 || $r['status'] === 404) @file_put_contents($file, json_encode(['pages' => $pages, 'at' => time()]), LOCK_EX);
+  }
+  return $pages;
+}
+
 /** Thông tin người gọi: uid, email, level (1–6), storage (bool). Level & gói lưu trữ lấy từ Firebase, đệm trong MySQL. */
 function caller_context(PDO $db, array $cfg): array {
   $token = bearer_token();
@@ -180,14 +202,26 @@ function caller_context(PDO $db, array $cfg): array {
     $storage = ($level >= 5) || (($flags & 2) !== 0);
   } else {
     $r = firestore_get("users/$uid", $token, $cfg);
-    $p = [];
-    if ($r['status'] === 200) foreach (($r['doc']['fields'] ?? []) as $k => $v) $p[$k] = fs_value($v);
-    $level = effective_level($p);
-    $blocked = ($p['isBlocked'] ?? false) === true;
-    $storage = has_cloud_storage($p, $level);
-    $flags = ($blocked ? 1 : 0) | ($storage ? 2 : 0);
-    $db->prepare('REPLACE INTO mt_profile_cache (uid, level, blocked, fetched_at) VALUES (?, ?, ?, NOW())')
-       ->execute([$uid, $level, $flags]);
+    if ($r['status'] === 200) {
+      $p = [];
+      foreach (($r['doc']['fields'] ?? []) as $k => $v) $p[$k] = fs_value($v);
+      $level = effective_level($p);
+      $blocked = ($p['isBlocked'] ?? false) === true;
+      $storage = has_cloud_storage($p, $level);
+      $flags = ($blocked ? 1 : 0) | ($storage ? 2 : 0);
+      $db->prepare('REPLACE INTO mt_profile_cache (uid, level, blocked, fetched_at) VALUES (?, ?, ?, NOW())')
+         ->execute([$uid, $level, $flags]);
+    } else {
+      // v11.20: không đọc được hồ sơ (404: tài khoản mới chưa có hồ sơ; 403: App Check/rules) → KHÔNG ghi đệm.
+      // Dùng giá trị đệm cũ nếu có (dù đã quá hạn), nếu không thì tạm coi Level 1 chỉ cho lần gọi này.
+      $st = $db->prepare('SELECT level, blocked FROM mt_profile_cache WHERE uid = ?');
+      $st->execute([$uid]);
+      $old = $st->fetch(PDO::FETCH_ASSOC);
+      $level = $old ? (int)$old['level'] : 1;
+      $flags = $old ? (int)$old['blocked'] : 0;
+      $blocked = ($flags & 1) !== 0;
+      $storage = ($level >= 5) || (($flags & 2) !== 0);
+    }
   }
   if ($isPrimary) { $level = 6; $blocked = false; $storage = true; }
   if ($blocked) throw new ApiError(403, 'Tài khoản đã bị khoá.');

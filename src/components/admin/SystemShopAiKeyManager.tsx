@@ -13,6 +13,7 @@ import {
   Eye,
   Copy
 } from 'lucide-react';
+import { askConfirm } from '../ConfirmDialog';
 
 /** Key hệ thống như máy chủ trả về: KHÔNG có giá trị key, chỉ bản che 4 ký tự cuối. */
 interface SystemKeyView {
@@ -154,7 +155,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Bạn có chắc chắn muốn xóa key hệ thống này?")) return;
+    if (!await askConfirm("Bạn có chắc chắn muốn xóa key hệ thống này?")) return;
     try {
       await api('POST', { action: 'delete', id });
       showToast("Đã xóa key hệ thống", "success");

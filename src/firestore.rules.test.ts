@@ -11,18 +11,24 @@ let testEnv: RulesTestEnvironment;
 
 describe('Firestore Security Rules', () => {
   before(async () => {
-    testEnv = await initializeTestEnvironment({
-      projectId: 'rules-test-project',
-      firestore: {
-        rules: fs.readFileSync('firestore.rules', 'utf8'),
-        host: '127.0.0.1',
-        port: 8080,
-      },
-    });
+    try {
+      testEnv = await initializeTestEnvironment({
+        projectId: 'rules-test-project',
+        firestore: {
+          rules: fs.readFileSync('firestore.rules', 'utf8'),
+          host: '127.0.0.1',
+          port: 8080,
+        },
+      });
+    } catch (e: any) {
+      // v11.20: báo rõ khi chưa bật trình giả lập Firestore
+      throw new Error(`Không kết nối được Firestore emulator ở 127.0.0.1:8080 (${e?.message || e}). ` +
+        'Chạy: npx firebase-tools emulators:exec --only firestore "npm run test:rules"');
+    }
   });
 
   after(async () => {
-    await testEnv.cleanup();
+    await testEnv?.cleanup();
   });
 
   beforeEach(async () => {

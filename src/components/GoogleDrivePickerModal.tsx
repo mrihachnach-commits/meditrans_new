@@ -26,6 +26,7 @@ import {
 } from '../services/googleDriveService';
 import { saveAs } from 'file-saver';
 import { motion } from 'motion/react';
+import { showAlert } from './ConfirmDialog';
 
 interface GoogleDrivePickerModalProps {
   isOpen: boolean;
@@ -333,7 +334,7 @@ export const GoogleDrivePickerModal: React.FC<GoogleDrivePickerModalProps> = ({
                           const blob = new Blob([buf], { type: 'application/pdf' });
                           saveAs(blob, file.name);
                         } catch (err: any) {
-                          alert("Không thể tải file: " + (err.message || "Lỗi tải"));
+                          void showAlert("Không thể tải file: " + (err.message || "Lỗi tải"));
                         } finally {
                           setDownloadingDriveFileId(null);
                         }

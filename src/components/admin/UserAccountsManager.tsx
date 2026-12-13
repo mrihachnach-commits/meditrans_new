@@ -107,6 +107,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserDisplayName, setNewUserDisplayName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'user' | 'admin'>('user');
+  const [showCreate, setShowCreate] = useState(false);
   const [newUserLevel, setNewUserLevel] = useState<number>(1);
   const [newUserStorage, setNewUserStorage] = useState(false);
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
@@ -168,62 +169,30 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Key Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
-        <div className="bg-indigo-50/80 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-semibold text-indigo-500">Tổng tài khoản</span>
-            <p className="text-xl font-semibold text-indigo-950 tabular-nums">{allUsers.length}</p>
-          </div>
-          <Users className="w-5 h-5 text-indigo-400 opacity-70" />
-        </div>
-        {[1, 2, 3, 4].map((lv) => (
-          <div
-            key={lv}
-            className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between"
-          >
-            <div>
-              <span className="text-[10px] font-semibold text-slate-500 block">
-                Level {lv}
-              </span>
-              <span className="text-[10px] text-slate-400 block truncate max-w-[100px]">
-                {levelName(lv)}
-              </span>
-              <p className="text-xl font-semibold text-slate-900 tabular-nums">
-                {allUsers.filter((u) => getEffectiveUserLevel(u) === lv).length}
-              </p>
-            </div>
-            {lv === 1 ? (
-              <UserIcon className="w-5 h-5 text-slate-400 opacity-60" />
-            ) : (
-              <Sparkles className="w-5 h-5 text-purple-400 opacity-60" />
-            )}
-          </div>
-        ))}
-        <div className="bg-amber-50/80 p-3.5 rounded-2xl border border-amber-100 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-semibold text-amber-700 block">Level 5–6</span>
-            <span className="text-[10px] text-amber-600 block">Quản trị</span>
-            <p className="text-xl font-semibold text-amber-950 tabular-nums">
-              {allUsers.filter((u) => getEffectiveUserLevel(u) >= 5).length}
-            </p>
-          </div>
-          <ShieldCheck className="w-5 h-5 text-amber-500 opacity-70" />
-        </div>
-        <div className="bg-emerald-50/80 p-3.5 rounded-2xl border border-emerald-100 flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-semibold text-emerald-700 block">Lưu trữ online</span>
-            <span className="text-[10px] text-emerald-600 block">Đang bật</span>
-            <p className="text-xl font-semibold text-emerald-950 tabular-nums">
-              {allUsers.filter((u) => hasCloudStorageAccess(u, getEffectiveUserLevel(u))).length}
-            </p>
-          </div>
-          <HardDrive className="w-5 h-5 text-emerald-500 opacity-70" />
-        </div>
+      {/* v11.20: thống kê gọn một dòng; bấm để lọc */}
+      <div className="flex flex-wrap items-center gap-2">
+        {([
+          { key: 'all', label: 'Tất cả', n: allUsers.length },
+          ...[1, 2, 3, 4].map(lv => ({ key: String(lv), label: `Level ${lv}`, n: allUsers.filter(u => getEffectiveUserLevel(u) === lv).length })),
+          { key: '5', label: 'Quản trị', n: allUsers.filter(u => getEffectiveUserLevel(u) >= 5).length },
+          { key: 'blocked', label: 'Đã chặn', n: allUsers.filter(u => u.isBlocked).length },
+        ]).map(c => {
+          const active = c.key === 'blocked' ? roleFilter === 'blocked' : (roleFilter !== 'blocked' && levelFilter === c.key);
+          return (
+            <button key={c.key} type="button" aria-pressed={active}
+              onClick={() => { if (c.key === 'blocked') { setRoleFilter('blocked'); setLevelFilter('all'); } else { setRoleFilter('all'); setLevelFilter(c.key as any); } }}
+              className={`h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${active ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+              {c.label}<span className={`tabular-nums ${active ? 'text-indigo-100' : 'text-slate-400'}`}>{c.n}</span>
+            </button>
+          );
+        })}
+        <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
+          <HardDrive className="w-3.5 h-3.5" />Lưu trữ đang bật <span className="tabular-nums">{allUsers.filter(u => hasCloudStorageAccess(u, getEffectiveUserLevel(u))).length}</span>
+        </span>
       </div>
 
-      {/* Create User Form Section */}
-      <section className="bg-slate-50/80 p-5 rounded-2xl border border-slate-200 space-y-3">
+      {/* Create User Form Section — v11.20: chỉ hiện khi bấm "Thêm người dùng" */}
+      {showCreate && <section className="bg-slate-50/80 p-5 rounded-2xl border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-indigo-600" />
@@ -331,7 +300,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
             </button>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* User Search & Filters */}
       <div className="flex flex-col lg:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
@@ -347,19 +316,6 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          <select
-            value={levelFilter}
-            onChange={(e) => setLevelFilter(e.target.value as any)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none font-medium cursor-pointer"
-          >
-            <option value="all">Tất cả Level</option>
-            {[1, 2, 3, 4].map((lv) => (
-              <option key={lv} value={String(lv)}>
-                Level {lv} · {levelName(lv)}
-              </option>
-            ))}
-            <option value="5">Level 5–6 · Quản trị</option>
-          </select>
 
           <select
             value={storageFilter}
@@ -371,23 +327,23 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
             <option value="disabled">Chưa bật Lưu trữ</option>
           </select>
 
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as any)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none font-medium cursor-pointer"
-          >
-            <option value="all">Tất cả vai trò</option>
-            <option value="user">Thành viên (L1–L4)</option>
-            <option value="admin">Quản trị (L5–L6)</option>
-            <option value="blocked">Đã chặn</option>
-          </select>
 
           <button
             onClick={onRefresh}
+            aria-label="Làm mới danh sách"
             className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
             title="Làm mới danh sách"
           >
             <RefreshCcw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate(v => !v)}
+            aria-expanded={showCreate}
+            className="h-9 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            {showCreate ? 'Đóng biểu mẫu' : 'Thêm người dùng'}
           </button>
         </div>
       </div>

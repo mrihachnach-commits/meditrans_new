@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Database, Flame, UploadCloud, Trash2, Wrench, ExternalLink } from 'lucide-react';
 import { listOutbox, retryOutbox, clearPermanent, removeOutbox, OUTBOX_EVENT, OutboxItem } from '../../services/syncOutbox';
 import { isMysqlStore } from '../../services/translationStore';
+import { askConfirm } from '../ConfirmDialog';
 
 /**
  * v11.16: Kiểm tra hệ thống (Quản trị viên Level 5)
@@ -85,14 +86,14 @@ export const SystemHealthPanel: React.FC<{
   }, [loadOutbox]);
 
   const fix = async (what: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !await askConfirm(confirmText)) return;
     setBusy(what);
     try { const r = await api('POST', { action: 'fix', what }); showToast(`Đã xử lý ${r.fixed} mục.`, 'success'); await run(); }
     catch (e: any) { showToast(e?.message || 'Không sửa được.', 'error'); }
     finally { setBusy(''); }
   };
   const purgeOrphan = async (uid: string) => {
-    if (!window.confirm(`Xoá toàn bộ dữ liệu trên MySQL của tài khoản ${uid}? Tài khoản này không còn trên Firebase.`)) return;
+    if (!await askConfirm(`Xoá toàn bộ dữ liệu trên MySQL của tài khoản ${uid}? Tài khoản này không còn trên Firebase.`)) return;
     setBusy(uid);
     try { await api('POST', { action: 'purgeOrphan', uid }); showToast('Đã xoá dữ liệu mồ côi.', 'success'); await run(); }
     catch (e: any) { showToast(e?.message || 'Không xoá được.', 'error'); }
@@ -209,7 +210,7 @@ export const SystemHealthPanel: React.FC<{
               <button onClick={retry} disabled={busy !== ''} className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50">
                 {busy === 'retry' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Tải lên lại'}
               </button>
-              {failed > 0 && <button onClick={async () => { if (window.confirm('Bỏ các mục lỗi? Bản dịch vẫn còn trên máy này nhưng sẽ không được tải lên.')) { await clearPermanent(); loadOutbox(); } }}
+              {failed > 0 && <button onClick={async () => { if (await askConfirm('Bỏ các mục lỗi? Bản dịch vẫn còn trên máy này nhưng sẽ không được tải lên.')) { await clearPermanent(); loadOutbox(); } }}
                 className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50">Bỏ mục lỗi</button>}
             </div> : undefined}>
             {!isMysqlStore() ? <p className="text-slate-500">Chỉ áp dụng khi lưu bản dịch trên MySQL.</p>

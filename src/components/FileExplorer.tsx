@@ -55,6 +55,7 @@ import { cn } from '../../lib/utils.js';
 import { motion, AnimatePresence } from 'motion/react';
 import { saveAs } from 'file-saver';
 import { downloadDriveFileAsArrayBuffer, uploadFileToDrive, shareDriveFileWithEmail } from '../services/googleDriveService';
+import { showAlert } from './ConfirmDialog';
 
 interface FolderData {
   id: string;
@@ -979,7 +980,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                             }
                           } catch (err: any) {
                             console.error("Lỗi khi tải file:", err);
-                            alert("Không thể tải file: " + (err.message || "Lỗi mạng"));
+                            void showAlert("Không thể tải file: " + (err.message || "Lỗi mạng"));
                           } finally {
                             setDownloadingFileId(null);
                             setActiveMenuId(null);

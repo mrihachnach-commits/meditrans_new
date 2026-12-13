@@ -915,7 +915,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       </button>
       {effectiveUserLevel < 2 && (
         <span
-          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 hidden lg:inline-flex items-center gap-1"
+          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 inline-flex items-center gap-1"
           title={`Hạn mức Dịch giữ định dạng của Level 1: Tối đa ${dailyQuota.layoutLimit} trang/ngày (tự làm mới lúc 00:00)`}
         >
           <span>Còn {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} tr</span>

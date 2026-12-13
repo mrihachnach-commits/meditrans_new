@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserProfile } from '../../types';
 import { X, Plus, Key, KeyRound, Trash2, CheckCircle2, AlertCircle, Loader2, Shield, Lock, Eye, EyeOff, Copy } from 'lucide-react';
+import { askConfirm } from '../ConfirmDialog';
 
 interface UserKeysManagerModalProps {
   user: UserProfile;
@@ -78,7 +79,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
   };
 
   const handleDeleteKey = async (keyId: string) => {
-    if (!confirm('Xóa key này khỏi tài khoản thành viên?')) return;
+    if (!await askConfirm('Xóa key này khỏi tài khoản thành viên?')) return;
     setBusyId(keyId);
     try {
       await call('POST', '', { action: 'delete', id: keyId });

@@ -1,3 +1,40 @@
+# v11.20 — Rà soát toàn bộ, sửa lỗi theo báo cáo, giao diện chuyển khoản mới (13/12/2026)
+
+Dựa trên bộ code 6 cấp (Level 1–6, gói Lưu trữ riêng) anh gửi; giữ nguyên quyền hạn các Level.
+
+**Theo yêu cầu**
+- Cài đặt sắp xếp lại thành 5 nhóm có thanh chọn bên trái (điện thoại: thanh ngang trên cùng): **Dịch** (chế độ dịch, tự động dịch trang kế tiếp, số trang dịch trước, số luồng, ưu tiên lớp chữ, API key đang dùng), **Thuật ngữ** (bảng bắt buộc, thuật ngữ tài liệu đang mở), **Hiển thị** (cỡ chữ, kiểu dấu thanh), **Tài liệu đang mở** (dịch toàn bộ; chỉ hiện khi có PDF), **Tài khoản** (hồ sơ, hạn mức hôm nay, lưu trữ, quản trị, đăng xuất). Nút "Xong" luôn ở đáy, không trôi theo nội dung.
+- Trang Quản trị gọn lại: 6 thẻ thành 4 nhóm ở cột trái — **Tài khoản**, **Gói & bảng giá**, **Trang web**, **Hệ thống** (Kiểm tra hệ thống · Key hệ thống · Đặt lại toàn bộ). Trang web: Bình luận và Tin nhắn gộp thành "Hộp thư". Tài khoản: 7 thẻ thống kê thành một hàng nút bấm để lọc; biểu mẫu thêm người dùng chỉ mở khi bấm "Thêm người dùng"; bỏ bộ lọc vai trò trùng với lọc Level.
+- Số luồng dịch: mọi Level (kể cả Level 1) tự chọn "Tự động" hoặc 1 tới trần của Level; trần Level 1 do Quản trị đặt (mặc định 3).
+- Đăng xuất: không còn hỏi; luôn xoá bản dịch, PDF, tóm tắt và hàng đợi lưu tạm trên máy này (trước đó thử tải nốt bản chưa lưu lên tài khoản, tối đa 10 giây).
+- Hộp Nâng cấp / chuyển khoản làm lại: bước 1 chọn gói (Level 2, Level 3, Lưu trữ) và thời hạn, có % tiết kiệm; bước 2 chuyển khoản luôn khớp gói đang chọn: số tiền lớn, mã QR, số tài khoản, chủ tài khoản, nội dung (mỗi dòng có nút Chép), nút "Báo đã chuyển khoản". Level 4 là dải liên hệ riêng. Điện thoại có nút ghim đi tới phần chuyển khoản.
+- Nhận diện v2 (khe chéo rộng hơn, biểu tượng cỡ nhỏ, chữ logo một màu, khẩu hiệu "Dịch y văn Anh – Việt"): favicon, biểu tượng ứng dụng, ảnh chia sẻ.
+
+**Lỗi nghiêm trọng**
+- Thiếu `VITE_TRANSLATION_API_URL` → web rơi về ghi Firestore (đã bị rules chặn) và lỗi quyền: trên *.medtran.top tự dùng `https://api.medtran.top/index.php`; nơi khác báo rõ "chỉ lưu trên máy này".
+- `/app` (không có `/` cuối) ở máy chủ dev trả nhầm trang giới thiệu → chuyển hướng về `/app/`.
+- API hosting tính đúp dung lượng ở lần lưu đầu; lưu trang/tóm tắt và cộng dung lượng nay trong một giao dịch.
+- API hosting đọc hồ sơ Firebase lỗi (403 App Check, 404 tài khoản mới) từng ghi đệm "Level 1" 5 phút → nay không ghi đệm, dùng giá trị đệm cũ nếu có.
+- Điện thoại đang mở PDF mất nút Tài khoản/Đăng xuất → thêm nút Tài khoản trên thanh công cụ (hạn mức, cài đặt, key, Drive, quản trị, đăng xuất). Theo dõi xoay màn hình đúng.
+- Bỏ `window.confirm`/`alert` (bị chặn trong iframe/webview, làm kẹt thao tác) → hộp xác nhận trong trang, dùng được bằng bàn phím.
+
+**Lỗi cao**
+- Danh sách đen: kiểm tra mọi lần đăng nhập và TRƯỚC khi tạo hồ sơ; chỉ tạo hồ sơ khi chưa có (trước ghi đè mỗi lần đăng nhập Google); rules so email không phân biệt hoa/thường.
+- Dịch hàng loạt Level 1 vượt hạn mức ngày khi chạy nhiều luồng → tính cả trang đang dịch dở. Hạn mức ngày tự làm mới mỗi nửa đêm kể cả khi tab mở nhiều ngày.
+- Trang Quản trị chỉ hiện 20 tài khoản đầu → đọc hết theo trang (300/lần).
+- `/api/ai/chat` không đọc được hồ sơ (mạng, hết hạn mức Firebase) → 503 "thử lại", không báo nhầm "chưa đủ Level".
+- Tệp mở từ Google Drive đã có trong "Tài liệu của tôi" → dùng đúng tài liệu đó để tải/lưu bản dịch trên tài khoản.
+- Số trang lưu thử trên API hosting lấy theo cấu hình Quản trị (`appConfig/settings`), khớp giao diện (trước cố định 5 trong config.php).
+
+**Trung bình / nợ kỹ thuật**
+- Báo cáo tổng hợp: chọn nhóm/phân đoạn khi đang tìm kiếm hiện đúng mục.
+- Ghi log đúng tên model Google; bỏ cổng AI cứng `api.shopaikey.com` (chỉ dùng `SYSTEM_AI_BASE_URL` hoặc nhà cung cấp của key).
+- API hosting: phiên bản trang tính tới micro giây (chạy `nang-cap-v11.20.sql`), tóm tắt nhận loại `range`, yêu cầu > 12 MB trả 413; Kiểm tra hệ thống nhắc khi chưa nâng cấp bảng. Dung lượng gói Lưu trữ cấu hình được (`storage_package_mb`).
+- Kiểm tra hệ thống: Firebase Admin chưa cấu hình → báo rõ; quét tới 20.000 tài khoản.
+- Gỡ mã chết: nút "Tra cứu nhanh", hộp chia sẻ key; không đọc ref khi render.
+- ESLint kiểm tra cả TypeScript/React (0 lỗi; cảnh báo để sửa dần); `npm run test:rules` chạy được (cần Firestore emulator); bỏ vòng import syncOutbox ⇄ translationStore.
+- Kiểm thử API hosting: thêm `t5.php` (17 ca); cập nhật bộ cũ theo mô hình 6 cấp (máy dịch riêng từ Level 4, Quản trị Level 5 đọc được tài liệu người khác, gói Lưu trữ). Tổng 165 ca đạt.
+
 # v11.18 — Sửa các mục rà soát 3, 5, 7, 8, 11, 13–19, 22 (13/12/2026)
 
 **Hạn mức Firestore (mục 3)**

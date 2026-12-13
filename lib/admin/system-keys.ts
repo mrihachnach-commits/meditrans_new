@@ -130,7 +130,9 @@ export default async function handler(req: CustomRequest, res: any) {
     }
 
     if (action === "test") {
-      const base = resolveSystemKeyBaseUrl(cur) || String(process.env.SYSTEM_AI_BASE_URL || "https://api.shopaikey.com/v1").replace(/\/+$/, "");
+      // v11.20: không còn cổng cứng; thiếu nhà cung cấp/Base URL → báo rõ
+      const base = resolveSystemKeyBaseUrl(cur) || String(process.env.SYSTEM_AI_BASE_URL || "").trim().replace(/\/+$/, "");
+      if (!base) return res.status(400).json({ error: "Key này chưa chọn nhà cung cấp hoặc chưa có Base URL." });
       const provider = String(cur.provider || "").toLowerCase();
       const model = TEST_MODEL[provider] || String(process.env.SYSTEM_AI_DEFAULT_MODEL || "gpt-4.1-mini");
       const started = Date.now();

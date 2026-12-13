@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Loader2, Save, Plus, Trash2, Check, EyeOff, Mail, RefreshCcw, ExternalLink } from 'lucide-react';
 import { PostsManager, loadAuthors, AuthorRow } from './PostsManager';
+import { askConfirm } from '../ConfirmDialog';
 
 /**
  * Nội dung trang web công khai: Bài viết · Trang (Nâng cấp, Liên hệ) · Tác giả · Bình luận · Tin nhắn liên hệ.
@@ -15,7 +16,7 @@ interface Props {
   staffLevel: number;
 }
 
-type Tab = 'posts' | 'pages' | 'authors' | 'comments' | 'messages';
+type Tab = 'posts' | 'pages' | 'authors' | 'inbox';
 const PAGE_NAMES: Record<string, string> = { 'nang-cap': 'Nâng cấp', 'lien-he': 'Liên hệ' };
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '');
 const input = 'w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200';
@@ -38,7 +39,8 @@ function useApi(getIdToken: () => Promise<string>) {
 
 export const SiteContentManager: React.FC<Props> = (props) => {
   const [tab, setTab] = useState<Tab>('posts');
-  const tabs: Array<[Tab, string]> = [['posts', 'Bài viết'], ['pages', 'Trang Nâng cấp / Liên hệ'], ['authors', 'Tác giả'], ['comments', 'Bình luận'], ['messages', 'Tin nhắn liên hệ']];
+  // v11.20: Bình luận + Tin nhắn gộp thành "Hộp thư" (việc cần xử lý hằng ngày)
+  const tabs: Array<[Tab, string]> = [['posts', 'Bài viết'], ['pages', 'Trang Nâng cấp / Liên hệ'], ['authors', 'Tác giả'], ['inbox', 'Hộp thư']];
   return (
     <div className="space-y-4">
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200">
@@ -49,8 +51,12 @@ export const SiteContentManager: React.FC<Props> = (props) => {
       {tab === 'posts' && <PostsManager {...props} />}
       {tab === 'pages' && <PagesEditor {...props} />}
       {tab === 'authors' && <AuthorsEditor {...props} />}
-      {tab === 'comments' && <CommentsModeration {...props} />}
-      {tab === 'messages' && <MessagesInbox {...props} />}
+      {tab === 'inbox' && (
+        <div className="space-y-8">
+          <section className="space-y-3"><h4 className="text-sm font-semibold text-slate-900">Bình luận</h4><CommentsModeration {...props} /></section>
+          <section className="space-y-3 pt-6 border-t border-slate-200"><h4 className="text-sm font-semibold text-slate-900">Tin nhắn liên hệ</h4><MessagesInbox {...props} /></section>
+        </div>
+      )}
     </div>
   );
 };
@@ -186,7 +192,7 @@ const CommentsModeration: React.FC<Props> = ({ showToast, getIdToken, staffLevel
   useEffect(() => { load(); }, [load]);
 
   const act = async (c: CommentRow, action: 'approveComment' | 'hideComment' | 'deleteComment') => {
-    if (action === 'deleteComment' && !window.confirm('Xoá hẳn bình luận này?')) return;
+    if (action === 'deleteComment' && !await askConfirm('Xoá hẳn bình luận này?')) return;
     setBusy(c.id);
     try {
       await api('POST', { action, id: c.id, reply: replies[c.id] ?? c.reply });
@@ -249,7 +255,7 @@ const MessagesInbox: React.FC<Props> = ({ showToast, getIdToken }) => {
   useEffect(() => { load(); }, [load]);
 
   const act = async (m: MessageRow, action: 'readMessage' | 'deleteMessage') => {
-    if (action === 'deleteMessage' && !window.confirm('Xoá tin nhắn này?')) return;
+    if (action === 'deleteMessage' && !await askConfirm('Xoá tin nhắn này?')) return;
     try { await api('POST', { action, id: m.id }); await load(); }
     catch (e: any) { showToast(e?.message || 'Thao tác thất bại.', 'error'); }
   };

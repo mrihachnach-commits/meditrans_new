@@ -5,7 +5,17 @@
  *   - bấm "Tải lên lại" trong Kiểm tra hệ thống.
  * Lỗi không thể tự hết (403 không có quyền, 400/413 dữ liệu sai) → đánh dấu "lỗi", không gửi lại tự động.
  */
+import { auth } from '../firebase';
+
 export type OutboxKind = 'page' | 'layout' | 'summary';
+/** v11.20: hàm gửi do translationStore đăng ký (tránh import vòng syncOutbox ⇄ translationStore) */
+export interface OutboxSender {
+  savePage(ownerId: string, docId: string, page: number, content: string): Promise<'saved' | 'limit' | void>;
+  saveLayout(ownerId: string, docId: string, page: number, pairs: any): Promise<'saved' | 'limit' | void>;
+  saveSummary(ownerId: string, docId: string, content: string, type: string, range: string): Promise<unknown>;
+}
+let sender: OutboxSender | null = null;
+export function setOutboxSender(s: OutboxSender) { sender = s; }
 export interface OutboxItem {
   key: string; kind: OutboxKind; ownerId: string; docId: string; page?: number;
   /** v11.18: tài khoản đã lưu mục này — chỉ gửi lại khi đúng tài khoản đó đăng nhập (máy dùng chung) */
@@ -52,7 +62,7 @@ export async function enqueue(item: Omit<OutboxItem, 'at' | 'tries' | 'permanent
   } catch (e) { console.warn('[Outbox] Không lưu được hàng đợi:', e); }
 }
 async function currentUid(): Promise<string> {
-  try { return (await import('../firebase')).auth.currentUser?.uid || ''; } catch { return ''; }
+  try { return auth.currentUser?.uid || ''; } catch { return ''; }
 }
 /** Mục của tài khoản đang đăng nhập (mục cũ chưa gắn tài khoản coi như của chủ tài liệu) */
 export async function listOutbox(): Promise<OutboxItem[]> {
@@ -83,14 +93,15 @@ export async function retryOutbox(includePermanent = false): Promise<{ sent: num
   running = true;
   let sent = 0, limit = 0;
   try {
-    const store = await import('./translationStore');
+    const store = sender;
+    if (!store) return { sent: 0, left: (await listOutbox()).length, limit: 0 };
     for (const it of await listOutbox()) {
       if (it.permanent && !includePermanent) continue;
       try {
         let r: 'saved' | 'limit' | void = 'saved';
-        if (it.kind === 'page') r = await store.savePageRemote(it.ownerId, it.docId, it.page || 1, it.content, { noQueue: true });
-        else if (it.kind === 'layout') r = await store.saveLayoutRemote(it.ownerId, it.docId, it.page || 1, JSON.parse(it.content), { noQueue: true });
-        else await store.saveSummaryRemote(it.ownerId, it.docId, it.content, it.type || 'page', it.range || '', { noQueue: true });
+        if (it.kind === 'page') r = await store.savePage(it.ownerId, it.docId, it.page || 1, it.content);
+        else if (it.kind === 'layout') r = await store.saveLayout(it.ownerId, it.docId, it.page || 1, JSON.parse(it.content));
+        else await store.saveSummary(it.ownerId, it.docId, it.content, it.type || 'page', it.range || '');
         await removeOutbox(it.key);
         if (r === 'limit') limit++; else sent++;
       } catch (e: any) {

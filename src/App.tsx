@@ -197,6 +197,7 @@ import {
   arrayRemove
 } from './firebase';
 import { sendPasswordResetEmail } from 'firebase/auth';
+import { askConfirm, ConfirmHost } from './components/ConfirmDialog';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -836,9 +837,6 @@ export default function App() {
   const [toast, setToast] = useState<{message: string, type: 'success' | 'error' | 'info'} | null>(null);
   
   // Sharing State
-  const [showShareKeyModal, setShowShareKeyModal] = useState<any | null>(null);
-  const [shareKeyEmail, setShareKeyEmail] = useState('');
-  const [isSharingKey, setIsSharingKey] = useState(false);
   
   // Renaming State
   const [showRenameKeyModal, setShowRenameKeyModal] = useState<any | null>(null);
@@ -1324,7 +1322,6 @@ export default function App() {
   const [isAutoFit, setIsAutoFit] = useState(true);
   
   const [isPanning, setIsPanning] = useState(false);
-  const [isLookupEnabled, setIsLookupEnabled] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 });
 
@@ -1418,6 +1415,12 @@ export default function App() {
     window.addEventListener('meditran:cloud-limit', onLimit);
     return () => window.removeEventListener('meditran:cloud-limit', onLimit);
   }, []);
+  // v11.20: chưa cấu hình máy chủ lưu trữ (bản xem trước / thiếu VITE_TRANSLATION_API_URL) → báo một lần mỗi phiên
+  useEffect(() => {
+    if (!user || isMysqlStore()) return;
+    try { if (sessionStorage.getItem('mt_nostore_notice')) return; sessionStorage.setItem('mt_nostore_notice', '1'); } catch { /* */ }
+    showToast('Bản này chưa kết nối máy chủ lưu trữ (thiếu VITE_TRANSLATION_API_URL): tài liệu và bản dịch chỉ lưu trên máy này, không lưu lên tài khoản.', 'info');
+  }, [user?.uid]);
   // v11.18: trang đã được lưu từ máy khác → không ghi đè, báo người dùng tải lại (mỗi tài liệu báo một lần)
   const conflictNoticeRef = useRef<string>('');
   useEffect(() => {
@@ -1431,6 +1434,35 @@ export default function App() {
     return () => window.removeEventListener('meditran:page-conflict', onConflict);
   }, []);
   const levelCaps = capsFor(effectiveUserLevel);
+  // v11.20: màn hình hẹp (< 768px) theo dõi khi xoay máy / đổi cỡ cửa sổ (trước đây đọc window.innerWidth lúc render)
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const on = () => setIsNarrow(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  // v11.20: cài đặt chia nhóm + số luồng dịch do người dùng chọn (0 = tự động; luôn ≤ trần của Level)
+  const [settingsTabRaw, setSettingsTab] = useState<'translate' | 'glossary' | 'display' | 'document' | 'account'>('translate');
+  const settingsTab = settingsTabRaw === 'document' && !pdfDoc ? 'translate' : settingsTabRaw;
+  const [userThreads, setUserThreads] = useState<number>(() => {
+    try { const n = parseInt(localStorage.getItem('mediTrans_threads') || '0', 10); return Number.isFinite(n) && n > 0 ? n : 0; } catch { return 0; }
+  });
+  const changeUserThreads = (n: number) => {
+    setUserThreads(n);
+    try { localStorage.setItem('mediTrans_threads', String(n)); } catch { /* */ }
+  };
+  const threadChoices = useMemo(() => {
+    const max = levelCaps.maxThreads;
+    const list = [0, ...Array.from({ length: Math.min(max, 8) }, (_, i) => i + 1)];
+    for (const n of [12, 16, 24, 32, 48, 64]) if (n > 8 && n <= max) list.push(n);
+    return list;
+  }, [levelCaps.maxThreads]);
+  /** Số luồng thực dùng: người dùng chọn (trong trần Level) hoặc giá trị tự động */
+  const pickThreads = (auto: number) => userThreads > 0 ? Math.max(1, Math.min(userThreads, levelCaps.maxThreads)) : auto;
+  // v11.20: menu tài khoản trên điện thoại khi đang mở PDF (thanh đầu trang bị ẩn)
+  const [showMobileAccount, setShowMobileAccount] = useState(false);
   // Số luồng không vượt mức của cấp (Level 1–2: 3 luồng; Level 3: 6 luồng; Level 4+: tuỳ chỉnh tới trần của cấp)
   useEffect(() => {
     if (getProxyMaxConcurrent() > levelCaps.maxThreads) setProxyMaxConcurrent(levelCaps.maxThreads);
@@ -1896,14 +1928,9 @@ export default function App() {
           dlog(`[Auth] User logged in: ${currentUser.email} (UID: ${currentUser.uid}). Admin check: ${isAdminUser}`);
           
           // Danh sách đen: email từng bị quản trị viên xóa không được tự đăng ký lại (admin tạo lại sẽ gỡ khỏi danh sách)
-          if (!isAdminUser && currentUser.email && (!userSnap || !userSnap.exists())) {
-            let blacklisted = false;
-            try {
-              const bl = await getDoc(doc(db, 'blacklist', currentUser.email.toLowerCase()));
-              blacklisted = bl.exists();
-            } catch (blErr: any) {
-              console.warn('[Auth] Không đọc được blacklist:', blErr?.message);
-            }
+          // v11.20: kiểm tra mọi lần đăng nhập (trước đây chỉ khi chưa có hồ sơ → bỏ lọt nếu hồ sơ vừa được tạo song song)
+          if (!isAdminUser && currentUser.email) {
+            const blacklisted = await isEmailBlacklisted(currentUser.email);
             if (blacklisted) {
               showToast("Tài khoản này đã bị quản trị viên xóa và không thể đăng ký lại.", 'error');
               await signOut(auth);
@@ -2202,36 +2229,33 @@ export default function App() {
     // v10.3: bỏ phụ thuộc isLocalOnly (mở file cục bộ không được làm mất key)
   }, [user]);
 
+  // Chia sẻ key giữa các tài khoản đã tắt hẳn để bảo mật (key chỉ chủ sở hữu đọc được) — v11.20: gỡ phần code không còn dùng
   useEffect(() => {
-    const userEmail = user?.email?.trim().toLowerCase();
-    // v10.3: không phụ thuộc isLocalOnly (mở file cục bộ từng làm ẩn key được chia sẻ);
-    // chia sẻ theo email chỉ có hiệu lực khi email đã xác minh (rules) → chưa xác minh thì không truy vấn
-    // Bảo mật: đã tắt chia sẻ giá trị key giữa các tài khoản (key chỉ chủ sở hữu đọc được)
-    if (true || !user || !userEmail || !user.emailVerified) {
-      setSharedKeys([]);
-      setIsSharedKeysLoaded(true);
-      return;
-    }
-    
-    dlog(`[MedTran] Listening for shared keys for: ${userEmail}`);
-    const q = query(
-      collection(db, 'apiKeys'), 
-      where('sharedWith', 'array-contains', userEmail)
-    );
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const keys = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      dlog(`[MedTran] Found ${keys.length} shared keys`);
-      setSharedKeys(keys);
-      setIsSharedKeysLoaded(true);
-    }, (error) => {
-      console.error("Error fetching shared keys:", error);
-      setIsSharedKeysLoaded(true);
-    });
-    return () => unsubscribe();
+    setSharedKeys([]);
+    setIsSharedKeysLoaded(true);
   }, [user]);
 
   // Keys are now handled by useMemo and direct effects
+
+  /** v11.20: email bị quản trị viên xoá (danh sách đen) → không cho đăng nhập / tạo hồ sơ. Đọc lỗi → cho qua (không khoá nhầm). */
+  const isEmailBlacklisted = async (email: string | null | undefined): Promise<boolean> => {
+    const e = String(email || '').trim().toLowerCase();
+    if (!e) return false;
+    try { return (await getDoc(doc(db, 'blacklist', e))).exists(); }
+    catch (err: any) { console.warn('[Auth] Không đọc được blacklist:', err?.message); return false; }
+  };
+  /** v11.20: chỉ TẠO hồ sơ khi chưa có (trước đây setDoc merge mỗi lần đăng nhập → ghi đè createdAt/role, bị rules từ chối) */
+  const createProfileIfMissing = async (u: { uid: string; email: string | null; displayName: string | null; photoURL: string | null }, isAdminUser: boolean, displayName?: string) => {
+    const ref = doc(db, 'users', u.uid);
+    const snap = await getDoc(ref).catch(() => null);
+    if (snap?.exists()) return;
+    await setDoc(ref, {
+      uid: u.uid, email: u.email,
+      displayName: displayName || u.displayName || u.email?.split('@')[0] || null,
+      photoURL: u.photoURL || null, createdAt: serverTimestamp(),
+      role: isAdminUser ? 'admin' : 'user', isBlocked: false,
+    });
+  };
 
   const handleGoogleAuth = async () => {
     if (isLoggingIn) return;
@@ -2245,19 +2269,16 @@ export default function App() {
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 
-      const userRef = doc(db, 'users', user.uid);
       // v10.3: email admin chỉ được tin khi đã xác minh (Google luôn xác minh)
       const isAdminUser = isPrimaryAdminUser(user);
+      // v11.20: kiểm tra danh sách đen TRƯỚC khi tạo hồ sơ
+      if (!isAdminUser && await isEmailBlacklisted(user.email)) {
+        await signOut(auth);
+        setAuthError('Tài khoản này đã bị quản trị viên xoá và không thể đăng nhập lại.');
+        return;
+      }
       try {
-        await setDoc(userRef, {
-          uid: user.uid,
-          email: user.email,
-          displayName: user.displayName || user.email?.split('@')[0],
-          photoURL: user.photoURL || null,
-          createdAt: serverTimestamp(),
-          role: isAdminUser ? 'admin' : 'user',
-          isBlocked: false
-        }, { merge: true });
+        await createProfileIfMissing(user, isAdminUser);
       } catch (fsErr) {
         console.error("Firestore user creation error:", fsErr);
       }
@@ -2318,22 +2339,16 @@ export default function App() {
           displayName: authDisplayName.trim()
         });
         
-        // 3. Create Firestore user document explicitly (to ensure immediate availability)
-        const userRef = doc(db, 'users', newUser.uid);
-        
+        // 3. Tạo hồ sơ Firestore (v11.20: kiểm tra danh sách đen trước; chỉ tạo khi chưa có)
         // v10.3: tài khoản email/mật khẩu mới chưa xác minh email → KHÔNG bao giờ ghi role 'admin' chỉ dựa vào email
         const isAdminUser = isPrimaryAdminUser(newUser);
-        
+        if (!isAdminUser && await isEmailBlacklisted(newUser.email)) {
+          await signOut(auth);
+          setAuthError('Email này đã bị quản trị viên xoá và không thể đăng ký lại.');
+          return;
+        }
         try {
-          await setDoc(userRef, {
-            uid: newUser.uid,
-            email: newUser.email,
-            displayName: authDisplayName.trim(),
-            photoURL: newUser.photoURL || null,
-            createdAt: serverTimestamp(),
-            role: isAdminUser ? 'admin' : 'user',
-            isBlocked: false
-          }, { merge: true });
+          await createProfileIfMissing(newUser, isAdminUser, authDisplayName.trim());
           dlog(`[Signup] Firestore document created for ${newUser.email}`);
         } catch (fsError) {
           console.error("[Signup] Firestore profile creation failed:", fsError);
@@ -2382,16 +2397,15 @@ export default function App() {
       // v11.18: còn bản dịch chưa tải lên → thử gửi nốt trước khi đăng xuất (tối đa ~10 giây)
       if (isMysqlStore()) {
         try {
-          if ((await listOutbox()).some(i => !i.permanent)) await Promise.race([retryOutbox(false), new Promise(r => setTimeout(r, 10_000))]);
-          const left = (await listOutbox()).length;
-          if (left > 0 && !window.confirm(`Còn ${left} bản dịch chưa tải lên được tài khoản. Đăng xuất bây giờ thì các bản này chỉ còn trên máy này. Vẫn đăng xuất?`)) return;
+          if ((await listOutbox()).some(i => !i.permanent)) {
+            showToast('Đang tải nốt bản dịch lên tài khoản trước khi đăng xuất…', 'info');
+            await Promise.race([retryOutbox(false), new Promise(r => setTimeout(r, 10_000))]);
+          }
         } catch { /* */ }
       }
-      // v11.18: máy dùng chung → xoá bản dịch, PDF, tóm tắt lưu tạm để người sau không xem được
-      const wipe = window.confirm('Xoá bản dịch và tài liệu lưu tạm trên máy này?\n\nChọn OK nếu đây là máy dùng chung (bệnh viện, phòng máy). Chọn Huỷ nếu là máy riêng của bạn để lần sau mở nhanh hơn.');
-      if (wipe) {
-        await clearAllLocalDocumentData();
-      }
+      // v11.20: theo yêu cầu — KHÔNG hỏi; đăng xuất luôn xoá bản dịch, PDF, tóm tắt, hàng đợi lưu tạm trên máy này
+      // (an toàn cho máy dùng chung; dữ liệu đã lưu lên tài khoản vẫn còn, đăng nhập lại là tải về)
+      await clearAllLocalDocumentData();
       await signOut(auth);
       localStorage.removeItem('mediTrans_selectedKeyId');
       clearGoogleOAuthToken();
@@ -2553,64 +2567,6 @@ export default function App() {
     const t = setInterval(retryPendingKeyDeletes, 10 * 60 * 1000);
     return () => clearInterval(t);
   }, [user]);
-
-  /** Thu hồi quyền dùng key đã chia sẻ cho một email. */
-  const handleUnshareKey = async (email: string) => {
-    if (!user || !showShareKeyModal) return;
-    try {
-      const docRef = doc(db, 'apiKeys', showShareKeyModal.id);
-      // Thu hồi nguyên tử (arrayRemove) — gồm cả cách viết hoa/thường khác nhau của cùng email
-      const variants = Array.from(new Set([email, email.toLowerCase(), email.trim(), email.trim().toLowerCase()]));
-      await updateDoc(docRef, { sharedWith: arrayRemove(...variants), updatedAt: serverTimestamp() });
-      setShowShareKeyModal((prev: any) => prev ? { ...prev, sharedWith: (prev.sharedWith || []).filter((e: string) => e.toLowerCase() !== email.toLowerCase()) } : prev);
-      showToast(`Đã thu hồi Key khỏi ${email}`, 'success');
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.UPDATE, `apiKeys/${showShareKeyModal.id}`);
-    }
-  };
-
-  const handleShareKey = async () => {
-    showToast('Chia sẻ Key đã bị tắt để bảo mật: Key chỉ chủ sở hữu được xem.', 'info');
-    setShowShareKeyModal(null);
-    return;
-    // eslint-disable-next-line no-unreachable
-    if (!user || !showShareKeyModal || !shareKeyEmail.trim()) return;
-    const targetEmail = shareKeyEmail.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-      showToast('Email không hợp lệ.', 'error');
-      return;
-    }
-    if (targetEmail === (user.email || '').toLowerCase()) {
-      showToast('Không cần chia sẻ Key cho chính mình.', 'info');
-      return;
-    }
-    setIsSharingKey(true);
-    try {
-      const docRef = doc(db, 'apiKeys', showShareKeyModal.id);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        const currentSharedWith = (data.sharedWith || []).map((e: string) => e.toLowerCase());
-        
-        if (!currentSharedWith.includes(targetEmail)) {
-          // arrayUnion: thêm nguyên tử → 2 lần chia sẻ cùng lúc không ghi đè mất email của nhau
-          await updateDoc(docRef, {
-            sharedWith: arrayUnion(targetEmail),
-            updatedAt: serverTimestamp()
-          });
-          showToast(`Đã chia sẻ Key với ${targetEmail}`, 'success');
-        } else {
-          showToast(`Key đã được chia sẻ với ${targetEmail} rồi`, 'info');
-        }
-      }
-      setShareKeyEmail('');
-      setShowShareKeyModal(null);
-    } catch (error: any) {
-      handleFirestoreError(error, OperationType.UPDATE, `apiKeys/${showShareKeyModal.id}`);
-    } finally {
-      setIsSharingKey(false);
-    }
-  };
 
   const handleUpdateKeyName = async () => {
     if (!user || !showRenameKeyModal || !renameKeyName.trim()) return;
@@ -3105,7 +3061,7 @@ export default function App() {
       return;
     }
 
-    if (window.confirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn tệp "${currentFileName}" khỏi hệ thống? Hành động này không thể hoàn tác.`)) {
+    if (await askConfirm({ title: 'Xoá tài liệu', message: `Xoá vĩnh viễn tệp "${currentFileName}" khỏi hệ thống? Hành động này không thể hoàn tác.`, okText: 'Xoá', danger: true })) {
       const uId = auth.currentUser?.uid;
       try {
         if (!uId) {
@@ -3180,7 +3136,7 @@ export default function App() {
         .join("\n\n");
         
       if (type === 'document' && pages.length < numPages) {
-        if (!window.confirm(`Bạn mới chỉ dịch ${pages.length}/${numPages} trang. Bạn có muốn tóm tắt dựa trên những trang đã dịch không?`)) {
+        if (!await askConfirm(`Bạn mới chỉ dịch ${pages.length}/${numPages} trang. Bạn có muốn tóm tắt dựa trên những trang đã dịch không?`)) {
           return;
         }
       }
@@ -3483,6 +3439,12 @@ export default function App() {
     setFileId(null);
     setFileOwnerId(currentUser.uid);
     setIsLocalOnly(false);
+    // v11.20: tệp Drive này đã có trong "Tài liệu của tôi" → dùng mã tài liệu đó để tải/lưu bản dịch trên tài khoản
+    if (isMysqlStore()) {
+      docStore.findDocByDrive(driveFile.id)
+        .then(d => { if (d && fileIdRef.current === gen) setFileId(d.id); })
+        .catch(e => console.warn('[docStore] Không tìm được tài liệu gắn với tệp Drive:', e));
+    }
 
     // v10.3: khoá đệm phải TRÙNG khoá lúc lưu (fileId || tên file → file Drive không có fileId nên là tên file);
     // thử thêm khoá cũ driveFile.id để không mất bản đệm cũ
@@ -4328,10 +4290,10 @@ export default function App() {
       // Proxy Engine / key hệ thống: điều tiết qua ProxyGate
       const svcKeys: number = ((translationService.current as any)?.apiKeys || []).length || 1;
       const MAX_CONCURRENT_PRE_TRANSLATION = effectiveUserLevel < 2
-        ? levelCaps.maxThreads
+        ? pickThreads(levelCaps.maxThreads)
         : (effectiveUserLevel >= 4 && (translationService.current as any)?.usesProxy?.())
         ? Math.min(8, Math.max(2, getProxyMaxConcurrent()))
-        : Math.min(levelCaps.maxThreads, Math.max(2, svcKeys));
+        : pickThreads(Math.min(levelCaps.maxThreads, Math.max(2, svcKeys)));
       const currentConcurrency = translatingPagesRef.current.size;
       const spaceLeft = MAX_CONCURRENT_PRE_TRANSLATION - currentConcurrency;
 
@@ -4423,14 +4385,14 @@ export default function App() {
     const usesProxyService = effectiveUserLevel >= 4 && Boolean((translationService.current as any)?.usesProxy?.());
     let concurrentLimit = 4;
     if (effectiveUserLevel < 2) {
-      concurrentLimit = levelCaps.maxThreads;
+      concurrentLimit = pickThreads(levelCaps.maxThreads);
     } else if (usesProxyService) {
       // Proxy Engine / Key hệ thống: đi qua ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
       concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     } else {
       // Google Gemini Free: tối đa theo trần cấp (Level 2: 3, Level 3: 6) và không quá 2 trang/key để tránh 429
       const googleKeys = userKeys.filter(k => !isKeyShopAIKey(k) && k.status !== 'error' && k.value?.trim()).length || 1;
-      concurrentLimit = Math.max(1, Math.min(levelCaps.maxThreads, Math.max(2, googleKeys * 2)));
+      concurrentLimit = pickThreads(Math.max(1, Math.min(levelCaps.maxThreads, Math.max(2, googleKeys * 2))));
     }
     dlog(`[MedTran] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
 
@@ -4505,18 +4467,26 @@ export default function App() {
           if (fileIdRef.current === bulkFileGen) translatingPagesRef.current.delete(pageNum);
         }
     };
+    let bulkReserved = 0; // v11.20: số trang Level 1 đã nhận nhưng chưa ghi vào hạn mức ngày
     await Promise.all(Array.from({ length: Math.min(concurrentLimit, bulkQueue.length) }, async () => {
       while (bulkQueue.length && !signal.aborted) {
         if (effectiveUserLevel < 2) {
-          const checkNext = canTranslatePages(bulkUsageType, 1, user?.uid, effectiveUserLevel);
-          if (!checkNext.allowed) {
+          // v11.20: tính cả các trang đang dịch dở ở luồng khác (chưa ghi vào hạn mức) — tránh vượt hạn mức khi chạy song song
+          const checkNext = canTranslatePages(bulkUsageType, bulkReserved + 1, user?.uid, effectiveUserLevel);
+          if (!checkNext.allowed || checkNext.maxAllowed < bulkReserved + 1) {
+            if (bulkReserved > 0) break; // luồng khác còn đang dịch: dừng luồng này, chờ kết quả
             bulkQueue.length = 0;
             showToast(checkNext.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày.', 'error');
             break;
           }
+          bulkReserved++;
         }
         const pageNum = bulkQueue.shift()!;
-        await processPage(pageNum, launchIdx < concurrentLimit ? launchIdx++ : 0);
+        try {
+          await processPage(pageNum, launchIdx < concurrentLimit ? launchIdx++ : 0);
+        } finally {
+          if (effectiveUserLevel < 2) bulkReserved--;
+        }
       }
     }));
 
@@ -4592,10 +4562,11 @@ export default function App() {
       });
       return () => unsubscribe();
     }
-  }, [user, fileId]);
+  }, [user, fileId, fileOwnerId]); // v11.20: thêm fileOwnerId (đổi chủ tài liệu mà cùng mã → tải lại)
 
   const currentEngineRef = useRef<string | null>(null);
   const currentKeyRef = useRef<string | null>(null);
+  const [rotatingKeyCount, setRotatingKeyCount] = useState(0);
 
   useEffect(() => {
     // Wait for keys to load if we have a user
@@ -4689,6 +4660,7 @@ export default function App() {
 
     currentEngineRef.current = selectedEngine;
     currentKeyRef.current = keyString;
+    setRotatingKeyCount(allKeys.length); // v11.20: số key luân phiên cho giao diện (không đọc ref khi render)
 
     // Use selected vault key as primary if available
     const serviceKey = primaryKey || (allKeys.length > 0 ? allKeys[0] : "");
@@ -4995,90 +4967,6 @@ export default function App() {
     containerRef.current.style.cursor = 'grabbing';
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
-    // Handle text selection for dictionary
-    // Only trigger if lookup is enabled, translation panel is open and NOT in full screen mode
-    if (!isLookupEnabled || !showTranslationPanel || isFullScreen) return;
-
-    // Use a small timeout to ensure the selection is fully captured by the browser
-    setTimeout(() => {
-      const selection = window.getSelection();
-      const selectedText = selection?.toString() || "";
-      
-      if (selectedText.trim().length > 0) {
-        // Verify selection is within our target areas to avoid accidental triggers
-        const anchorNode = selection?.anchorNode;
-        if (!anchorNode) return;
-        
-        const targetElement = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
-        const isInsidePDF = targetElement?.closest('.textLayer');
-        const isInsideTranslation = targetElement?.closest('.markdown-body');
-        
-        if (!isInsidePDF && !isInsideTranslation) return;
-
-        // Clean the selected text: remove invisible characters and trim
-        // We keep punctuation and internal spacing as the user wants the "exact" selection
-        const text = selectedText
-          .replace(/[\u00AD\u200B\u200C\u200D]/g, '') // Remove soft hyphens and zero-width spaces
-          .trim();
-        
-        // Only trigger if it's not just whitespace
-        const isNumeric = /^\d+$/.test(text);
-        
-        // Check if selection spans multiple lines by comparing rects
-        let isSingleLine = true;
-        try {
-          const range = selection?.getRangeAt(0);
-          if (range) {
-            const rects = range.getClientRects();
-            if (rects.length > 1) {
-              // If multiple rects, check if they are on different vertical levels
-              const firstRect = rects[0];
-              for (let i = 1; i < rects.length; i++) {
-                if (Math.abs(rects[i].top - firstRect.top) > 15) { // Slightly more tolerant
-                  isSingleLine = false;
-                  break;
-                }
-              }
-            }
-          }
-        } catch (e) {}
-
-        // Relax limits to allow longer phrases or short sentences (up to 200 chars, 20 words)
-        const wordCount = text.split(/\s+/).length;
-        // Allow slightly multi-line selections (up to 30px vertical difference)
-        if (text.length > 1 && text.length < 200 && !isNumeric && wordCount <= 20) {
-          try {
-            const range = selection?.getRangeAt(0);
-            if (range) {
-              const rect = range.getBoundingClientRect();
-              
-              // Check if selection spans too many lines vertically
-              let verticalSpan = 0;
-              const rects = range.getClientRects();
-              if (rects.length > 1) {
-                let minTop = rects[0].top;
-                let maxTop = rects[0].top;
-                for (let i = 1; i < rects.length; i++) {
-                  minTop = Math.min(minTop, rects[i].top);
-                  maxTop = Math.max(maxTop, rects[i].top);
-                }
-                verticalSpan = maxTop - minTop;
-              }
-
-              // Only trigger if vertical span is reasonable (approx 2-3 lines max)
-              if (verticalSpan < 60) {
-                // Position relative to the viewport
-                // Term lookup removed
-              }
-            }
-          } catch (err) {
-            // Range might be invalid if selection changed rapidly
-          }
-        }
-      }
-    }, 50);
-  };
 
   const saveSettings = () => {
     // Basic settings are now primarily driven by selectedKeyId which is state-synced
@@ -5134,13 +5022,13 @@ export default function App() {
             <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
               <Logo size={56} />
             </div>
-            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">Med<span className="text-indigo-700">Tran</span></h1>
+            <h1 className="text-3xl font-display font-semibold text-slate-800 tracking-tight text-center">MedTran</h1>
             <p className="text-slate-500 text-sm mt-2 text-center">Dịch tài liệu y khoa Anh – Việt, giữ nguyên bố cục trang</p>
             <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-[12px]">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700"><span className="w-1.5 h-1.5 rounded-full bg-teal-600" />Giữ định dạng</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Tóm tắt</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700"><span className="w-1.5 h-1.5 rounded-full bg-fuchsia-600" />Thuật ngữ</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Giữ định dạng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Tóm tắt</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Thuật ngữ</span>
             </div>
           </div>
 
@@ -5185,8 +5073,38 @@ export default function App() {
     <ErrorBoundary>
       <div className={cn(
         "h-screen flex flex-col bg-slate-50 overflow-hidden", 
-        (isFullScreen || (pdfDoc && window.innerWidth < 768)) && "fixed inset-0 z-50"
+        (isFullScreen || (pdfDoc && isNarrow)) && "fixed inset-0 z-50"
       )}>
+      <ConfirmHost />
+      {/* v11.20: menu tài khoản cho điện thoại (khi đang mở PDF, thanh đầu trang bị ẩn) */}
+      {showMobileAccount && user && (
+        <div className="fixed inset-0 z-[200] bg-slate-900/40 flex items-end" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowMobileAccount(false); }}>
+          <div role="dialog" aria-modal="true" aria-label="Tài khoản" className="w-full bg-white rounded-t-2xl p-4 pb-6 shadow-2xl max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-800 truncate">{user.displayName || 'Người dùng'}</p>
+                <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                <p className="mt-1 text-xs text-indigo-700 font-medium">{`Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}`}</p>
+              </div>
+              <button type="button" aria-label="Đóng" onClick={() => setShowMobileAccount(false)} className="p-2 -m-1 text-slate-400"><X className="w-4 h-4" /></button>
+            </div>
+            {effectiveUserLevel < 2 && (
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center text-[11px]">
+                <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Dịch thường</div><div className="font-semibold text-slate-800 tabular-nums">{dailyQuota.normalRemaining}/{dailyQuota.normalLimit}</div></div>
+                <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Giữ định dạng</div><div className="font-semibold text-slate-800 tabular-nums">{dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit}</div></div>
+                <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Tóm tắt</div><div className="font-semibold text-slate-800 tabular-nums">{dailyQuota.summaryRemaining}/{dailyQuota.summaryLimit}</div></div>
+              </div>
+            )}
+            <div className="mt-3 flex flex-col">
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Settings className="w-4 h-4 text-slate-400" />Cài đặt hệ thống</button>
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowApiSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Key className="w-4 h-4 text-slate-400" />Quản lý API Key</button>
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowDrivePickerModal(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
+              {isStaff && <button type="button" onClick={() => { setShowMobileAccount(false); setShowAdminPanel(true); fetchAllUsers(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-amber-700"><ShieldCheck className="w-4 h-4" />Quản trị người dùng</button>}
+              <button type="button" onClick={() => { setShowMobileAccount(false); handleLogout(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm font-medium text-rose-600 border-t border-slate-100 mt-1"><LogOut className="w-4 h-4" />Đăng xuất</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Key Check Notification */}
       <AnimatePresence>
         {keyCheckResults && (
@@ -5249,7 +5167,7 @@ export default function App() {
         )}
       </AnimatePresence>
       {/* Header */}
-      {(!isFullScreen && !(pdfDoc && window.innerWidth < 768)) && (
+      {(!isFullScreen && !(pdfDoc && isNarrow)) && (
         <header className="h-14 border-b border-slate-200 bg-white flex items-center justify-between gap-2 px-2 sm:px-4 shrink-0 shadow-sm z-30">
           {file || pdfDoc ? (
             <button aria-label="Quay lại quản lý file" 
@@ -5597,6 +5515,13 @@ export default function App() {
 
                     {/* Mobile Actions - Settings & Close */}
                     <div className="flex md:hidden items-center gap-0.5 mr-2">
+                      <button aria-label="Tài khoản" type="button"
+                        onClick={() => setShowMobileAccount(true)}
+                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        title="Tài khoản, hạn mức, đăng xuất"
+                      >
+                        <UserIcon className="w-3.5 h-3.5" />
+                      </button>
                       <button aria-label="Cài đặt hệ thống" 
                         onClick={() => setShowSettings(true)}
                         className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
@@ -5673,21 +5598,6 @@ export default function App() {
                       title={isPanning ? "Tắt Hand Tool" : "Bật Hand Tool (Di chuyển)"}
                     >
                       <Hand className="w-3.5 h-3.5" />
-                    </button>
-                    <div className="w-px h-3 bg-slate-200 mx-0.5" />
-                    <button aria-label={isLookupEnabled ? "Tắt Tra cứu nhanh" : "Bật Tra cứu nhanh (Bôi đen để dịch)"} 
-                      onClick={() => {
-                        const nextState = !isLookupEnabled;
-                        setIsLookupEnabled(nextState);
-                        if (!nextState) {}
-                      }}
-                      className={cn(
-                        "p-1.5 rounded transition",
-                        isLookupEnabled ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-slate-500"
-                      )}
-                      title={isLookupEnabled ? "Tắt Tra cứu nhanh" : "Bật Tra cứu nhanh (Bôi đen để dịch)"}
-                    >
-                      <Search className="w-3.5 h-3.5" />
                     </button>
                     <div className="w-px h-3 bg-slate-200 mx-0.5" />
                     {/* Nút tải PDF gốc đặt bên trái cạnh nút phóng to thu nhỏ xem PDF */}
@@ -5809,7 +5719,6 @@ export default function App() {
                       <div 
                         ref={textLayerRef}
                         className="absolute inset-0 textLayer pointer-events-auto z-10"
-                        onMouseUp={handleMouseUp}
                       />
                     </div>
                   )}
@@ -5839,6 +5748,13 @@ export default function App() {
                 <div className="flex items-center gap-3 min-w-max">
                   <div className="flex items-center gap-2">
                     <div className="flex md:hidden items-center gap-0.5 mr-1">
+                      <button aria-label="Tài khoản" type="button"
+                        onClick={() => setShowMobileAccount(true)}
+                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        title="Tài khoản, hạn mức, đăng xuất"
+                      >
+                        <UserIcon className="w-3.5 h-3.5" />
+                      </button>
                       <button aria-label="Cài đặt hệ thống" 
                         onClick={() => setShowSettings(true)}
                         className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
@@ -6549,7 +6465,6 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       className="markdown-body select-text pb-60 md:pb-0"
-                      onMouseUp={handleMouseUp}
                       style={{ 
                         fontSize: `${fontSize}px`,
                         fontFamily: fontFamily === 'Inter' ? 'var(--font-sans)' : 
@@ -6982,7 +6897,7 @@ export default function App() {
       {/* Settings Modal */}
       <AnimatePresence>
         {showSettings && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-4">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -6991,181 +6906,48 @@ export default function App() {
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
             />
             <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              role="dialog" aria-modal="true" aria-labelledby="settings-title"
+              className="relative bg-white w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] sm:h-[min(88vh,720px)]"
             >
-              <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="bg-indigo-100 p-2 rounded-xl">
-                    <Settings className="text-indigo-600 w-5 h-5" />
-                  </div>
-                  <h3 className="text-xl font-display font-semibold text-slate-800">Cấu hình hệ thống</h3>
+              {/* v11.20: cài đặt chia theo nhóm (trước là một cột dài) */}
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <Settings className="text-indigo-600 w-5 h-5" />
+                  <h3 id="settings-title" className="text-base font-semibold text-slate-900">Cài đặt</h3>
                 </div>
-                <button aria-label="Đóng" 
-                  onClick={() => setShowSettings(false)}
-                  className="p-2 hover:bg-slate-100 rounded-full transition-colors"
-                >
+                <button aria-label="Đóng" onClick={() => setShowSettings(false)} className="p-2 -m-1 hover:bg-slate-100 rounded-full transition-colors">
                   <X className="w-5 h-5 text-slate-400" />
                 </button>
               </div>
-              
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
-                {/* User Profile Section */}
-                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center overflow-hidden">
-                      {user ? (
-                        user.photoURL ? (
-                          <img 
-                            src={user.photoURL} 
-                            alt="Ảnh đại diện" 
-                            className="w-full h-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span className="text-indigo-700 text-sm font-medium">{(user.displayName || user.email || 'M').trim().charAt(0).toUpperCase()}</span>
-                        )
-                      ) : (
-                        <UserIcon className="w-5 h-5 text-indigo-600" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-slate-800">{user ? (user.displayName || user.email) : 'Khách'}</p>
-                      <p className="text-[10px] text-slate-500">{user ? `Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}` : 'Đăng nhập để lưu Key'}</p>
-                    </div>
-                  </div>
-                  {user ? (
-                    <div className="flex items-center gap-2">
-                      {isStaff && (
-                        <button 
-                          onClick={() => {
-                            setShowSettings(false);
-                            setShowAdminPanel(true);
-                            fetchAllUsers();
-                          }}
-                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-semibold hover:bg-amber-200 transition cursor-pointer"
-                        >
-                          Quản trị
-                        </button>
-                      )}
-                      <button aria-label="Đăng xuất" 
-                        onClick={handleLogout}
-                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer shadow-sm"
-                        title="Đăng xuất"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Đăng xuất</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <button 
-                      onClick={() => {
-                        setShowSettings(false);
-                        setShowAuthModal(true);
-                      }}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-md"
-                    >
-                      Đăng nhập
+              <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+                <nav role="tablist" aria-label="Nhóm cài đặt" className="shrink-0 md:w-52 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 overflow-x-auto no-scrollbar">
+                  {([
+                    { id: 'translate', label: 'Dịch', icon: Languages },
+                    { id: 'glossary', label: 'Thuật ngữ', icon: BookOpen },
+                    { id: 'display', label: 'Hiển thị', icon: ALargeSmall },
+                    ...(pdfDoc ? [{ id: 'document', label: 'Tài liệu đang mở', icon: FileText }] : []),
+                    { id: 'account', label: 'Tài khoản', icon: UserIcon },
+                  ] as const).map(t => (
+                    <button key={t.id} type="button" role="tab" aria-selected={settingsTab === t.id}
+                      onClick={() => setSettingsTab(t.id as typeof settingsTabRaw)}
+                      className={cn("shrink-0 flex items-center gap-2 h-10 px-3 rounded-xl text-[13px] font-medium transition-colors text-left whitespace-nowrap",
+                        settingsTab === t.id ? "bg-white text-indigo-700 shadow-sm border border-slate-200" : "text-slate-600 hover:bg-white/70 hover:text-slate-900 border border-transparent")}>
+                      <t.icon className="w-4 h-4 shrink-0" />
+                      {t.label}
                     </button>
-                  )}
-                </div>
-
-                {effectiveUserLevel < 2 && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Gauge className="w-4 h-4" /></span>
-                        <span className="text-[13px] font-medium text-slate-800 whitespace-nowrap">Hạn mức hôm nay (Level 1)</span>
-                      </div>
-                      <span className="text-[11px] text-slate-500 whitespace-nowrap">Trang · đặt lại lúc 0:00</span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { label: 'Dịch thường', left: dailyQuota.normalRemaining, total: dailyQuota.normalLimit, bar: 'bg-indigo-600', text: 'text-indigo-700' },
-                        { label: 'Giữ định dạng', left: dailyQuota.layoutRemaining, total: dailyQuota.layoutLimit, bar: 'bg-teal-600', text: 'text-teal-700' },
-                        { label: 'Tóm tắt', left: dailyQuota.summaryRemaining, total: dailyQuota.summaryLimit, bar: 'bg-amber-500', text: 'text-amber-700' },
-                      ]).map(q => (
-                        <div key={q.label} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
-                          <div className="text-[11px] text-slate-500 truncate">{q.label}</div>
-                          <div className={`text-[15px] font-medium tabular-nums ${q.text}`}>{q.left}<span className="text-slate-400 text-[11px] font-normal"> / {q.total}</span></div>
-                          <div className="h-1 rounded-full bg-slate-100 overflow-hidden">
-                            <div className={`h-full rounded-full ${q.bar}`} style={{ width: `${Math.max(0, Math.min(100, q.total > 0 ? (Number(q.left) / q.total) * 100 : 0))}%` }} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                  ))}
+                </nav>
+                <div role="tabpanel" className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6 space-y-6">
+                {settingsTab === 'translate' && (<>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Cách dịch</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Áp dụng cho các trang dịch mới</p>
                   </div>
-                )}
-
-                {user && effectiveUserLevel < 5 && (
-                  <div className={cn(
-                    "rounded-2xl border p-4 space-y-2.5",
-                    hasCloudStorage ? "border-emerald-200 bg-emerald-50/50" : "border-sky-200 bg-sky-50/60"
-                  )}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-semibold text-slate-800 flex items-center gap-1.5">
-                        <Cloud className={cn("w-4 h-4", hasCloudStorage ? "text-emerald-600" : "text-sky-600")} />
-                        Lưu trữ bản dịch online
-                      </span>
-                      {hasCloudStorage ? (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                          Đang bật · {formatLevelExpiration(currentUserProfile?.cloudStorageExpiresAt).text}
-                        </span>
-                      ) : (
-                        <span className="text-[12px] tabular-nums font-semibold text-sky-800">
-                          {cloudKeys?.length ?? 0} / {capsFor(1).cloudSavePages} trang dùng thử
-                        </span>
-                      )}
-                    </div>
-                    {!hasCloudStorage && (
-                      <div className="h-1.5 rounded-full bg-sky-100 overflow-hidden">
-                        <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, capsFor(1).cloudSavePages > 0 ? ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100 : 100)}%` }} />
-                      </div>
-                    )}
-                    <p className="text-[11px] text-slate-600 leading-snug">
-                      {hasCloudStorage
-                        ? 'Tài khoản đã kích hoạt gói Lưu trữ bản dịch. Toàn bộ bản dịch, trang giữ định dạng và tóm tắt được đồng bộ vào tài khoản để mở lại trên mọi thiết bị.'
-                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${appSettings.pricing.storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSettings(false);
-                        setShowUpgradeModal(true);
-                      }}
-                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer shadow-sm"
-                    >
-                      {hasCloudStorage ? 'Xem bảng giá & Gia hạn lưu trữ' : 'Nâng cấp / Bật Lưu trữ bản dịch'}
-                    </button>
-                  </div>
-                )}
-
-                <div className="space-y-4 pt-4 border-t border-slate-100">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><ALargeSmall className="w-4 h-4" /></span>
-                      <label className="text-[13px] font-medium text-slate-800">
-                        Cỡ chữ bản dịch
-                      </label>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[10px] font-semibold text-slate-400">{fontSize}px</span>
-                      <input 
-                        type="range" 
-                        min="10" 
-                        max="24" 
-                        step="1"
-                        value={fontSize}
-                        onChange={(e) => setFontSize(Number(e.target.value))}
-                        className="w-24 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-4 pt-4 border-t border-slate-100">
+<div>
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><Cpu className="w-4 h-4" /></span>
@@ -7184,16 +6966,17 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="space-y-4 pt-4 border-t border-slate-100">
+                
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Zap className="w-4 h-4" /></span>
                       <label className="text-[13px] font-medium text-slate-800">
-                        Tự động dịch (Auto-Translate)
+                        Tự động dịch các trang kế tiếp
                       </label>
                     </div>
                     <button 
                       type="button"
+                      role="switch" aria-checked={autoTranslate} aria-label="Tự động dịch các trang kế tiếp"
                       onClick={toggleAutoTranslate}
                       className={cn(
                         "relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none cursor-pointer",
@@ -7207,7 +6990,70 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* Key Group Selector for Auto-Translate */}
+                  {autoTranslate && (
+                    <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] font-semibold text-slate-500">
+                          Số trang dịch trước (Buffer)
+                        </label>
+                        <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
+                          {autoTranslateLookAhead} trang
+                        </span>
+                      </div>
+                      <input 
+                        type="range"
+                        min="0"
+                        max="20"
+                        step="1"
+                        value={autoTranslateLookAhead}
+                        onChange={(e) => setAutoTranslateLookAhead(parseInt(e.target.value))}
+                        className="w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                      />
+                      <p className="text-[9px] text-slate-400 italic">
+                        * Tự động dịch trước các trang tiếp theo để trải nghiệm đọc mượt mà hơn.
+                      </p>
+                    </div>
+                  )}
+                    {/* v11.20: số luồng dịch cùng lúc (Level 1 trong giới hạn Quản trị đặt) */}
+                    {(
+                      <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-slate-800">Số luồng dịch cùng lúc</span>
+                          <span className="text-[11px] text-slate-500 tabular-nums">tối đa {levelCaps.maxThreads}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Số luồng dịch">
+                          {threadChoices.map(n => (
+                            <button key={n} type="button" role="radio" aria-checked={userThreads === n}
+                              onClick={() => changeUserThreads(n)}
+                              className={cn("h-8 min-w-[40px] px-2.5 rounded-lg text-xs font-medium border transition-colors tabular-nums",
+                                userThreads === n ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50")}>
+                              {n === 0 ? 'Tự động' : n}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-snug">Nhiều luồng dịch nhanh hơn nhưng key miễn phí dễ báo hết lượt. "Tự động" chọn theo số key đang có.{effectiveUserLevel >= 4 ? ' Khi dùng Proxy Engine / key hệ thống, số luồng theo cấu hình Proxy Engine.' : ''}</p>
+                      </div>
+                    )}
+<label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={textFirst}
+                      onChange={(e) => setTextFirst(e.target.checked)}
+                      className="mt-0.5 accent-indigo-600"
+                    />
+                    <span className="text-[11px] leading-snug text-slate-600">
+                      <span className="font-semibold text-slate-800 block">Dịch thường: ưu tiên lớp chữ (nhanh, ít token)</span>
+                      Trang PDF có chữ thật được dựng sẵn cấu trúc (tiêu đề, danh sách nhiều cấp, thứ tự cột) rồi chỉ gửi chữ cho AI dịch, không gửi ảnh. Trang scan, trang có bảng hoặc nhiều nhãn hình tự động dùng cách đọc ảnh.
+                    </span>
+                  </label>
+
+                  
+                </section>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">API key dùng để dịch</h4>
+                  </div>
+{/* Key Group Selector for Auto-Translate */}
                   <div className="space-y-2 bg-slate-50 p-3 rounded-2xl border border-slate-100">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
@@ -7238,24 +7084,16 @@ export default function App() {
                     )}
                   </div>
 
-                  <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/60 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={textFirst}
-                      onChange={(e) => setTextFirst(e.target.checked)}
-                      className="mt-0.5 accent-indigo-600"
-                    />
-                    <span className="text-[11px] leading-snug text-slate-600">
-                      <span className="font-semibold text-slate-800 block">Dịch thường: ưu tiên lớp chữ (nhanh, ít token)</span>
-                      Trang PDF có chữ thật được dựng sẵn cấu trúc (tiêu đề, danh sách nhiều cấp, thứ tự cột) rồi chỉ gửi chữ cho AI dịch, không gửi ảnh. Trang scan, trang có bảng hoặc nhiều nhãn hình tự động dùng cách đọc ảnh.
-                    </span>
-                  </label>
-
-                  {/* v9.4: Bảng thuật ngữ bắt buộc + bộ nhớ dịch */}
-                  <details className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 group">
-                    <summary className="cursor-pointer text-[11px] font-semibold text-slate-800 select-none">
-                      Bảng thuật ngữ y khoa bắt buộc (Anh = Việt)
-                    </summary>
+                  
+                </section>
+                </>)}
+                {settingsTab === 'glossary' && (<>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Bảng thuật ngữ bắt buộc</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">Dùng cho mọi tài liệu</p>
+                  </div>
+                  <div>
                     <p className="text-[10px] text-slate-500 leading-snug mt-2">
                       Mỗi dòng: <code>thuật ngữ tiếng Anh = cách dịch tiếng Việt</code>. Khi dịch (dịch thường và giữ định dạng), web chỉ gửi kèm những thuật ngữ có trong trang để AI dùng đúng và thống nhất trên mọi trang. Lưu trên máy này.
                     </p>
@@ -7297,8 +7135,15 @@ export default function App() {
                       >Xoá bộ nhớ dịch</button>
                     </div>
 
-                    {/* v11.4: bảng thuật ngữ riêng của tài liệu đang mở */}
-                    <div className="mt-4 pt-3 border-t border-slate-200">
+                    </div>
+
+                </section>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Thuật ngữ của tài liệu đang mở</h4>
+                  </div>
+{/* v11.4: bảng thuật ngữ riêng của tài liệu đang mở */}
+                    <div>
                       <div className="text-[11px] font-semibold text-slate-800">Thuật ngữ riêng của tài liệu này</div>
                       <p className="text-[10px] text-slate-500 leading-snug mt-1">
                         AI đọc lớp chữ cả sách (trên máy), lấy các cụm lặp lại và cho cách dịch chuẩn một lần (khoảng 1 lượt gọi AI). Mọi trang sau dùng đúng các cách dịch này, cả dịch thường lẫn giữ định dạng. Bảng chung ở trên luôn được ưu tiên. Lưu trên máy này.
@@ -7366,8 +7211,39 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* v11.4: kiểu đặt dấu thanh */}
-                    <div className="mt-4 pt-3 border-t border-slate-200">
+                    
+                </section>
+                </>)}
+                {settingsTab === 'display' && (<>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Hiển thị bản dịch</h4>
+                  </div>
+<div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><ALargeSmall className="w-4 h-4" /></span>
+                      <label className="text-[13px] font-medium text-slate-800">
+                        Cỡ chữ bản dịch
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[10px] font-semibold text-slate-400">{fontSize}px</span>
+                      <input 
+                        type="range" 
+                        min="10" 
+                        max="24" 
+                        step="1"
+                        value={fontSize}
+                        onChange={(e) => setFontSize(Number(e.target.value))}
+                        className="w-24 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* v11.4: kiểu đặt dấu thanh */}
+                    <div>
                       <div className="text-[11px] font-semibold text-slate-800">Kiểu đặt dấu thanh</div>
                       <select
                         value={viToneStyle}
@@ -7380,37 +7256,18 @@ export default function App() {
                       </select>
                       <p className="text-[10px] text-slate-500 leading-snug mt-1">Áp dụng cho bản dịch mới và khi dựng lại trang giữ định dạng đã lưu (không tốn token).</p>
                     </div>
-                  </details>
-
-                  {autoTranslate && (
-                    <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-semibold text-slate-500">
-                          Số trang dịch trước (Buffer)
-                        </label>
-                        <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
-                          {autoTranslateLookAhead} trang
-                        </span>
-                      </div>
-                      <input 
-                        type="range"
-                        min="0"
-                        max="20"
-                        step="1"
-                        value={autoTranslateLookAhead}
-                        onChange={(e) => setAutoTranslateLookAhead(parseInt(e.target.value))}
-                        className="w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                      />
-                      <p className="text-[9px] text-slate-400 italic">
-                        * Tự động dịch trước các trang tiếp theo để trải nghiệm đọc mượt mà hơn.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Bulk Translation Button with Confirmation */}
+                  
+                </section>
+                </>)}
+                {settingsTab === 'document' && pdfDoc && (<>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Dịch toàn bộ tài liệu</h4>
+                    <p className="text-xs text-slate-500 mt-0.5">{numPages} trang</p>
+                  </div>
+{/* Bulk Translation Button with Confirmation */}
                 {pdfDoc && (
-                  <div className="pt-4 border-t border-slate-100">
+                  <div>
                     {layoutBulkState.running && (
                       <div className="mb-3 p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-[10px] text-emerald-800 font-semibold flex items-center gap-2">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -7563,20 +7420,158 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="p-6 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
-                  <button 
-                    onClick={() => setShowSettings(false)}
-                    className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors shadow-lg"
-                  >
-                    Hoàn tất
-                  </button>
+                
+                </section>
+                </>)}
+                {settingsTab === 'account' && (<>
+                <section className="space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">Tài khoản</h4>
+                  </div>
+
+                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center overflow-hidden">
+                      {user ? (
+                        user.photoURL ? (
+                          <img 
+                            src={user.photoURL} 
+                            alt="Ảnh đại diện" 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="text-indigo-700 text-sm font-medium">{(user.displayName || user.email || 'M').trim().charAt(0).toUpperCase()}</span>
+                        )
+                      ) : (
+                        <UserIcon className="w-5 h-5 text-indigo-600" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">{user ? (user.displayName || user.email) : 'Khách'}</p>
+                      <p className="text-[10px] text-slate-500">{user ? `Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}` : 'Đăng nhập để lưu Key'}</p>
+                    </div>
+                  </div>
+                  {user ? (
+                    <div className="flex items-center gap-2">
+                      {isStaff && (
+                        <button 
+                          onClick={() => {
+                            setShowSettings(false);
+                            setShowAdminPanel(true);
+                            fetchAllUsers();
+                          }}
+                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-semibold hover:bg-amber-200 transition cursor-pointer"
+                        >
+                          Quản trị
+                        </button>
+                      )}
+                      <button aria-label="Đăng xuất" 
+                        onClick={handleLogout}
+                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer shadow-sm"
+                        title="Đăng xuất"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Đăng xuất</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button 
+                      onClick={() => {
+                        setShowSettings(false);
+                        setShowAuthModal(true);
+                      }}
+                      className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition shadow-md"
+                    >
+                      Đăng nhập
+                    </button>
+                  )}
                 </div>
+
+                
+                </section>
+{effectiveUserLevel < 2 && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Gauge className="w-4 h-4" /></span>
+                        <span className="text-[13px] font-medium text-slate-800 whitespace-nowrap">Hạn mức hôm nay (Level 1)</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 whitespace-nowrap">Trang · đặt lại lúc 0:00</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { label: 'Dịch thường', left: dailyQuota.normalRemaining, total: dailyQuota.normalLimit, bar: 'bg-indigo-600', text: 'text-indigo-700' },
+                        { label: 'Giữ định dạng', left: dailyQuota.layoutRemaining, total: dailyQuota.layoutLimit, bar: 'bg-teal-600', text: 'text-teal-700' },
+                        { label: 'Tóm tắt', left: dailyQuota.summaryRemaining, total: dailyQuota.summaryLimit, bar: 'bg-amber-500', text: 'text-amber-700' },
+                      ]).map(q => (
+                        <div key={q.label} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
+                          <div className="text-[11px] text-slate-500 truncate">{q.label}</div>
+                          <div className={`text-[15px] font-medium tabular-nums ${q.text}`}>{q.left}<span className="text-slate-400 text-[11px] font-normal"> / {q.total}</span></div>
+                          <div className="h-1 rounded-full bg-slate-100 overflow-hidden">
+                            <div className={`h-full rounded-full ${q.bar}`} style={{ width: `${Math.max(0, Math.min(100, q.total > 0 ? (Number(q.left) / q.total) * 100 : 0))}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {user && effectiveUserLevel < 5 && (
+                  <div className={cn(
+                    "rounded-2xl border p-4 space-y-2.5",
+                    hasCloudStorage ? "border-emerald-200 bg-emerald-50/50" : "border-sky-200 bg-sky-50/60"
+                  )}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Cloud className={cn("w-4 h-4", hasCloudStorage ? "text-emerald-600" : "text-sky-600")} />
+                        Lưu trữ bản dịch online
+                      </span>
+                      {hasCloudStorage ? (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                          Đang bật · {formatLevelExpiration(currentUserProfile?.cloudStorageExpiresAt).text}
+                        </span>
+                      ) : (
+                        <span className="text-[12px] tabular-nums font-semibold text-sky-800">
+                          {cloudKeys?.length ?? 0} / {capsFor(1).cloudSavePages} trang dùng thử
+                        </span>
+                      )}
+                    </div>
+                    {!hasCloudStorage && (
+                      <div className="h-1.5 rounded-full bg-sky-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, capsFor(1).cloudSavePages > 0 ? ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100 : 100)}%` }} />
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      {hasCloudStorage
+                        ? 'Tài khoản đã kích hoạt gói Lưu trữ bản dịch. Toàn bộ bản dịch, trang giữ định dạng và tóm tắt được đồng bộ vào tài khoản để mở lại trên mọi thiết bị.'
+                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${appSettings.pricing.storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettings(false);
+                        setShowUpgradeModal(true);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer shadow-sm"
+                    >
+                      {hasCloudStorage ? 'Xem bảng giá & Gia hạn lưu trữ' : 'Nâng cấp / Bật Lưu trữ bản dịch'}
+                    </button>
+                  </div>
+                )}
+
+                                </>)}
+                </div>
+              </div>
+              <div className="px-5 py-3 border-t border-slate-200 bg-white flex justify-end shrink-0">
+                <button onClick={() => setShowSettings(false)} className="h-10 px-6 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
+                  Xong
+                </button>
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-
       {/* API Keys Modal */}
       <AnimatePresence>
         {showApiSettings && (
@@ -7639,10 +7634,10 @@ export default function App() {
                         ? 'Key Google Gemini Miễn Phí (Gemini 3.1 Flash-Lite)'
                         : 'API Keys (Gemini Free & Đa Hệ Thống AI)'}
                     </label>
-                    {currentKeyRef.current?.split(',').length! > 1 && (
+                    {rotatingKeyCount > 1 && (
                       <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
                         <RefreshCcw className="w-2.5 h-2.5" />
-                        <span className="text-[8px] font-semibold">Luân phiên: BẬT ({currentKeyRef.current?.split(',').length})</span>
+                        <span className="text-[8px] font-semibold">Luân phiên: BẬT ({rotatingKeyCount})</span>
                       </div>
                     )}
                   </div>
@@ -8789,86 +8784,6 @@ export default function App() {
       )}
     </div>
     
-    {/* Share API Key Modal */}
-    <AnimatePresence>
-      {showShareKeyModal && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowShareKeyModal(null)}
-            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          />
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.9, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden p-8"
-          >
-            <div className="bg-indigo-50 w-16 h-16 rounded-2xl flex items-center justify-center mb-6 mx-auto">
-              <Share2 className="w-8 h-8 text-indigo-500" />
-            </div>
-            <h3 className="text-xl font-display font-semibold text-slate-800 mb-2 text-center">Chia sẻ API Key</h3>
-            <p className="text-slate-500 text-sm text-center mb-6">
-              Chia sẻ Key <span className="font-semibold text-slate-700">"{showShareKeyModal.name}"</span> với bác sĩ khác.
-            </p>
-            
-            <div className="space-y-4 mb-8">
-              <div>
-                <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Email người nhận</label>
-                <input 
-                  type="email" 
-                  placeholder="doctor@medical.com" 
-                  value={shareKeyEmail}
-                  onChange={(e) => setShareKeyEmail(e.target.value)}
-                  autoFocus
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleShareKey(); }}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm font-medium"
-                />
-                {(() => {
-                const live = userKeys.find(k => k.id === showShareKeyModal.id) || showShareKeyModal;
-                const shared: string[] = live.sharedWith || [];
-                if (!shared.length) return null;
-                return (
-                  <div className="mt-3">
-                    <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Đang chia sẻ với ({shared.length})</label>
-                    <div className="max-h-40 overflow-auto space-y-1.5">
-                      {shared.map(email => (
-                        <div key={email} className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 rounded-xl border border-slate-100">
-                          <span className="text-xs text-slate-600 truncate">{email}</span>
-                          <button onClick={() => handleUnshareKey(email)}
-                            className="text-[10px] font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg shrink-0">Thu hồi</button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button 
-                onClick={() => setShowShareKeyModal(null)}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 transition-colors"
-              >
-                Hủy
-              </button>
-              <button 
-                onClick={handleShareKey}
-                disabled={isSharingKey || !shareKeyEmail.trim()}
-                className="flex-1 px-6 py-3 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {isSharingKey && <Loader2 className="w-4 h-4 animate-spin" />}
-                Chia sẻ ngay
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
-
     {/* Rename API Key Modal */}
     <AnimatePresence>
       {showRenameKeyModal && (

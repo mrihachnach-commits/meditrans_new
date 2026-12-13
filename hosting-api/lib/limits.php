@@ -27,8 +27,8 @@ function storage_forget(PDO $db, string $uid): void {
 /** Hạn mức dung lượng lưu: Quản trị (Level 5+) = không giới hạn; bật gói Lưu trữ = 2000 MB (hoặc 0 theo config); dùng thử = 50 MB */
 function storage_limit_bytes(array $cfg, array $me, string $owner): int {
   if ($owner !== $me['uid'] || $me['level'] >= 5) return 0;
-  if (!empty($me['storage'])) return 2000 * 1048576;
-  $map = $cfg['storage_quota_mb'] ?? [1 => 50, 2 => 50, 3 => 50, 4 => 50, 5 => 0];
+  if (!empty($me['storage'])) { $pk = (int)($cfg['storage_package_mb'] ?? 2000); return $pk > 0 ? $pk * 1048576 : 0; }
+  $map = $cfg['storage_quota_mb'] ?? [1 => 50, 2 => 50, 3 => 50, 4 => 50, 5 => 0, 6 => 0];
   $mb = (int)($map[$me['level']] ?? 50);
   return $mb > 0 ? $mb * 1048576 : 0;
 }

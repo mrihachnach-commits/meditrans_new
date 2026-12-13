@@ -1,7 +1,7 @@
 <?php
 // Kiểm thử v11.15: tài liệu, thư mục, chia sẻ, cài đặt
 require __DIR__ . '/t_helpers.php';
-$u1=tok('u1','u1@x.vn'); $u2=tok('u2','u2@x.vn'); $u1unv=tok('u1','u1@x.vn',false); $adm=tok('adm','adm@x.vn'); $dep=tok('dep','dep@x.vn'); $ub=tok('ub','ub@x.vn');
+$u1=tok('u1','u1@x.vn'); $u2=tok('u2','u2@x.vn'); $u1unv=tok('u1','u1@x.vn',false); $adm=tok('adm','adm@x.vn'); $dep=tok('dep','dep@x.vn'); $ub=tok('ub','ub@x.vn'); $u4=tok('u4','u4@x.vn');
 $u3=tok('u3','u3@x.vn'); $u3unv=tok('u3','u3@x.vn',false);
 
 // Thư mục
@@ -16,7 +16,8 @@ ok('chuyển thư mục vào con của nó → 400', call($u1,['action'=>'folder
 ok('chuyển vào chính nó → 400', call($u1,['action'=>'folderUpdate','id'=>$fA,'parentId'=>$fA])[0]===400);
 ok('người khác đổi tên thư mục → 404', call($u2,['action'=>'folderUpdate','id'=>$fA,'name'=>'hack'])[0]===404);
 ok('u2 giả ownerId → 403', call($u2,['action'=>'folderUpdate','ownerId'=>'u1','id'=>$fA,'name'=>'hack'])[0]===403);
-ok('Level 4 giả ownerId → 403', call($dep,['action'=>'docsList','ownerId'=>'u1','folderId'=>null])[0]===403);
+ok('Level 4 (Doanh nghiệp) giả ownerId → 403', call($u4,['action'=>'docsList','ownerId'=>'u1','folderId'=>null])[0]===403);
+ok('Quản trị (Level 5, vai trò deputy) xem được tài liệu người khác', call($dep,['action'=>'docsList','ownerId'=>'u1','folderId'=>null])[0]===200);
 
 // Tài liệu
 [$c,$r]=call($u1,['action'=>'docCreate','name'=>'Hướng dẫn ATA 2025.pdf','folderId'=>$fA,'driveFileId'=>'1AbC_d-9','downloadUrl'=>'https://drive.google.com/file/d/1AbC/view','size'=>123456,'type'=>'application/pdf']);
@@ -84,14 +85,15 @@ ok('sau xoá: không còn trong danh sách, chia sẻ, bản dịch', count(call
 $cfgOk=['provider'=>'shopaikey','baseUrl'=>'https://api.shopaikey.com/v1','modelNormal'=>'gpt-4o-mini','modelDeep'=>'','modelLayout'=>'','modelOcr'=>'','modelReview'=>'','maxConcurrent'=>8];
 ok('Level 1 không lưu cấu hình → 403', call($u1,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk])[0]===403);
 ok('Level 3 hết hạn = Level 1 → 403', call($u3,['action'=>'settingGet','id'=>'proxyEngine'])[0]===403);
-ok('Level 2 chưa có cấu hình → null', call($u2,['action'=>'settingGet','id'=>'proxyEngine'])[1]===['data'=>null]);
-[$c,$r]=call($u2,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk]);
-ok('Level 2 lưu cấu hình', $c===200 && $r['data']['maxConcurrent']===8 && isset($r['data']['updatedAt']), $r);
-ok('đọc lại cấu hình', call($u2,['action'=>'settingGet','id'=>'proxyEngine'])[1]['data']['modelNormal']==='gpt-4o-mini');
-ok('baseUrl lạ → 400', call($u2,['action'=>'settingSet','id'=>'proxyEngine','data'=>['baseUrl'=>'ftp://x']+$cfgOk])[0]===400);
-ok('maxConcurrent 500 → 400', call($u2,['action'=>'settingSet','id'=>'proxyEngine','data'=>['maxConcurrent'=>500]+$cfgOk])[0]===400);
-ok('setting lạ → 400', call($u2,['action'=>'settingGet','id'=>'other'])[0]===400);
-ok('quản trị viên phụ (L4) lưu được', call($dep,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk])[0]===200);
+ok('Level 2 → 403 (từ v11.19 máy dịch riêng dành cho Level 4)', call($u2,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk])[0]===403);
+ok('Level 4 chưa có cấu hình → null', call($u4,['action'=>'settingGet','id'=>'proxyEngine'])[1]===['data'=>null]);
+[$c,$r]=call($u4,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk]);
+ok('Level 4 lưu cấu hình', $c===200 && $r['data']['maxConcurrent']===8 && isset($r['data']['updatedAt']), $r);
+ok('đọc lại cấu hình', call($u4,['action'=>'settingGet','id'=>'proxyEngine'])[1]['data']['modelNormal']==='gpt-4o-mini');
+ok('baseUrl lạ → 400', call($u4,['action'=>'settingSet','id'=>'proxyEngine','data'=>['baseUrl'=>'ftp://x']+$cfgOk])[0]===400);
+ok('maxConcurrent 500 → 400', call($u4,['action'=>'settingSet','id'=>'proxyEngine','data'=>['maxConcurrent'=>500]+$cfgOk])[0]===400);
+ok('setting lạ → 400', call($u4,['action'=>'settingGet','id'=>'other'])[0]===400);
+ok('Quản trị (L5) lưu được', call($dep,['action'=>'settingSet','id'=>'proxyEngine','data'=>$cfgOk])[0]===200);
 
 // Tiêm SQL / mã lạ
 ok("id tiêm SQL → 400", call($u1,['action'=>'docUpdate','id'=>"x' OR '1'='1",'name'=>'a'])[0]===400);
@@ -103,5 +105,5 @@ call(null,['action'=>'purgeUser','uid'=>'u1'],["X-Purge-Secret: $S"]);
 [$c,$r]=call($u1,['action'=>'docsList','folderId'=>null]);
 ok('purgeUser xoá tài liệu + thư mục', count($r['documents'])===0 && count($r['folders'])===0 && count(call($u1,['action'=>'foldersAll'])[1]['folders'])===0, $r);
 call(null,['action'=>'purgeAll'],["X-Purge-Secret: $S"]);
-ok('purgeAll xoá cài đặt', call($u2,['action'=>'settingGet','id'=>'proxyEngine'])[1]['data']===null);
+ok('purgeAll xoá cài đặt', call($u4,['action'=>'settingGet','id'=>'proxyEngine'])[1]['data']===null);
 echo $fail ? "\n$fail LỖI\n" : "\nTẤT CẢ ĐẠT\n";

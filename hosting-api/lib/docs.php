@@ -10,6 +10,7 @@
  *   foldersAll   { }                             → { folders }               (mọi thư mục của mình, theo tên)
  *   sharedList   { }                             → { documents }             (tài liệu người khác chia sẻ cho mình)
  *   docGet       { ownerId, docId }              → { document }
+ *   docFindByDrive { driveFileId }               → { document | null }  (v11.20: tài liệu của chính mình gắn với tệp Drive)
  *   docCreate    { name, folderId, driveFileId?, token?, downloadUrl, size, type, clonedFrom? } → { document }
  *   docUpdate    { id, ownerId?, name?, folderId? }       → { document }
  *   docShare     { id, email }                   → { status: added|exists|limit, document }
@@ -150,7 +151,7 @@ function dx_proxy_config($data): array {
 function docs_handle(PDO $db, array $cfg, array $me, string $action, array $b): void {
   $db->exec("SET time_zone = '+00:00'");
   // v11.18: giới hạn số lần ghi mỗi phút (tạo/sửa/xoá tài liệu, thư mục, chia sẻ, cài đặt)
-  if (!in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'settingGet'], true)) write_rate_check($db, $cfg, $me);
+  if (!in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'docFindByDrive', 'settingGet'], true)) write_rate_check($db, $cfg, $me);
 
   switch ($action) {
     case 'docsList': {
@@ -185,6 +186,15 @@ function docs_handle(PDO $db, array $cfg, array $me, string $action, array $b): 
       if (!can_read_doc($db, $cfg, $me, $owner, $id)) throw new ApiError(403, 'Bạn không có quyền xem tài liệu này.');
       $r = dx_get_doc($db, $owner, $id);
       respond(200, ['document' => dx_doc_row($db, $r, $owner === $me['uid'] || $me['level'] >= 5)]);
+    }
+
+    case 'docFindByDrive': {
+      $drive = dx_str($b, 'driveFileId', 128, '/^[A-Za-z0-9_\-]+$/');
+      if ($drive === null || $drive === '') throw new ApiError(400, 'Thiếu mã tệp Drive.');
+      $st = $db->prepare('SELECT * FROM mt_documents WHERE owner_id = ? AND drive_file_id = ? ORDER BY created_at DESC LIMIT 1');
+      $st->execute([$me['uid'], $drive]);
+      $r = $st->fetch(PDO::FETCH_ASSOC);
+      respond(200, ['document' => $r ? dx_doc_row($db, $r, true) : null]);
     }
 
     case 'docCreate': {

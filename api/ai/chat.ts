@@ -130,6 +130,10 @@ export default async function handler(req: any, res: any) {
     }
   } catch (e: any) {
     console.error("[api/ai/chat] Error reading user doc:", e.message);
+    // v11.20: không đọc được hồ sơ (mạng, hết hạn mức Firestore) → 503, không trả nhầm "chưa đủ Level 2"
+    if (!isPrimaryAdmin) {
+      return res.status(503).json({ error: "Tạm thời không kiểm tra được cấp tài khoản (Firebase không phản hồi). Vui lòng thử lại sau ít phút." });
+    }
   }
 
   if (isPrimaryAdmin) {
@@ -244,7 +248,9 @@ export default async function handler(req: any, res: any) {
   // Chưa gọi được nhà cung cấp → không tính token; luồng bắt đầu → coi như đã tốn phần vào cho tới khi biết số thật
   usage = { input: 0, output: 0 };
   // 5. Execute Upstream Request with Key Rotation
-  const defaultBaseUrl = (process.env.SYSTEM_AI_BASE_URL || "https://api.shopaikey.com/v1").replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  // v11.20: không còn cổng cứng — chỉ dùng SYSTEM_AI_BASE_URL nếu quản trị viên đặt (đúng mô tả .env.example)
+  const envBase = String(process.env.SYSTEM_AI_BASE_URL || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  const defaultBaseUrl = envBase && isSafeBaseUrl(envBase) ? envBase : "";
   // Mỗi key hệ thống có thể thuộc nhà cung cấp khác nhau (ShopAIKey/OpenRouter/Coarena/OpenAI/custom):
   // trường tuỳ chọn `baseUrl` trên tài liệu key quyết định điểm gọi; để trống thì dùng mặc định của máy chủ.
   const resolveKeyBaseUrl = (keyObj: any): string => {
@@ -286,6 +292,7 @@ export default async function handler(req: any, res: any) {
     const maskedKey = apiKey.length >= 4 ? `...${apiKey.slice(-4)}` : "...";
 
     const keyBaseUrl = resolveKeyBaseUrl(keyObj);
+    if (!keyBaseUrl) { console.warn(`[api/ai/chat] Key ${maskedKey} chưa có nhà cung cấp / Base URL — bỏ qua`); continue; }
     const targetUrl = `${keyBaseUrl}/chat/completions`;
     try {
       const upstreamRes = await fetch(targetUrl, {

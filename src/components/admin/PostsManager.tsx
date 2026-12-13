@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText, Database } from 'lucide-react';
+import { askConfirm } from '../ConfirmDialog';
 
 /**
  * Trang quản lý bài viết (/bai-viet/). Bài lưu ở Firestore qua /api/admin/posts; trang công khai là HTML tĩnh
@@ -149,7 +150,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   };
 
   const toggleDelete = async (p: PostRow, del: boolean) => {
-    if (del && !window.confirm(`Ẩn bài "${p.title}" khỏi trang web? Có thể khôi phục lại sau.`)) return;
+    if (del && !await askConfirm(`Ẩn bài "${p.title}" khỏi trang web? Có thể khôi phục lại sau.`)) return;
     setBusy('delete');
     try {
       await api('POST', { action: del ? 'delete' : 'restore', slug: p.slug });

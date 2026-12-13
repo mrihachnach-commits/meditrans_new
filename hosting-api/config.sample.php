@@ -42,7 +42,8 @@ return [
   'max_summary_bytes'  => 1000000,
   'cache_seconds'      => 300,        // bộ đệm Level / quyền đọc lấy từ Firebase
   // v11.18: dung lượng lưu tối đa mỗi tài khoản (MB) theo Level — chống một tài khoản làm đầy ổ đĩa hosting. 0 = không giới hạn.
-  'storage_quota_mb'   => [1 => 50, 2 => 500, 3 => 2000, 4 => 0, 5 => 0],
+  'storage_quota_mb'   => [1 => 50, 2 => 50, 3 => 50, 4 => 50, 5 => 0, 6 => 0], // MB khi CHƯA mua gói Lưu trữ (0 = không giới hạn)
+  'storage_package_mb' => 2000,      // v11.20: MB cho tài khoản đã mua gói Lưu trữ bản dịch (0 = không giới hạn)
   // v11.18: số lần lưu tối đa mỗi phút / tài khoản (bản dịch, tài liệu, chia sẻ…). Quản trị viên không bị giới hạn.
   'writes_per_minute'  => 120,
 ];

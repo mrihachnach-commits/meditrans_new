@@ -239,9 +239,14 @@ export function useDailyUsage(userId: string | undefined, effectiveUserLevel: nu
     const handleUpdate = () => setQuota(getRemainingDailyQuota(userId, effectiveUserLevel));
     window.addEventListener('mediTrans_usage_updated', handleUpdate);
     window.addEventListener(APP_SETTINGS_UPDATED_EVENT, handleUpdate);
-    const now = new Date();
-    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-    const timer = setTimeout(handleUpdate, Math.max(1000, midnight.getTime() - now.getTime()));
+    // v11.20: hẹn lại mỗi nửa đêm (tab mở qua nhiều ngày vẫn tự làm mới hạn mức)
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+      timer = setTimeout(() => { handleUpdate(); schedule(); }, Math.max(1000, midnight.getTime() - now.getTime()));
+    };
+    schedule();
     return () => {
       window.removeEventListener('mediTrans_usage_updated', handleUpdate);
       window.removeEventListener(APP_SETTINGS_UPDATED_EVENT, handleUpdate);

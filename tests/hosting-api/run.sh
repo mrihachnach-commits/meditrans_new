@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 DB_HOST="${MT_DB_HOST:-127.0.0.1}"; DB_NAME="${MT_DB_NAME:-mtapi}"; DB_USER="${MT_DB_USER:-mt}"; DB_PASS="${MT_DB_PASS:-mtpass}"
 RUN=.run
 mkdir -p "$RUN"
-rm -rf "$RUN/api" "$RUN/appcheck.log" "$RUN/fs.log" && cp -r ../../hosting-api "$RUN/api"
+rm -rf "$RUN/api" "$RUN/appcheck.log" "$RUN/fs.log" "$RUN/uf_deny" && cp -r ../../hosting-api "$RUN/api"
 # Khoá ký token giả (thay cho khoá của Google) + chứng chỉ tương ứng
 if [ ! -f "$RUN/key.pem" ]; then
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUN/key.pem" -out "$RUN/cert.pem" -days 3650 -subj "/CN=test" 2>/dev/null
@@ -29,7 +29,7 @@ trap 'kill $API $FS 2>/dev/null || true' EXIT
 sleep 1
 export MT_DB_HOST="$DB_HOST" MT_DB_NAME="$DB_NAME" MT_DB_USER="$DB_USER" MT_DB_PASS="$DB_PASS"
 FAIL=0
-for f in t.php t2.php t3.php t4.php; do
+for f in t.php t2.php t3.php t4.php t5.php; do
   echo "== $f"
   php "$f" | tee "$RUN/$f.out" | grep -v '^PASS' || true
   grep -q 'TẤT CẢ ĐẠT' "$RUN/$f.out" || FAIL=1

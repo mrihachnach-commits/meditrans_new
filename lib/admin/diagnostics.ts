@@ -66,8 +66,10 @@ export default async function handler(req: CustomRequest, res: any) {
       if (body.action === "purgeOrphan") {
         const uid = String(body.uid || "");
         if (!UID_RE.test(uid)) return res.status(400).json({ error: "Mã tài khoản không hợp lệ." });
+        const app = getAdminApp();
+        if (!app) return res.status(503).json({ error: "Máy chủ chưa cấu hình Firebase Admin (FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY)." });
         try {
-          await getAuth(getAdminApp()).getUser(uid);
+          await getAuth(app).getUser(uid);
           return res.status(409).json({ error: "Tài khoản này vẫn còn trên Firebase — không xoá dữ liệu." });
         } catch (e: any) {
           if (e?.code !== "auth/user-not-found") return res.status(502).json({ error: "Không kiểm tra được tài khoản trên Firebase, thử lại sau." });
@@ -131,10 +133,11 @@ export default async function handler(req: CustomRequest, res: any) {
     // ---- Đồng bộ: dữ liệu MySQL của tài khoản đã bị xoá trên Firebase ----
     const sync: any = { checked: 0, orphans: [] as Array<{ uid: string; rows: number }> };
     const owners: Array<{ uid: string; rows: number }> = Array.isArray(my.diag?.owners) ? my.diag.owners : [];
+    sync.total = owners.length;
     if (owners.length && adminApp && results.env.HAS_ADMIN_KEYS) {
       try {
         const auth = getAuth(adminApp);
-        for (let i = 0; i < owners.length && i < 2000; i += 100) {
+        for (let i = 0; i < owners.length && i < 20000; i += 100) { // v11.20: tới 20.000 tài khoản (trước 2.000)
           const chunk = owners.slice(i, i + 100).filter((o) => UID_RE.test(o.uid));
           const got = await auth.getUsers(chunk.map((o) => ({ uid: o.uid })));
           const missing = new Set(got.notFound.map((x: any) => x.uid));

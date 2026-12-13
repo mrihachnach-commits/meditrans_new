@@ -441,7 +441,7 @@ service cloud.firestore {
     }
 
     match /blacklist/{email} {
-      allow get: if isSignedIn() && (('email' in request.auth.token && request.auth.token.email == email) || isAdmin());
+      allow get: if isSignedIn() && (('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == email) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidBlacklist(incoming());
       allow delete: if isAdmin();

@@ -1260,7 +1260,7 @@ export class GeminiService implements TranslationService {
 
   /**
    * Kiểm tra key còn dùng được không (để đánh dấu "error" trong kho key).
-   * - Key Google Gemini miễn phí (mọi tiền tố): thử qua /api/ai/gemini (Gemini 4 Hydrogen).
+   * - Key Google Gemini miễn phí (mọi tiền tố): thử qua /api/ai/gemini (Gemini 3.1 Flash-Lite).
    * - Key Proxy: chỉ bị từ chối (401/403) mới đánh dấu hỏng; hết lượt (429) / bận (5xx) / mạng vẫn coi là tốt.
    */
   public async testSingleKey(key: string): Promise<boolean> {
@@ -1834,8 +1834,8 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
   private async callJsonWithModel(systemInstruction: string, prompt: string, model: string, signal?: AbortSignal, maxTokens = 8192): Promise<string> {
     const MAX_RETRIES = 4;
     let retryCount = 0;
-    // key Google: model GPT không dùng được → gemini-2.5-flash (mạnh hơn bản lite dùng để dịch)
-    const googleName = /^gemini-/i.test(model) ? model : 'gemini-2.5-flash';
+    // v11.20: key Google luôn chạy qua máy chủ /api/ai/gemini với model cố định (GEMINI_FREE_MODEL) — ghi log/xử lý lỗi đúng tên đó
+    const googleName = GeminiService.GEMINI_FREE_MODEL;
     while (retryCount <= MAX_RETRIES) {
       if (signal?.aborted) throw new Error('Translation aborted');
       let ai: any, key: string;

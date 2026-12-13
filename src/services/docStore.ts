@@ -30,6 +30,8 @@ export const listDocs = (folderId: string | null) =>
   call<{ folders: StoredFolder[]; documents: StoredDoc[] }>('docsList', { folderId });
 export const listAllFolders = async () => (await call<{ folders: StoredFolder[] }>('foldersAll')).folders;
 export const listSharedDocs = async () => (await call<{ documents: StoredDoc[] }>('sharedList')).documents;
+/** v11.20: tài liệu của chính mình đã gắn với tệp Google Drive này (mở từ Drive vẫn lưu/tải bản dịch trên tài khoản) */
+export const findDocByDrive = async (driveFileId: string) => (await call<{ document: StoredDoc | null }>('docFindByDrive', { driveFileId })).document;
 export const getStoredDoc = async (ownerId: string, docId: string) => (await call<{ document: StoredDoc }>('docGet', { ownerId, docId })).document;
 
 export async function createDoc(d: {

@@ -2,7 +2,8 @@
  * v11.13: Lưu bản dịch trên MySQL (hosting PHP) thay cho Firestore.
  *
  * Bật bằng biến môi trường lúc build: VITE_TRANSLATION_API_URL = https://api.medtran.top/index.php
- * Không đặt biến → web dùng Firestore như trước (không đổi gì).
+ * Không đặt biến: trên *.medtran.top tự dùng https://api.medtran.top/index.php; nơi khác (bản xem trước AI Studio,
+ * máy cá nhân) chỉ lưu trên máy — Firestore rules đã chặn ghi các nhánh này từ v11.18.
  *
  * Chuyển sang MySQL: bản dịch từng trang, bản dịch giữ định dạng, tóm tắt, suất lưu online Level 1,
  * số trang đã dùng mỗi ngày; v11.15: tài liệu, thư mục, chia sẻ, cài đặt (src/services/docStore.ts). Giữ ở Firebase: đăng nhập, hồ sơ/Level, key.
@@ -10,8 +11,16 @@
  */
 import { auth, getAppCheckTokenSafe } from '../firebase';
 import type { LayoutPair } from './layoutTranslationService';
+import { enqueue, setOutboxSender } from './syncOutbox';
 
-export const TRANSLATION_API_URL: string = String((import.meta as any).env?.VITE_TRANSLATION_API_URL || '').trim();
+// v11.20: thiếu biến lúc build mà đang chạy trên tên miền MedTran → dùng máy chủ mặc định, không rơi về Firestore
+// (Firestore rules đã chặn ghi các nhánh này từ v11.18 → nếu rơi về sẽ lỗi "Missing or insufficient permissions").
+const DEFAULT_TRANSLATION_API_URL = 'https://api.medtran.top/index.php';
+const onMedTranHost = (): boolean => {
+  try { return /(^|\.)medtran\.top$/i.test(window.location.hostname); } catch { return false; }
+};
+export const TRANSLATION_API_URL: string =
+  String((import.meta as any).env?.VITE_TRANSLATION_API_URL || '').trim() || (onMedTranHost() ? DEFAULT_TRANSLATION_API_URL : '');
 export const isMysqlStore = (): boolean => /^https?:\/\//.test(TRANSLATION_API_URL);
 
 export class TranslationApiError extends Error {
@@ -27,13 +36,12 @@ function reportMysql(status: number, action: string, message: string) {
 }
 
 /** v11.16: lưu lỗi tạm thời (mất mạng, 5xx) → đưa vào hàng đợi "chưa tải lên" để tự gửi lại */
-async function queueOnFailure<T>(fn: () => Promise<T>, item: () => Parameters<typeof import('./syncOutbox').enqueue>[0], opts?: { noQueue?: boolean }): Promise<T> {
+async function queueOnFailure<T>(fn: () => Promise<T>, item: () => Parameters<typeof enqueue>[0], opts?: { noQueue?: boolean }): Promise<T> {
   try { return await fn(); }
   catch (e: any) {
     const status = Number(e?.status) || 0;
     if (!opts?.noQueue && (status === 0 || status === 408 || status === 429 || status >= 500)) {
-      const m = await import('./syncOutbox');
-      await m.enqueue({ ...item(), lastError: String(e?.message || e) });
+      await enqueue({ ...item(), lastError: String(e?.message || e) });
       try {
         window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind: 'sync', code: String(status), message: 'Chưa tải lên được, đã đưa vào hàng đợi', path: item().key } }));
       } catch { /* */ }
@@ -180,3 +188,10 @@ export async function clearUserPermissionCache(uid: string): Promise<void> {
   if (!isMysqlStore()) return;
   try { await call('clearUserCache', { uid }); } catch (e) { console.warn('[MySQL] Không xoá được bộ đệm quyền:', e); }
 }
+
+// v11.20: đăng ký hàm gửi cho hàng đợi "chưa tải lên" (gửi lại thì không đưa vào hàng đợi lần nữa)
+setOutboxSender({
+  savePage: (o, d, p, c) => savePageRemote(o, d, p, c, { noQueue: true }),
+  saveLayout: (o, d, p, pairs) => saveLayoutRemote(o, d, p, pairs, { noQueue: true }),
+  saveSummary: (o, d, c, t, r) => saveSummaryRemote(o, d, c, t, r, { noQueue: true }),
+});

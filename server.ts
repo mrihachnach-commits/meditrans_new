@@ -94,6 +94,8 @@ async function start() {
     // v11.12.1: phục vụ trang tĩnh trong public/ (bài viết, Nâng cấp, Liên hệ, tác giả…) kể cả đường dẫn thư mục
     // "/bai-viet/" → public/bai-viet/index.html. Không có bước này Vite dev trả trang chủ cho mọi thư mục.
     app.use(express.static(path.join(process.cwd(), "public"), { index: "index.html", redirect: true }));
+    // v11.20: "/app" (không có / cuối) → "/app/" như bản production, tránh trả nhầm trang giới thiệu
+    app.get("/app", (req, res) => res.redirect(301, "/app/" + (req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "")));
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",

@@ -119,3 +119,10 @@ hosting là nơi duy nhất có dữ liệu này.
 - Bản dịch cũ đang nằm trên Firestore **không tự chuyển** sang MySQL (sau Đặt lại hệ thống thì gần như không còn).
 - Khi hosting không truy cập được, web báo "chưa tải được bản dịch đã lưu"; bản dịch trên máy người dùng vẫn dùng được.
 - Muốn quay lại Firestore: xoá biến `VITE_TRANSLATION_API_URL` trên Vercel và Redeploy.
+
+## Cập nhật lên v11.20
+
+1. Tải `hosting-api-v11.20.zip` lên thư mục API trên hosting (ghi đè; không có `config.php`, cấu hình của anh giữ nguyên).
+2. phpMyAdmin → chọn database → tab **SQL** → dán nội dung `nang-cap-v11.20.sql` → **Go** (một lần; chạy lại không sao).
+3. Tuỳ chọn, thêm vào cấu hình: `'storage_package_mb' => 2000,` (MB cho tài khoản đã mua gói Lưu trữ; 0 = không giới hạn).
+4. Trang Quản trị → Kiểm tra hệ thống: không còn cảnh báo "chưa nâng cấp v11.20".

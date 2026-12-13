@@ -411,7 +411,8 @@ export function SynthesisReportViewer({
             ) : (
               <div className="space-y-3">
                 {filteredGroups
-                  .filter((_, idx) => selectedGroupIndex === 'all' || selectedGroupIndex === idx)
+                  // v11.20: so theo id (chỉ số chọn thuộc mảng gốc, danh sách đang lọc theo ô tìm kiếm)
+                  .filter(g => selectedGroupIndex === 'all' || g.id === parsed.groupReports[selectedGroupIndex]?.id)
                   .map((group) => {
                     const isExpanded = expandedAccordions[group.id] ?? true;
                     return (
@@ -492,7 +493,7 @@ export function SynthesisReportViewer({
             ) : (
               <div className="space-y-3">
                 {filteredChunks
-                  .filter((_, idx) => selectedChunkIndex === 'all' || selectedChunkIndex === idx)
+                  .filter(c => selectedChunkIndex === 'all' || c.id === parsed.chunkSummaries[selectedChunkIndex]?.id)
                   .map((chunk) => {
                     const isExpanded = expandedAccordions[chunk.id] ?? true;
                     return (
