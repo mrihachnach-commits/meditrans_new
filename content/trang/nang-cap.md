@@ -1,31 +1,28 @@
 ---
-title: Nâng cấp tài khoản MedTran: Level 2 và Level 3
-description: So sánh các cấp tài khoản MedTran và cách nâng cấp lên Level 2, Level 3 để dịch không giới hạn, dùng nhiều key và lưu toàn bộ bản dịch.
+title: Nâng cấp tài khoản MedTran & Lưu trữ bản dịch
+description: Chuyển khoản QR nâng cấp Level 2, Level 3, gói Lưu trữ bản dịch online và liên hệ gói Doanh nghiệp Level 4.
 ---
 
-## Các cấp tài khoản
+## So sánh nhanh các cấp (Level 1–4)
 
-| Tính năng | Level 1 · Thành viên | Level 2 · Thành viên trung bình | Level 3 · Thành viên cao cấp |
-| --- | --- | --- | --- |
-| Giá | Miễn phí | Liên hệ | Liên hệ |
-| Dịch thường mỗi ngày | 100 trang | Không giới hạn | Không giới hạn |
-| Dịch giữ định dạng mỗi ngày | 20 trang | Không giới hạn | Không giới hạn |
-| Tóm tắt mỗi ngày | 20 trang | Không giới hạn | Không giới hạn |
-| Key Google Gemini | 1 key | Nhiều key, tự đổi key khi hết lượt | Nhiều key, tự đổi key khi hết lượt |
-| Key hệ thống MedTran | Không | Có | Có |
-| Key của hệ thống AI khác (OpenRouter, OpenAI…) | Không | Không | Có, thêm hàng loạt |
-| Số luồng dịch | 2 | Tuỳ chỉnh | Tuỳ chỉnh |
-| Lưu bản dịch online | 5 trang | Toàn bộ | Toàn bộ |
+| Tính năng | Level 1 · Thành viên | Level 2 · Cơ bản (1 Key) | Level 3 · Nâng cao | Level 4 · Doanh nghiệp |
+| --- | --- | --- | --- | --- |
+| Giá (1T / 3T / 1N) | Miễn phí | 29.000đ / 79.000đ / 269.000đ | 59.000đ / 159.000đ / 529.000đ | [Liên hệ](/lien-he/) |
+| Lượt dịch &amp; tóm tắt / ngày | 100 thường · 20 giữ ĐD · 20 tóm tắt | Không giới hạn | Không giới hạn | Không giới hạn |
+| Key Gemini Free | 1 key | 1 key (như Level 1) | Nhiều key, tự đảo &amp; thêm hàng loạt | Nhiều key |
+| Đa hệ thống AI &amp; Proxy | Không | Không | Không | Có + Kho Key MedTran |
+| Số luồng xử lý | 3 luồng | 3 luồng | Tối đa 6 luồng | Tối đa 64 luồng |
 
-## Cách nâng cấp
+> **Lưu ý Level 2 &amp; Level 3:** MedTran không giới hạn lượt dịch/ngày, nhưng sản lượng thực tế **phụ thuộc hạn mức token miễn phí do Google cấp cho Key Gemini của bạn**. **Level 4 Doanh nghiệp** chỉ tiếp nhận qua [trang Liên hệ](/lien-he/). (Level 5–6 là tài khoản Quản trị nội bộ.)
 
-1. Đăng nhập [ứng dụng MedTran](/app/) ít nhất một lần để tạo tài khoản.
-2. Gửi yêu cầu qua [trang Liên hệ](/lien-he/) hoặc email lienhe@medtran.top, ghi rõ **email tài khoản** và **cấp muốn nâng** (Level 2 hoặc Level 3).
-3. MedTran gửi thông tin thanh toán và thời hạn sử dụng.
-4. Sau khi xác nhận thanh toán, tài khoản được nâng cấp. Đăng xuất rồi đăng nhập lại để thấy cấp mới.
+## Gói Lưu trữ bản dịch online (tách riêng)
 
-## Câu hỏi thường gặp
+Áp dụng kèm với mọi tài khoản Level 1–4 để đồng bộ toàn bộ bản dịch, trang giữ định dạng &amp; tóm tắt trên nhiều thiết bị (thay cho mức dùng thử 5 trang):
 
-**Hết hạn thì sao?** Tài khoản trở về Level 1. Bản dịch đã lưu online vẫn còn và xem được.
+- **1 tháng:** 49.000đ · **3 tháng:** 129.000đ · **1 năm:** 449.000đ
 
-**Có dùng thử Level 2 không?** Liên hệ để được hỗ trợ dùng thử khi có chương trình.
+## Kích hoạt nhanh trong 3 bước
+
+1. Đăng nhập [ứng dụng MedTran](/app/) bằng Google để tạo tài khoản.
+2. Quét mã QR phía trên hoặc chuyển khoản đúng nội dung **kèm email tài khoản**.
+3. Gửi xác nhận qua [trang Liên hệ](/lien-he/) (hoặc email `lienhe@medtran.top`) để mở gói ngay.

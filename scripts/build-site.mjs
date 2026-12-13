@@ -488,12 +488,54 @@ ${crumbsHtml(crumbs)}
 ${FOOT()}`);
 }
 
+// ---------- Cấu hình chuyển khoản (nếu có Firestore khi build) ----------
+const appCfg = await fromDb(
+  "cấu hình ứng dụng",
+  async (d) => {
+    const s = await d.collection("appConfig").doc("settings").get();
+    return s.exists ? s.data() : null;
+  },
+  null,
+);
+const defBank = {
+  bankId: "MB",
+  bankName: "MB Bank (Ngân hàng Quân đội)",
+  accountNumber: "",
+  accountName: "",
+  transferNote: "MEDTRAN [Email tài khoản]",
+  qrImageUrl: "",
+};
+const defPricing = {
+  level2: { m1: 29000, m3: 79000, y1: 269000 },
+  level3: { m1: 59000, m3: 159000, y1: 529000 },
+  storage: { m1: 49000, m3: 129000, y1: 449000 },
+};
+const bt = { ...defBank, ...(appCfg?.bankTransfer || {}) };
+const initPricing = {
+  level2: { ...defPricing.level2, ...(appCfg?.pricing?.level2 || {}) },
+  level3: { ...defPricing.level3, ...(appCfg?.pricing?.level3 || {}) },
+  storage: { ...defPricing.storage, ...(appCfg?.pricing?.storage || {}) },
+};
+const buildInitialQrUrl = () => {
+  if (bt.qrImageUrl && /^(https:\/\/|data:image\/)/i.test(bt.qrImageUrl)) return bt.qrImageUrl;
+  const bid = String(bt.bankId || "").replace(/[^A-Za-z0-9_-]/g, "");
+  const stk = String(bt.accountNumber || "").replace(/\s+/g, "");
+  if (!bid || !stk) return "";
+  const qs = new URLSearchParams();
+  qs.set("amount", String(initPricing.level2.m1));
+  if (bt.transferNote) qs.set("addInfo", `${bt.transferNote} L2 1T`);
+  if (bt.accountName) qs.set("accountName", bt.accountName);
+  return `https://img.vietqr.io/image/${encodeURIComponent(bid)}-${encodeURIComponent(stk)}-compact2.png?${qs.toString()}`;
+};
+const fmtVnd = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;
+
 // ---------- Trang Nâng cấp / Liên hệ ----------
 for (const [id, pg] of pages) {
   const url = `${SITE}/${id}/`;
   const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: pg.title, url }];
   const { html } = renderMarkdown(pg.body);
   const isContact = id === "lien-he";
+  const isUpgrade = id === "nang-cap";
   const ld = {
     "@context": "https://schema.org",
     "@graph": [
@@ -502,6 +544,62 @@ for (const [id, pg] of pages) {
       crumbsLd(crumbs),
     ],
   };
+  const initQr = isUpgrade ? buildInitialQrUrl() : "";
+  const initMemo = bt.transferNote ? `${bt.transferNote} L2 1T` : "MEDTRAN [Email tài khoản] L2 1T";
+  const upgradeQrBlock = isUpgrade ? `
+  <section class="pay-qr" data-nang-cap-qr aria-labelledby="h-qr">
+    <div class="pay-qr-head">
+      <h2 id="h-qr">Chuyển khoản nâng cấp (Mã QR)</h2>
+      <div class="pay-qr-controls">
+        <div class="pay-qr-tabs" role="group" aria-label="Chọn gói">
+          <button type="button" data-qr-pkg="level2" aria-pressed="true">Level 2</button>
+          <button type="button" data-qr-pkg="level3" aria-pressed="false">Level 3</button>
+          <button type="button" data-qr-pkg="storage" aria-pressed="false">Lưu trữ</button>
+        </div>
+        <div class="pay-qr-tabs" role="group" aria-label="Chọn thời hạn">
+          <button type="button" data-qr-period="m1" aria-pressed="true">1T</button>
+          <button type="button" data-qr-period="m3" aria-pressed="false">3T</button>
+          <button type="button" data-qr-period="y1" aria-pressed="false">1N</button>
+        </div>
+      </div>
+    </div>
+    <div class="pay-qr-grid">
+      <div class="pay-qr-info">
+        <div class="pay-qr-item">
+          <span class="pay-qr-label">Ngân hàng</span>
+          <span class="pay-qr-val" data-qr-bank>${esc(bt.bankName || bt.bankId)}</span>
+        </div>
+        <div class="pay-qr-item">
+          <span class="pay-qr-label">Số tiền</span>
+          <span class="pay-qr-val price" data-qr-amount>${fmtVnd(initPricing.level2.m1)}</span>
+        </div>
+        <div class="pay-qr-item">
+          <span class="pay-qr-label">Số tài khoản</span>
+          <div class="pay-qr-row">
+            <span class="pay-qr-val mono" data-qr-stk>${esc(bt.accountNumber || "Đang cập nhật")}</span>
+            <button type="button" class="pay-qr-copy" data-qr-copy-stk data-copy="${esc(bt.accountNumber || "")}"${bt.accountNumber ? "" : " hidden"}>Chép STK</button>
+          </div>
+        </div>
+        <div class="pay-qr-item">
+          <span class="pay-qr-label">Chủ tài khoản</span>
+          <span class="pay-qr-val" data-qr-owner>${esc(bt.accountName || "—")}</span>
+        </div>
+        <div class="pay-qr-item full">
+          <span class="pay-qr-label">Nội dung chuyển khoản</span>
+          <div class="pay-qr-row">
+            <span class="pay-qr-val mono" data-qr-memo>${esc(initMemo)}</span>
+            <button type="button" class="pay-qr-copy" data-qr-copy-memo data-copy="${esc(initMemo)}">Chép nội dung</button>
+          </div>
+        </div>
+      </div>
+      <div class="pay-qr-box">
+        <img data-qr-img src="${esc(initQr)}" alt="Mã QR chuyển khoản nâng cấp MedTran"${initQr ? "" : " hidden"} />
+        <p class="pay-qr-empty" data-qr-empty${initQr ? " hidden" : ""}>Chưa cấu hình số tài khoản / mã QR. Vui lòng liên hệ để nhận thông tin thanh toán.</p>
+        <span class="pay-qr-caption" data-qr-caption${initQr ? "" : " hidden"}>Quét QR · ${fmtVnd(initPricing.level2.m1)}</span>
+      </div>
+    </div>
+    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Riêng <strong>Level 4 Doanh nghiệp</strong> vui lòng liên hệ trực tiếp.</p>
+  </section>` : "";
   const form = isContact ? `
   <form class="form contact-form" data-form="contact" novalidate>
     <h2>Gửi tin nhắn</h2>
@@ -517,19 +615,20 @@ for (const [id, pg] of pages) {
     <button class="btn btn-primary" type="submit">Gửi tin nhắn</button>
     <p class="form-msg" role="status" aria-live="polite"></p>
   </form>` : `
-  <aside class="article-cta"><p>Cần nâng cấp? Gửi yêu cầu kèm email tài khoản</p><a class="btn btn-primary" href="/lien-he/">Liên hệ nâng cấp</a></aside>`;
+  <aside class="article-cta"><p>Đã chuyển khoản hoặc cần tư vấn Gói Doanh nghiệp (Level 4)?</p><a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a></aside>`;
   writeFile(`${id}/index.html`, `${head({ title: seoTitle(pg.seoTitle || pg.title), description: pg.description, url, ld })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung">
 <article class="article">
   <header><h1>${esc(pg.title)}</h1><p class="desc">${esc(pg.description)}</p></header>
+  ${upgradeQrBlock}
   <div class="prose">
 ${html}
   </div>
   ${form}
 </article>
 </main>
-${FOOT(isContact ? SITE_JS : "")}`);
+${FOOT(isContact || isUpgrade ? SITE_JS : "")}`);
 }
 
 // ---------- Chính sách riêng tư, Điều khoản sử dụng (giữ URL /privacy.html, /terms.html — Google đã xác minh) ----------

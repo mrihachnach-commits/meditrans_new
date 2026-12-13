@@ -31,17 +31,11 @@ export default async function handler(req: CustomRequest, res: any) {
       return res.status(400).json({ error: "Tên hiển thị tối đa 100 ký tự." });
     }
     const wantRole = role === "admin" ? "admin" : role === "deputy" ? "deputy" : "user";
-    if (wantRole === "admin" && !isPrimaryAdminToken(caller)) {
-      return res.status(403).json({ error: "Chỉ quản trị viên chính mới được tạo tài khoản Quản trị viên (Level 5)." });
+    if ((wantRole === "admin" || wantRole === "deputy") && !isPrimaryAdminToken(caller)) {
+      return res.status(403).json({ error: "Chỉ Quản trị viên chính (Level 6) mới được tạo tài khoản Quản trị (Level 5)." });
     }
-    if (wantRole === "deputy" && callerLevel < 5) {
-      return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được tạo tài khoản Quản trị phụ (Level 4)." });
-    }
-    // Quản trị phụ cần máy chủ có Service Account (ghi hồ sơ bằng Admin SDK) — kiểm tra TRƯỚC khi tạo tài khoản đăng nhập
-    if (callerLevel < 5) {
-      try { requireAdminDb(); } catch { return res.status(500).json({ error: "Máy chủ chưa cấu hình Service Account nên Quản trị phụ chưa tạo được tài khoản. Hãy nhờ Quản trị viên." }); }
-    }
-    const wantLevel = wantRole === "user" ? Math.min(3, Math.max(1, Math.floor(Number(req.body?.level) || 1))) : 1;
+    const wantLevel = wantRole === "user" ? Math.min(4, Math.max(1, Math.floor(Number(req.body?.level) || 1))) : 1;
+    const wantStorage = Boolean(req.body?.cloudStorageEnabled);
 
     let uid = "";
     try {
@@ -74,8 +68,17 @@ export default async function handler(req: CustomRequest, res: any) {
       uid = signUpData.localId;
     }
     
-    // role: 'user' | 'deputy' | 'admin' (đã kiểm tra quyền ở trên)
-    const userData = { uid, email: cleanEmail, displayName: displayName || cleanEmail.split('@')[0], role: wantRole, level: wantLevel, isBlocked: false, createdAt: new Date().toISOString() };
+    const userData: Record<string, any> = {
+      uid,
+      email: cleanEmail,
+      displayName: displayName || cleanEmail.split('@')[0],
+      role: wantRole,
+      level: wantLevel,
+      cloudStorageEnabled: wantStorage,
+      cloudStorageExpiresAt: null,
+      isBlocked: false,
+      createdAt: new Date().toISOString()
+    };
     // Ghi hồ sơ bằng Admin SDK (không phụ thuộc rules); thiếu Service Account thì ghi qua REST bằng token người gọi
     let adminDb: any = null;
     try { adminDb = requireAdminDb(); } catch { adminDb = null; }
@@ -84,7 +87,7 @@ export default async function handler(req: CustomRequest, res: any) {
       // Tạo lại tài khoản cho email từng bị xóa → gỡ khỏi danh sách đen
       try { await adminDb.collection("blacklist").doc(cleanEmail).delete(); } catch { /* không có mục nào */ }
     } else {
-      if (callerLevel < 5) throw { status: 500, error: "Máy chủ chưa cấu hình Service Account nên Quản trị phụ không tạo được hồ sơ. Hãy nhờ Quản trị viên." };
+      if (callerLevel < 5) throw { status: 500, error: "Máy chủ chưa cấu hình Service Account." };
       await firestoreRest.setDoc("users", uid, userData, req.idToken);
       try { await firestoreRest.deleteDoc("blacklist", cleanEmail, req.idToken); } catch { /* không có mục nào */ }
     }

@@ -85,9 +85,9 @@ function require_server_secret(array $cfg, string $kind = 'server'): void {
   if (strlen($secret) < 32 || !hash_equals($secret, $given)) throw new ApiError(403, 'Không có quyền.');
 }
 
-/** Level 1: xin suất lưu online cho trang (docId/page). Trả true nếu được lưu. */
+/** Chức năng Lưu trữ bản dịch (nâng cấp riêng): chưa bật gói → chỉ lưu thử 5 trang (docId/page). */
 function reserve_slot(PDO $db, array $cfg, array $me, string $owner, string $docId, int $page): bool {
-  if ($me['level'] >= 2 || $owner !== $me['uid']) return true; // Level 2+ và quản trị viên ghi hộ: không giới hạn
+  if (!empty($me['storage']) || $me['level'] >= 5 || $owner !== $me['uid']) return true;
   $key = "$docId/$page";
   $limit = (int)$cfg['level1_cloud_pages'];
   $db->beginTransaction();
@@ -160,9 +160,9 @@ try {
   $me = caller_context($db, $cfg);
   require_once __DIR__ . '/lib/limits.php';
 
-  // v11.18: quản trị (Level 4+) vừa đổi Level / vai trò / khoá tài khoản → bỏ bộ đệm quyền của tài khoản đó ngay
+  // Quản trị (Level 5+) vừa đổi Level / gói lưu trữ / vai trò / khoá tài khoản → bỏ bộ đệm quyền của tài khoản đó ngay
   if ($action === 'clearUserCache') {
-    if ($me['level'] < 4) throw new ApiError(403, 'Không có quyền.');
+    if ($me['level'] < 5) throw new ApiError(403, 'Không có quyền.');
     $target = str_arg($body, 'uid');
     $db->prepare('DELETE FROM mt_profile_cache WHERE uid = ?')->execute([$target]);
     $db->prepare('DELETE FROM mt_access_cache WHERE uid = ?')->execute([$target]);
@@ -244,7 +244,7 @@ try {
     case 'slots': {
       $st = $db->prepare('SELECT slot_key FROM mt_cloud_slots WHERE uid = ? ORDER BY created_at');
       $st->execute([$me['uid']]);
-      respond(200, ['keys' => $st->fetchAll(PDO::FETCH_COLUMN), 'limit' => $me['level'] >= 2 ? null : (int)$cfg['level1_cloud_pages']]);
+      respond(200, ['keys' => $st->fetchAll(PDO::FETCH_COLUMN), 'limit' => (!empty($me['storage']) || $me['level'] >= 5) ? null : (int)$cfg['level1_cloud_pages']]);
     }
 
     case 'copyDoc': {
@@ -256,7 +256,7 @@ try {
       $st = $db->prepare('SELECT (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM mt_pages WHERE owner_id = ? AND doc_id = ?) + (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM mt_summaries WHERE owner_id = ? AND doc_id = ?)');
       $st->execute([$srcOwner, $srcDoc, $srcOwner, $srcDoc]);
       storage_check($db, $cfg, $me, $dst, (int)$st->fetchColumn());
-      if ($me['level'] >= 2) {
+      if (!empty($me['storage']) || $me['level'] >= 5) {
         $st = $db->prepare('INSERT INTO mt_pages (owner_id, doc_id, kind, page, content, status)
                             SELECT ?, ?, kind, page, content, status FROM mt_pages WHERE owner_id = ? AND doc_id = ?
                             ON DUPLICATE KEY UPDATE content = VALUES(content), status = VALUES(status)');

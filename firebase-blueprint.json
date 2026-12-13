@@ -10,9 +10,11 @@
         "displayName": { "type": "string", "description": "The user's display name." },
         "photoURL": { "type": "string", "format": "uri", "description": "The user's profile picture URL." },
         "createdAt": { "type": "string", "format": "date-time", "description": "When the user account was created." },
-        "role": { "type": "string", "enum": ["admin", "user"], "description": "The user's role." },
-        "level": { "type": "number", "description": "The user's account level (1: Free, 2: VIP, 3: Pro/Admin)." },
+        "role": { "type": "string", "enum": ["admin", "deputy", "user"], "description": "The user's role." },
+        "level": { "type": "number", "description": "The user's account level (1: Thành viên, 2: Gói Cơ bản 1 Key, 3: Gói Nâng cao Nhiều Key, 4: Gói Doanh nghiệp, 5: Quản trị, 6: Quản trị viên chính)." },
         "levelExpiresAt": { "type": "string", "format": "date-time", "description": "Expiration date for level subscription." },
+        "cloudStorageEnabled": { "type": "boolean", "description": "Whether the separate paid Cloud Storage add-on is enabled." },
+        "cloudStorageExpiresAt": { "type": "string", "format": "date-time", "description": "Expiration date for Cloud Storage add-on." },
         "isBlocked": { "type": "boolean", "description": "Whether the user is blocked." }
       },
       "required": ["uid", "email", "role"]
@@ -34,7 +36,7 @@
     },
     "ProxyEngineConfig": {
       "title": "Proxy Engine Config",
-      "description": "Per-account Proxy Engine configuration (Level 2 and Level 3 only).",
+      "description": "Per-account Proxy Engine configuration (Level 4+ Doanh nghiệp & Quản trị only).",
       "type": "object",
       "properties": {
         "provider": { "type": "string", "description": "Provider identifier (shopaikey, openrouter, coarena, openai, deepseek, groq, together, custom)." },
@@ -126,9 +128,26 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." }
       },
       "required": ["content", "type", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "App Settings",
+      "description": "Admin-configurable Level 1 daily/thread/cloud limits and upgrade/cloud-storage pricing tiers.",
+      "type": "object",
+      "properties": {
+        "level1Limits": { "type": "object" },
+        "pricing": { "type": "object" },
+        "bankTransfer": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["level1Limits", "pricing"]
     }
   },
   "firestore": {
+    "/appConfig/{docId}": {
+      "schema": "AppSettings",
+      "description": "Publicly readable app configuration document (appConfig/settings) editable by admins."
+    },
     "/blacklist/{email}": {
       "schema": "Blacklist",
       "description": "Collection of blacklisted emails."
@@ -143,7 +162,7 @@
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": "ProxyEngineConfig",
-      "description": "Per-account Proxy Engine configuration (Level 2 and Level 3 only)."
+      "description": "Per-account Proxy Engine configuration (Level 4+ only)."
     },
     "/users/{userId}/folders/{folderId}": {
       "schema": "Folder",

@@ -140,9 +140,9 @@ export default async function handler(req: any, res: any) {
     return res.status(403).json({ error: "Tài khoản của bạn đã bị khóa." });
   }
 
-  const effectiveLevel = getEffectiveUserLevel(userProfile);
-  if (effectiveLevel < 2) {
-    return res.status(403).json({ error: "Tài khoản của bạn chưa đủ Level 2 hoặc đã hết hạn." });
+  const effectiveLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
+  if (effectiveLevel < 4) {
+    return res.status(403).json({ error: "Kho key hệ thống chỉ dành cho Gói Doanh nghiệp (Level 4) và Quản trị viên." });
   }
 
   // 3. Body size limit check (~4MB)
@@ -207,8 +207,8 @@ export default async function handler(req: any, res: any) {
 
   // v10.4: xin hạn mức (nguyên tử qua Firestore): tần suất / số yêu cầu đồng thời / token trong ngày
   const est = estimateTokens(messages, cappedMaxTokens);
-  // Level 4–5 (quản trị phụ / quản trị viên): không giới hạn tháng, nới tần suất. Số luồng theo cấp (levels.ts).
-  const isAdmin = isPrimaryAdmin || effectiveLevel >= 4;
+  // Level 5–6 (Quản trị): không giới hạn tháng, nới tần suất. Số luồng theo cấp (levels.ts).
+  const isAdmin = isPrimaryAdmin || effectiveLevel >= 5;
   const effectiveMaxConcurrent = Math.max(AI_MAX_CONCURRENT, capsFor(effectiveLevel).maxThreads);
   const effectiveRatePerMin = isAdmin ? 1200 : undefined;
   // v10.6: báo giới hạn đồng thời cho trình duyệt (bộ điều tiết phía máy đặt trần theo số này)

@@ -1,19 +1,19 @@
+import { getAppSettings } from './appSettings';
+
 /**
- * Hệ thống cấp bậc (nguồn sự thật duy nhất cho web + máy chủ + rules tham chiếu).
+ * Hệ thống 6 cấp bậc (nguồn sự thật duy nhất cho web + máy chủ + rules tham chiếu).
  *
- *  Level 1 — Thành viên:           dịch thường 100 trang/ngày, giữ định dạng 20 trang/ngày, tóm tắt 20 trang/ngày;
- *                                   2 luồng dịch cùng lúc; chỉ 1 key Gemini miễn phí; chỉ LƯU ONLINE bản dịch của 5 trang
- *                                   cho cả tài khoản (dùng thử) — trang khác vẫn dịch, chỉ lưu trên máy đang dùng.
- *  Level 2 — Thành viên trung bình: đầy đủ chức năng; NHIỀU key Gemini miễn phí (tự đảo key tránh hạn mức);
- *                                   tuỳ chỉnh số luồng; kèm key hệ thống bổ sung.
- *  Level 3 — Thành viên cao cấp:   như Level 2 + thêm key của NHIỀU hệ thống (OpenRouter, Coarena, ShopAIKey, OpenAI...),
- *                                   thêm hàng loạt & tự nhận diện hệ thống.
- *  Level 4 — Quản trị phụ:          thay quản trị viên khi cần (quản lý thành viên); KHÔNG đụng được key hệ thống,
- *                                   không đọc key của ai, không xóa tài khoản/đổi mật khẩu/đổi vai trò.
- *  Level 5 — Quản trị viên:         toàn quyền.
+ *  Level 1 — Thành viên (Miễn phí): giới hạn trang/ngày tuỳ chỉnh từ Admin (mặc định: dịch thường 100, giữ định dạng 20,
+ *                                   tóm tắt 20), 3 luồng dịch, chỉ 1 key Gemini miễn phí, dùng thử lưu online 5 trang.
+ *  Level 2 — Thành viên không giới hạn (1 Key): CHỈ thêm được 1 key Google Gemini miễn phí như Level 1 nhưng không giới
+ *                                   hạn lượt dịch từ MedTran (phụ thuộc hạn mức token free do Google cấp cho key Gemini đó).
+ *  Level 3 — Thành viên (Nhiều Key Gemini): như Level 2 nhưng thêm được NHIỀU key Google Gemini miễn phí (tự đảo key).
+ *  Level 4 — Gói Doanh nghiệp:       dùng nhiều hệ thống AI (OpenRouter, Coarena, ShopAIKey, OpenAI…), thêm key hàng loạt,
+ *                                   cấu hình Proxy Engine, dùng kho key hệ thống, tuỳ chỉnh số luồng.
+ *  Level 5 — Quản trị:              quản lý tài khoản, nâng cấp/lưu trữ, cài đặt giới hạn & bảng giá, bài viết, key hệ thống.
+ *  Level 6 — Quản trị viên chính:   toàn quyền cao nhất (cấp/thu hồi Level 5, Đặt lại toàn bộ hệ thống).
  *
- * Trường hồ sơ: `role` = 'user' | 'deputy' | 'admin' (deputy = Level 4, admin = Level 5);
- * với role 'user' thì `level` (1–3) và `levelExpiresAt` quyết định cấp.
+ * Lưu ý: Chức năng "Lưu trữ bản dịch online" (vượt mốc dùng thử) là gói nâng cấp thu phí riêng áp dụng cho Level 1–4.
  */
 export type Role = 'user' | 'deputy' | 'admin';
 
@@ -32,34 +32,57 @@ export interface LevelCaps {
   systemPool: boolean;
   /** Được tự đảo key khi một key hết lượt */
   autoRotate: boolean;
-  /** Được thêm key của hệ thống khác Gemini + thêm hàng loạt */
+  /** Được thêm key của hệ thống khác Gemini + thêm hàng loạt đa nhà cung cấp */
   multiProviderKeys: boolean;
   /** Được tuỳ chỉnh số luồng */
   customThreads: boolean;
-  /** Tổng số trang (cả tài khoản) được lưu bản dịch lên máy chủ (Infinity = không giới hạn) */
+  /** Tổng số trang dùng thử được lưu bản dịch online khi chưa mua gói Lưu trữ (Infinity = luôn không giới hạn) */
   cloudSavePages: number;
 }
 
 const INF = Infinity;
 export const LEVEL_CAPS: Record<number, LevelCaps> = {
-  1: { level: 1, name: 'Thành viên', dailyNormalPages: 100, dailyLayoutPages: 20, dailySummaryPages: 20, maxThreads: 2, maxFreeKeys: 1, systemPool: false, autoRotate: false, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
-  2: { level: 2, name: 'Thành viên trung bình', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 16, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: false, customThreads: true, cloudSavePages: INF },
-  3: { level: 3, name: 'Thành viên cao cấp', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 32, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
-  4: { level: 4, name: 'Quản trị phụ', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 64, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
-  5: { level: 5, name: 'Quản trị viên', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 200, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
+  1: { level: 1, name: 'Thành viên', dailyNormalPages: 100, dailyLayoutPages: 20, dailySummaryPages: 20, maxThreads: 3, maxFreeKeys: 1, systemPool: false, autoRotate: false, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
+  2: { level: 2, name: 'Gói Cơ bản (1 Key)', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 3, maxFreeKeys: 1, systemPool: false, autoRotate: false, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
+  3: { level: 3, name: 'Gói Nâng cao (Nhiều Key Gemini)', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 6, maxFreeKeys: INF, systemPool: false, autoRotate: true, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
+  4: { level: 4, name: 'Gói Doanh nghiệp', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 64, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: 5 },
+  5: { level: 5, name: 'Quản trị', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 200, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
+  6: { level: 6, name: 'Quản trị viên chính', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 200, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
 };
 
 export const clampLevel = (n: unknown): number => {
   const v = Math.floor(Number(n));
-  return Number.isFinite(v) ? Math.min(5, Math.max(1, v)) : 1;
+  return Number.isFinite(v) ? Math.min(6, Math.max(1, v)) : 1;
 };
-export const capsFor = (level: number): LevelCaps => LEVEL_CAPS[clampLevel(level)];
+
+export const capsFor = (level: number): LevelCaps => {
+  const lv = clampLevel(level);
+  const base = LEVEL_CAPS[lv];
+  const l1 = getAppSettings().level1Limits;
+  if (lv === 1) {
+    return {
+      ...base,
+      dailyNormalPages: l1.dailyNormalPages,
+      dailyLayoutPages: l1.dailyLayoutPages,
+      dailySummaryPages: l1.dailySummaryPages,
+      maxThreads: l1.maxThreads,
+      cloudSavePages: l1.cloudSavePages,
+    };
+  }
+  if (lv <= 4) {
+    return { ...base, cloudSavePages: l1.cloudSavePages };
+  }
+  return base;
+};
+
 export const levelName = (level: number): string => capsFor(level).name;
 
-/** Level 4 trở lên = nhân sự quản trị (xem được danh sách thành viên, khóa/mở khóa, đặt Level 1–3). */
-export const isStaffLevel = (level: number): boolean => clampLevel(level) >= 4;
-/** Chỉ Level 5: key hệ thống, đổi vai trò, xóa tài khoản, đổi mật khẩu, chẩn đoán... */
+/** Level 5 trở lên = Quản trị / nhân sự quản trị. */
+export const isStaffLevel = (level: number): boolean => clampLevel(level) >= 5;
+/** Level 5 trở lên = Quản trị (có toàn quyền vận hành hệ thống trừ quyền riêng của Level 6). */
 export const isFullAdminLevel = (level: number): boolean => clampLevel(level) >= 5;
+/** Level 6 = Quản trị viên chính. */
+export const isPrimaryAdminLevel = (level: number): boolean => clampLevel(level) >= 6;
 
 /** Che key: chỉ hiện 4 ký tự cuối. Dùng cho MỌI nơi hiển thị key ngoài chủ sở hữu. */
 export const maskKey = (value: unknown): string => {

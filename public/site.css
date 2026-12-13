@@ -101,8 +101,8 @@ section{padding:96px 0}
 .list svg{flex:none;width:18px;height:18px;margin-top:3px;color:var(--teal)}
 .list b{font-weight:600}
 
-.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.lv{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:24px;display:flex;flex-direction:column}
+.levels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.lv{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:24px;display:flex;flex-direction:column;min-width:0}
 .lv.hl{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .lv .k{font:400 13px var(--mono);color:var(--ink-3)}
 .lv h3{font-size:20px;margin:4px 0}
@@ -265,6 +265,10 @@ footer a{color:var(--ink-2);text-decoration:none}footer a:hover{color:var(--ink)
 .lv.hl{border-top-color:var(--accent);background:linear-gradient(180deg,var(--accent-soft),var(--card) 40%)} .lv.hl .k{color:var(--accent)}
 .lv-plum{border-top-color:var(--plum)} .lv-plum .k{color:var(--plum)}
 .lv-plum .btn-quiet{border-color:rgba(109,40,168,.35);color:var(--plum)}
+.lv-amber{border-top-color:var(--amber)} .lv-amber .k{color:var(--amber)}
+.lv-addon{margin-top:20px;background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r-card);padding:20px 24px;display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between}
+.lv-addon h3{font-size:17px;margin:0 0 4px}
+.lv-addon p{margin:0;color:var(--ink-2);font-size:14.5px;max-width:52em}
 
 /* Bài viết mới: vạch màu luân phiên */
 .post-card{border-top:4px solid var(--accent)}
@@ -378,7 +382,6 @@ html,body{overflow-x:hidden}
 /* Máy tính bảng: thẻ 2 cột gọn hơn, bước 3 cột vẫn đọc được */
 @media (min-width:641px) and (max-width:960px){
   .levels{grid-template-columns:1fr 1fr}
-  .levels .lv:last-child{grid-column:1 / -1}
   .posts{grid-template-columns:1fr 1fr}
   .steps{grid-template-columns:repeat(3,1fr);gap:24px}
 }
@@ -403,3 +406,33 @@ html,body{overflow-x:hidden}
 .prose .warn p:last-child{margin:0}
 .legal .prose h2{scroll-margin-top:80px}
 .article-cta a:not(.btn){color:#fff}
+
+/* Khối Chuyển khoản & Mã QR đầu trang Nâng cấp */
+.pay-qr{margin:0 0 40px;padding:24px;border:1px solid rgba(38,66,168,.2);border-top:4px solid var(--accent);border-radius:var(--r-card);background:linear-gradient(180deg,var(--accent-soft),var(--card) 55%)}
+.pay-qr-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.pay-qr-head h2{font-size:24px;margin:0;color:var(--ink-blue)}
+.pay-qr-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pay-qr-tabs{display:inline-flex;background:var(--white);border:1px solid var(--line-2);border-radius:8px;padding:2px;gap:2px}
+.pay-qr-tabs button{border:0;background:transparent;color:var(--ink-2);font:600 12px/1 var(--sans);padding:7px 10px;border-radius:6px;cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
+.pay-qr-tabs button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.pay-qr-grid{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;align-items:center}
+.pay-qr-info{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--white);border:1px solid var(--line);border-radius:12px;padding:16px}
+.pay-qr-item{min-width:0}
+.pay-qr-item.full{grid-column:1 / -1;padding-top:10px;border-top:1px solid var(--line)}
+.pay-qr-label{display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-3)}
+.pay-qr-val{display:block;font-size:14px;font-weight:600;color:var(--ink);word-break:break-word}
+.pay-qr-val.mono{font-family:var(--mono)}
+.pay-qr-val.price{color:var(--accent);font-size:16px;font-variant-numeric:tabular-nums}
+.pay-qr-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pay-qr-copy{border:1px solid var(--line-2);background:var(--paper);color:var(--ink);font:600 11px/1 var(--sans);padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.pay-qr-copy:hover{background:var(--paper-2)}
+.pay-qr-box{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:208px}
+.pay-qr-box img{width:172px;height:172px;object-fit:contain}
+.pay-qr-caption{font-size:12px;color:var(--ink-3);margin-top:8px;font-variant-numeric:tabular-nums}
+.pay-qr-empty{font-size:13px;color:var(--ink-3);margin:0}
+.pay-qr-note{margin:12px 0 0;font-size:13px;color:var(--ink-2)}
+@media (max-width:700px){
+  .pay-qr{padding:18px}
+  .pay-qr-grid{grid-template-columns:1fr}
+  .pay-qr-info{grid-template-columns:1fr}
+}

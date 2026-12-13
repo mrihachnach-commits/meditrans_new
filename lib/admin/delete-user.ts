@@ -22,8 +22,8 @@ export default async function handler(req: CustomRequest, res: any) {
     if (!isPrimaryAdminToken(caller)) {
       try {
         const target = await firestoreRest.getDoc("users", uid, req.idToken);
-        if (target.exists && target.data?.role === "admin") {
-          return res.status(403).json({ error: "Chỉ quản trị viên chính mới được xóa tài khoản quản trị." });
+        if (target.exists && (target.data?.role === "admin" || target.data?.role === "deputy")) {
+          return res.status(403).json({ error: "Chỉ Quản trị viên chính (Level 6) mới được xóa tài khoản quản trị." });
         }
       } catch (e: any) {
         console.warn("[delete-user] Không đọc được vai trò tài khoản đích:", e?.message);

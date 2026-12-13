@@ -64,7 +64,7 @@ interface LayoutTranslatePanelProps {
    *  v10.3: kèm docKey — yêu cầu của tài liệu khác bị bỏ qua. */
   bulkRequest?: { id: number; pages: number[]; docKey?: string } | null;
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
-  /** Cho phép cấu hình model Proxy (chỉ Level 2 & 3). Level 1 dùng cố định Gemini 3.1 Flash-Lite. */
+  /** Cho phép cấu hình model Proxy (chỉ Gói Doanh nghiệp Level 4+ và Quản trị). Level 1–3 dùng cố định Gemini 3.1 Flash-Lite. */
   canConfigureProxy?: boolean;
   effectiveUserLevel?: number;
   userId?: string;
@@ -74,7 +74,7 @@ interface LayoutTranslatePanelProps {
 
 function friendlyError(err: any): string {
   const msg = String(err?.message || err || '');
-  if (/level 2/i.test(msg)) return 'Tài khoản chưa đủ Level 2 để dùng Key hệ thống.';
+  if (/level \d+/i.test(msg)) return msg.slice(0, 160);
   if (/api key|key khả dụng/i.test(msg)) return 'Không có API Key khả dụng. Kiểm tra lại Key trong Cài đặt.';
   if (/429|quota|resource_exhausted/i.test(msg)) return 'Key đang hết hạn mức (429). Thử lại sau ít phút.';
   if (/json|hợp lệ/i.test(msg)) return 'AI trả về dữ liệu không đúng định dạng. Hãy bấm "Dịch lại".';
@@ -430,7 +430,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           if (!(controller.signal.aborted || /aborted/i.test(String(err?.message)))) {
             console.error(`[Layout] Lỗi dịch trang ${p}:`, err);
             setErrors(prev => ({ ...prev, [p]: friendlyError(err) }));
-            if (/level 2|api key|key khả dụng/i.test(String(err?.message))) fatal = true;
+            if (/level \d+|api key|key khả dụng/i.test(String(err?.message))) fatal = true;
           }
         } finally {
           finished++;
@@ -854,7 +854,9 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const numericHere = current?.numericIssues?.length || 0;
 
   const storageTitle = cloud?.canWrite
-    ? 'Bản dịch được lưu lên đám mây theo tài liệu (mở trên máy khác vẫn còn)'
+    ? (cloud.reserve
+      ? `Chế độ lưu dùng thử (tối đa ${capsFor(1).cloudSavePages} trang cho cả tài khoản). Kích hoạt gói Lưu trữ bản dịch để lưu mọi trang.`
+      : 'Bản dịch được lưu lên đám mây theo tài liệu (mở trên máy khác vẫn còn)')
     : cloud ? 'Bạn chỉ có quyền xem: bản dịch mới chỉ lưu trên máy này' : 'File chưa lưu lên tài khoản: bản dịch chỉ lưu trên máy này';
 
   const toolbar = (
@@ -914,7 +916,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       {effectiveUserLevel < 2 && (
         <span
           className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 hidden lg:inline-flex items-center gap-1"
-          title="Hạn mức Dịch nâng cao & Giữ định dạng của Level 1: Tối đa 20 trang/ngày (tự làm mới lúc 00:00)"
+          title={`Hạn mức Dịch giữ định dạng của Level 1: Tối đa ${dailyQuota.layoutLimit} trang/ngày (tự làm mới lúc 00:00)`}
         >
           <span>Còn {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} tr</span>
         </span>
@@ -1042,7 +1044,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                 ) : (
                   <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
                     <span className="font-semibold text-emerald-800 block">Model kiểm duyệt: Gemini 3.1 Flash-Lite</span>
-                    <span className="text-slate-500">Tài khoản Level 1 sử dụng cố định Gemini 3.1 Flash-Lite qua key Google Gemini miễn phí. Cấu hình Proxy Engine chỉ dành cho tài khoản Level 2 trở lên.</span>
+                    <span className="text-slate-500">Tài khoản Level 1–3 sử dụng cố định Gemini 3.1 Flash-Lite qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Doanh nghiệp (Level 4) trở lên.</span>
                   </div>
                 )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">

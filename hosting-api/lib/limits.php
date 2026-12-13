@@ -24,22 +24,23 @@ function storage_add(PDO $db, string $uid, int $delta): void {
 function storage_forget(PDO $db, string $uid): void {
   $db->prepare('DELETE FROM mt_storage WHERE uid = ?')->execute([$uid]);
 }
-/** Level của chủ dữ liệu: chính mình → $me['level']; quản trị viên ghi hộ → không giới hạn */
+/** Hạn mức dung lượng lưu: Quản trị (Level 5+) = không giới hạn; bật gói Lưu trữ = 2000 MB (hoặc 0 theo config); dùng thử = 50 MB */
 function storage_limit_bytes(array $cfg, array $me, string $owner): int {
   if ($owner !== $me['uid'] || $me['level'] >= 5) return 0;
-  $map = $cfg['storage_quota_mb'] ?? [1 => 50, 2 => 500, 3 => 2000, 4 => 0, 5 => 0];
-  $mb = (int)($map[$me['level']] ?? 0);
+  if (!empty($me['storage'])) return 2000 * 1048576;
+  $map = $cfg['storage_quota_mb'] ?? [1 => 50, 2 => 50, 3 => 50, 4 => 50, 5 => 0];
+  $mb = (int)($map[$me['level']] ?? 50);
   return $mb > 0 ? $mb * 1048576 : 0;
 }
-/** Ném 413 nếu thêm $addBytes làm vượt dung lượng của Level */
+/** Ném 413 nếu thêm $addBytes làm vượt dung lượng lưu online */
 function storage_check(PDO $db, array $cfg, array $me, string $owner, int $addBytes): void {
   if ($addBytes <= 0) return;
   $limit = storage_limit_bytes($cfg, $me, $owner);
   if ($limit <= 0) return;
   $used = storage_bytes($db, $owner);
   if ($used + $addBytes > $limit) {
-    throw new ApiError(413, sprintf('Đã dùng hết dung lượng lưu online của Level %d (%s / %s MB). Xoá bớt tài liệu cũ hoặc nâng cấp để lưu tiếp; bản dịch vẫn còn trên máy này.',
-      $me['level'], number_format($used / 1048576, 1, ',', '.'), number_format($limit / 1048576, 0, ',', '.')));
+    throw new ApiError(413, sprintf('Đã dùng hết dung lượng lưu online (%s / %s MB). Xoá bớt tài liệu cũ hoặc kích hoạt/nâng cấp gói Lưu trữ bản dịch để lưu tiếp; bản dịch vẫn còn trên máy này.',
+      number_format($used / 1048576, 1, ',', '.'), number_format($limit / 1048576, 0, ',', '.')));
   }
 }
 /** Giới hạn số lần ghi mỗi phút / tài khoản (429 nếu vượt) */

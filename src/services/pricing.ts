@@ -88,8 +88,8 @@ export function monthlyTokenLimitFor(profile: any, effectiveLevel?: number): num
   if (typeof override === 'number' && Number.isFinite(override)) return Math.max(0, Math.floor(override));
   if (profile?.planId) return planById(profile.planId).monthlyTokenLimit;
   const level = typeof effectiveLevel === 'number' ? effectiveLevel : Number(profile?.level ?? 1);
-  if (profile?.role === 'admin' || level >= 3) return 0;
-  if (level >= 2) return planById('starter').monthlyTokenLimit;
+  if (profile?.role === 'admin' || profile?.role === 'deputy' || level >= 5) return 0;
+  if (level >= 4) return planById('starter').monthlyTokenLimit;
   return 0;
 }
 
@@ -97,8 +97,8 @@ export function monthlyTokenLimitFor(profile: any, effectiveLevel?: number): num
 export function planForProfile(profile: any, effectiveLevel?: number): PlanDef {
   if (profile?.planId) return planById(profile.planId);
   const level = typeof effectiveLevel === 'number' ? effectiveLevel : Number(profile?.level ?? 1);
-  if (profile?.role === 'admin' || level >= 3) return { ...planById('team'), id: 'team', name: 'Admin / Nội bộ', monthlyTokenLimit: 0 };
-  if (level >= 2) return planById('starter');
+  if (profile?.role === 'admin' || profile?.role === 'deputy' || level >= 5) return { ...planById('team'), id: 'team', name: 'Quản trị / Nội bộ', monthlyTokenLimit: 0 };
+  if (level >= 4) return planById('starter');
   return planById('free');
 }
 

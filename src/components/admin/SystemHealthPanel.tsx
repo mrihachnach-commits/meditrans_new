@@ -17,7 +17,7 @@ const INTEGRITY: Record<string, { label: string; hint: string; fix?: string; dan
   sharesWithoutDoc: { label: 'Lượt chia sẻ trỏ tới tài liệu đã xoá', hint: 'Dữ liệu thừa, không ảnh hưởng người dùng.', fix: 'Xoá lượt chia sẻ thừa' },
   translationsWithoutDoc: { label: 'Bản dịch không có hồ sơ tài liệu trên MySQL', hint: 'Thường là bản dịch của tài liệu cũ trên Firebase hoặc tài liệu đã xoá chưa sạch.', fix: 'Xoá bản dịch mồ côi', danger: true },
   invalidLayout: { label: 'Trang dịch giữ định dạng bị hỏng (JSON lỗi)', hint: 'Trang này sẽ không hiện; người dùng cần dịch lại.', fix: 'Xoá trang hỏng', danger: true },
-  level1OverLimit: { label: 'Tài khoản Level 1 vượt số trang lưu online', hint: 'Chỉ thống kê; máy chủ đã chặn lưu thêm.' },
+  level1OverLimit: { label: 'Tài khoản chưa bật Lưu trữ vượt suất dùng thử', hint: 'Chỉ thống kê; máy chủ đã chặn lưu thêm.' },
   pendingComments: { label: 'Bình luận chờ duyệt', hint: 'Duyệt trong mục Trang web & Bài viết.' },
   unreadMessages: { label: 'Tin nhắn liên hệ chưa đọc', hint: 'Xem trong mục Trang web & Bài viết.' },
 };

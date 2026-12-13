@@ -146,7 +146,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
             </div>
             <div className="p-4 bg-purple-50/80 rounded-2xl border border-purple-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-semibold text-purple-600">Key hệ thống khác (Level 3+)</p>
+                <p className="text-[10px] font-semibold text-purple-600">Key hệ thống khác (Level 4+)</p>
                 <p className="text-xl font-semibold text-purple-900">{proxyKeysCount} key</p>
               </div>
               <Shield className="w-6 h-6 text-purple-500 opacity-60" />
@@ -188,7 +188,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500 mt-1"
                   >
                     <option value="gemini">Gemini miễn phí</option>
-                    <option value="shopaikey">Key hệ thống khác (Level 3+)</option>
+                    <option value="shopaikey">Key hệ thống khác (Level 4+)</option>
                   </select>
                 </div>
               </div>

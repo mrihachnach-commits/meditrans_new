@@ -3,9 +3,11 @@ export interface UserProfile {
   email: string;
   displayName?: string;
   photoURL?: string;
-  role: 'admin' | 'deputy' | 'user'; // admin = Level 5, deputy = Level 4
-  level?: number; // 1: Thành viên, 2: Trung bình, 3: Cao cấp (xem src/services/levels.ts)
+  role: 'admin' | 'deputy' | 'user'; // admin/deputy = Level 5 (primary admin = Level 6), user = Level 1-4
+  level?: number; // 1: Thành viên, 2: 1 Key không giới hạn, 3: Nhiều Key Gemini, 4: Gói Doanh nghiệp (xem src/services/levels.ts)
   levelExpiresAt?: any; // Timestamp, ISO string or null (null = permanent/unlimited)
+  cloudStorageEnabled?: boolean; // Chức năng Lưu trữ bản dịch online (nâng cấp & thu phí riêng)
+  cloudStorageExpiresAt?: any; // Timestamp, ISO string or null (null = permanent)
   isBlocked?: boolean;
   createdAt?: any;
 }
@@ -60,40 +62,59 @@ export interface SystemShopAiKey {
   status?: 'active' | 'error';
 }
 
-/**
-  Helper function to calculate effective level based on expiration date.
- */
-export function getEffectiveUserLevel(user: Partial<UserProfile> | null | undefined): number {
-  if (!user) return 1;
-  // Vai trò quản trị: admin = Level 5, deputy (quản trị phụ) = Level 4
-  if (user.role === 'admin') return 5;
-  if (user.role === 'deputy') return 4;
+function parseExpirationDate(expiresAt: any): Date | null {
+  if (!expiresAt) return null;
+  let expDate: Date | null = null;
+  if (typeof expiresAt === 'string') {
+    expDate = new Date(expiresAt);
+  } else if (expiresAt?.toDate && typeof expiresAt.toDate === 'function') {
+    expDate = expiresAt.toDate();
+  } else if (expiresAt?._seconds) {
+    expDate = new Date(expiresAt._seconds * 1000);
+  } else if (expiresAt?.seconds) {
+    expDate = new Date(expiresAt.seconds * 1000);
+  } else if (expiresAt instanceof Date) {
+    expDate = expiresAt;
+  }
+  return expDate;
+}
 
-  // Thành viên thường chỉ có Level 1–3 (dữ liệu cũ/ngoài khoảng bị cắt về 3)
-  const rawLevel = Math.min(3, Math.max(1, Math.floor(Number(user.level ?? 1)) || 1));
+/**
+ * Helper function to calculate effective level (1–6) based on role and expiration date.
+ * - Level 6: Primary Admin (handled by caller when token/email matches primary admin, or passed via effectiveLevel)
+ * - Level 5: Quản trị (role === 'admin' | 'deputy')
+ * - Level 1–4: Thành viên / 1 Key / Nhiều Key Gemini / Gói Doanh nghiệp
+ */
+export function getEffectiveUserLevel(user: Partial<UserProfile> | null | undefined, isPrimaryAdmin = false): number {
+  if (isPrimaryAdmin) return 6;
+  if (!user) return 1;
+  if (user.role === 'admin' || user.role === 'deputy') return 5;
+
+  const rawLevel = Math.min(4, Math.max(1, Math.floor(Number(user.level ?? 1)) || 1));
   if (rawLevel <= 1) return 1;
 
-  // Check if level has expired
   if (user.levelExpiresAt) {
-    let expDate: Date | null = null;
-    if (typeof user.levelExpiresAt === 'string') {
-      expDate = new Date(user.levelExpiresAt);
-    } else if (user.levelExpiresAt?.toDate && typeof user.levelExpiresAt.toDate === 'function') {
-      expDate = user.levelExpiresAt.toDate();
-    } else if (user.levelExpiresAt?._seconds) {
-      expDate = new Date(user.levelExpiresAt._seconds * 1000);
-    } else if (user.levelExpiresAt instanceof Date) {
-      expDate = user.levelExpiresAt;
-    }
-
-    // v10.4: ngày hết hạn hỏng (chuỗi sai định dạng, kiểu lạ) → coi như ĐÃ HẾT HẠN (trước đây NaN → giữ cấp VIP vĩnh viễn)
-    if (!expDate || isNaN(expDate.getTime())) return 1;
-    if (expDate.getTime() < Date.now()) {
-      return 1; // Expired VIP level reverts to Level 1
+    const expDate = parseExpirationDate(user.levelExpiresAt);
+    if (!expDate || isNaN(expDate.getTime()) || expDate.getTime() < Date.now()) {
+      return 1;
     }
   }
 
   return rawLevel;
+}
+
+/**
+ * Kiểm tra quyền sử dụng chức năng Lưu trữ bản dịch online (gói thu phí riêng).
+ * Quản trị viên (Level 5–6) luôn có sẵn; thành viên Level 1–4 cần kích hoạt gói Lưu trữ còn hạn.
+ */
+export function hasCloudStorageAccess(user: Partial<UserProfile> | null | undefined, effectiveLevel?: number): boolean {
+  const lv = typeof effectiveLevel === 'number' ? effectiveLevel : getEffectiveUserLevel(user);
+  if (lv >= 5) return true;
+  if (!user?.cloudStorageEnabled) return false;
+  if (!user.cloudStorageExpiresAt) return true;
+  const expDate = parseExpirationDate(user.cloudStorageExpiresAt);
+  if (!expDate || isNaN(expDate.getTime())) return false;
+  return expDate.getTime() > Date.now();
 }
 
 /**

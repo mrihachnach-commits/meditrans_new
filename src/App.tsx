@@ -25,8 +25,9 @@ import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './ser
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
 import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
-// Trang quản trị chỉ tải khi Level 4–5 mở (giảm dung lượng tải cho thành viên)
+// Trang quản trị & hộp nâng cấp tải lười
 const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
+const UpgradeModal = React.lazy(() => import('./components/UpgradeModal').then(m => ({ default: m.UpgradeModal })));
 // v11.18: tải lười — chỉ tải khi cần (giảm JavaScript ở màn đăng nhập / lần mở đầu)
 const LayoutTranslatePanel = React.lazy(() => import('./components/LayoutTranslatePanel').then(m => ({ default: m.LayoutTranslatePanel })));
 const MarkdownView = React.lazy(() => import('./components/MarkdownView'));
@@ -40,7 +41,8 @@ import { usePinchZoom, PINCH_TOUCH_CLASS } from './hooks/usePinchZoom';
 import { buildPageMarkdown } from './services/layoutTranslationService';
 import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments } from './utils/translateBoost';
 import { maskKey, capsFor, levelName, detectProviderFromKey, cloudPageKey } from './services/levels';
-import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
+import { subscribeAppSettings, useAppSettings } from './services/appSettingsSync';
+import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
 const PDFJS_VERSION = '3.11.174';
 const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
@@ -149,9 +151,6 @@ import {
   canTranslatePages,
   recordDailyUsage,
   useDailyUsage,
-  DAILY_LIMIT_NORMAL,
-  DAILY_LIMIT_LAYOUT,
-  DAILY_LIMIT_SUMMARY,
   type TranslationUsageType,
 } from './services/usageTracker';
 import { motion, AnimatePresence } from 'motion/react';
@@ -429,16 +428,17 @@ export default function App() {
   // (bản dịch vẫn nằm trong đệm IndexedDB trên máy)
   // v10.3: chỉ chủ tài liệu (hoặc admin) mới ghi được — người xem tài liệu được chia sẻ trước đây bị permission-denied mỗi trang
   const userRoleRef = useRef<'admin' | 'deputy' | 'user' | null>(null);
-  // Cấp hiệu lực hiện tại (cập nhật ở dưới) — Level 1 chỉ lưu online 5 trang cho cả tài khoản
+  // Cấp hiệu lực & quyền Lưu trữ bản dịch online (cập nhật ở dưới)
   const effectiveLevelRef = useRef<number>(1);
+  const hasCloudStorageRef = useRef<boolean>(false);
   const cloudLimitNoticeRef = useRef<string>('');
-  // Level 1: danh sách trang đã dùng suất lưu online (users/{uid}/cloudQuota/pages.pages, tối đa 5 cho cả tài khoản)
+  // Danh sách trang đã dùng suất lưu online dùng thử (mặc định tối đa 5 trang cho cả tài khoản khi chưa bật gói Lưu trữ)
   const [cloudKeys, setCloudKeys] = useState<string[] | null>(null);
   const cloudKeysRef = useRef<string[] | null>(null);
   useEffect(() => { cloudKeysRef.current = cloudKeys; }, [cloudKeys]);
   const reserveCloudSlot = useCallback(async (docId: string, page: number): Promise<boolean> => {
-    const level = effectiveLevelRef.current;
-    const limit = capsFor(level).cloudSavePages;
+    if (hasCloudStorageRef.current) return true;
+    const limit = capsFor(1).cloudSavePages;
     if (!Number.isFinite(limit)) return true;
     const uid = auth.currentUser?.uid;
     if (!uid) return false;
@@ -472,19 +472,19 @@ export default function App() {
     }
   }, []);
   const isPageCloudSaved = (docId: string | null, page: number) =>
-    !docId || effectiveLevelRef.current >= 2 || !!cloudKeys?.includes(cloudPageKey(docId, page));
+    !docId || hasCloudStorageRef.current || !!cloudKeys?.includes(cloudPageKey(docId, page));
   const cloudSaveErrorNoticeRef = useRef<string>('');
   const savePageToCloud = useCallback(async (ownerId: string, docId: string, page: number, content: string) => {
-    if (auth.currentUser?.uid !== ownerId && userRoleRef.current !== 'admin') return;
+    if (auth.currentUser?.uid !== ownerId && userRoleRef.current !== 'admin' && userRoleRef.current !== 'deputy') return;
     if (isMysqlStore()) {
-      // v11.13: MySQL — máy chủ tự kiểm tra suất lưu online Level 1
+      // v11.13: MySQL — máy chủ tự kiểm tra suất lưu online khi chưa bật gói Lưu trữ
       try {
         const r = await savePageRemote(ownerId, docId, page, content);
-        const limit = capsFor(effectiveLevelRef.current).cloudSavePages;
+        const limit = hasCloudStorageRef.current ? Infinity : capsFor(1).cloudSavePages;
         if (r === 'limit') {
           if (cloudLimitNoticeRef.current !== docId) {
             cloudLimitNoticeRef.current = docId;
-            window.dispatchEvent(new CustomEvent('meditran:cloud-limit', { detail: { limit } }));
+            window.dispatchEvent(new CustomEvent('meditran:cloud-limit', { detail: { limit: capsFor(1).cloudSavePages } }));
           }
         } else if (Number.isFinite(limit)) {
           const key = cloudPageKey(docId, page);
@@ -607,6 +607,8 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showApiSettings, setShowApiSettings] = useState(false);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [showToolbarBulkMenu, setShowToolbarBulkMenu] = useState(false);
   const [bulkKeysText, setBulkKeysText] = useState('');
   const [isBulkAdding, setIsBulkAdding] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
@@ -641,17 +643,16 @@ export default function App() {
 
   const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean; levelLocked?: boolean }, level: number) => {
     if (!k || k.disabled || k.levelLocked) return false;
-    // Level 3+: key của mọi hệ thống. Level 2: nhiều key Gemini miễn phí + key hệ thống (qua máy chủ).
-    if (level >= 3) return k.id === 'system_proxy' || !!(k.value || '').trim();
-    if (level === 2) return k.id === 'system_proxy' || (!!(k.value || '').trim() && !isKeyShopAIKey(k));
-    // Tài khoản Level 1 dùng Key Google Gemini miễn phí (hỗ trợ mọi tiền tố) qua Gemini 3.1 Flash-Lite
+    // Level 4+: key của mọi hệ thống + key hệ thống (qua máy chủ).
+    if (level >= 4) return k.id === 'system_proxy' || !!(k.value || '').trim();
+    // Level 2 & 3: chỉ dùng key Google Gemini miễn phí (Level 2: tối đa 1 key; Level 3: nhiều key tự đảo).
     if (k.isSystem || k.id === 'system_proxy') return false;
     return !!(k.value || '').trim() && !isKeyShopAIKey(k);
   };
 
-  const matchesKeyFolder = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, folder: 'all' | 'gemini' | 'shopaikey', level = 2) => {
+  const matchesKeyFolder = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean }, folder: 'all' | 'gemini' | 'shopaikey', level = 4) => {
     if (!isKeyAllowedForLevel(k, level)) return false;
-    if (level < 2) return true;
+    if (level < 4) return true;
     if (folder === 'all') return true;
     const isShop = isKeyShopAIKey(k);
     if (folder === 'shopaikey') return isShop;
@@ -671,14 +672,14 @@ export default function App() {
       const trimmedVal = (keyValue || '').trim();
       const targetKey = userKeys.find(k => k.id === keyId);
       const isGoogleFree = !isSys && (
-        effectiveUserLevel < 2
+        effectiveUserLevel < 4
           ? !isKeyShopAIKey(targetKey || { value: trimmedVal })
           : (targetKey ? !isKeyShopAIKey(targetKey) : isKnownGeminiPrefix(trimmedVal))
       );
-      if (!isGoogleFree && effectiveUserLevel < 2) {
+      if (!isGoogleFree && effectiveUserLevel < 4) {
         setKeyTestResults(prev => ({
           ...prev,
-          [keyId]: { success: false, error: "Key Proxy / hệ thống chỉ dành cho tài khoản Level 2 trở lên." }
+          [keyId]: { success: false, error: "Key Proxy / hệ thống AI khác chỉ dành cho Gói Doanh nghiệp (Level 4) trở lên." }
         }));
         return;
       }
@@ -760,8 +761,8 @@ export default function App() {
 
   const renderActiveKeyInfo = () => {
     const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()));
-    const sysOff = effectiveUserLevel >= 2 ? userKeys.find(k => k.id === 'system_proxy' && k.disabled) : undefined;
-    const lockedProxyCount = effectiveUserLevel < 3 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
+    const sysOff = effectiveUserLevel >= 4 ? userKeys.find(k => k.id === 'system_proxy' && k.disabled) : undefined;
+    const lockedProxyCount = effectiveUserLevel < 4 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
     const errors = usable.filter(k => k.status === 'error').length;
     const primary = usable.find(k => k.id === selectedKeyId) || usable.find(k => k.status !== 'error') || usable[0];
     const lastRec = lastOkKey ? usable.find(k => (k.id === 'system_proxy' ? 'system_proxy' : (k.value || '').trim()) === lastOkKey) : undefined;
@@ -781,8 +782,10 @@ export default function App() {
           ) : <span className="italic text-slate-400">chưa có lượt dịch nào trong phiên này</span>}
         </p>
         <p className="text-slate-500">
-          {effectiveUserLevel < 2
+          {effectiveUserLevel <= 2
             ? `${usable.length} key Google Gemini miễn phí khả dụng (Gemini 3.1 Flash-Lite)${errors ? `, ${errors} key đang lỗi` : ''}.`
+            : effectiveUserLevel === 3
+            ? `${usable.length} key Google Gemini miễn phí khả dụng${errors ? `, ${errors} key đang lỗi` : ''}. Tự đảo key khi hết lượt (phụ thuộc token free do Google cấp).`
             : `${usable.length} API Key khả dụng${errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.`}
         </p>
         {sysOff && (
@@ -790,7 +793,7 @@ export default function App() {
         )}
         {lockedProxyCount > 0 && (
           <p className="text-amber-700">
-            {lockedProxyCount} key Proxy cần tài khoản Level 3 trở lên để kích hoạt.
+            {lockedProxyCount} key hệ thống AI khác cần Gói Doanh nghiệp (Level 4+) để kích hoạt.
           </p>
         )}
       </div>
@@ -808,7 +811,7 @@ export default function App() {
   const handleTestNewKey = async () => {
     const trimmed = newKey.value.trim();
     if (!trimmed) return;
-    const isGoogleFree = effectiveUserLevel < 2 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
+    const isGoogleFree = effectiveUserLevel < 4 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
     setNewKeyTestResult({ loading: true });
     try {
       const res = await translationService.current.testSingleKeyTranslation(
@@ -1376,19 +1379,29 @@ export default function App() {
   const [systemShopAiKeys, setSystemShopAiKeys] = useState<SystemShopAiKey[]>([]);
   const [userKeysMap, setUserKeysMap] = useState<Record<string, { freeCount: number; shopAiCount: number }>>({});
 
-  // Level 5 = Quản trị viên, Level 4 = Quản trị phụ, Level 1–3 = thành viên (xem services/levels.ts)
+  // Level 6 = Quản trị viên chính, Level 5 = Quản trị, Level 1–4 = Thành viên / Gói dịch vụ (xem services/levels.ts)
   const effectiveUserLevel = useMemo(() => {
-    if (userRole === 'admin') return 5;
-    if (userRole === 'deputy') return 4;
-    return getEffectiveUserLevel(currentUserProfile);
-  }, [userRole, currentUserProfile]);
-  const isStaff = effectiveUserLevel >= 4;
+    if (isPrimaryAdminUser(user)) return 6;
+    if (userRole === 'admin' || userRole === 'deputy') return 5;
+    return getEffectiveUserLevel(currentUserProfile, false);
+  }, [user, userRole, currentUserProfile]);
+  const isStaff = effectiveUserLevel >= 5;
   const isFullAdmin = effectiveUserLevel >= 5;
+  const appSettings = useAppSettings();
+  useEffect(() => {
+    if (!user?.uid) return;
+    return subscribeAppSettings();
+  }, [user?.uid]);
+  const hasCloudStorage = useMemo(
+    () => hasCloudStorageAccess(currentUserProfile, effectiveUserLevel),
+    [currentUserProfile, effectiveUserLevel]
+  );
   useEffect(() => { effectiveLevelRef.current = effectiveUserLevel; }, [effectiveUserLevel]);
-  // Level 1: nạp số trang đã lưu online để hiển thị hạn mức (đổi tài khoản → nạp lại)
+  useEffect(() => { hasCloudStorageRef.current = hasCloudStorage; }, [hasCloudStorage]);
+  // Nạp số trang đã lưu online dùng thử cho tài khoản chưa kích hoạt gói Lưu trữ bản dịch
   useEffect(() => {
     cloudKeysRef.current = null; setCloudKeys(null);
-    if (!user || effectiveUserLevel >= 2) return;
+    if (!user || hasCloudStorage) return;
     if (isMysqlStore()) {
       getCloudSlots().then(k => { cloudKeysRef.current = k; setCloudKeys(k); }).catch(() => { /* lần lưu đầu sẽ cập nhật */ });
       return;
@@ -1396,11 +1409,11 @@ export default function App() {
     getDoc(doc(db, 'users', user.uid, 'cloudQuota', 'pages'))
       .then(snap => { const k = snap.exists() && Array.isArray(snap.data().pages) ? (snap.data().pages as string[]) : []; cloudKeysRef.current = k; setCloudKeys(k); })
       .catch(() => { /* chưa đọc được: lần lưu đầu sẽ thử lại */ });
-  }, [user?.uid, effectiveUserLevel]);
+  }, [user?.uid, hasCloudStorage]);
   useEffect(() => {
     const onLimit = (e: Event) => {
-      const limit = (e as CustomEvent).detail?.limit ?? 20;
-      showToast(`Tài khoản Level 1 đã dùng hết ${limit} trang lưu online (dùng thử). Trang mới vẫn dịch bình thường nhưng chỉ lưu trên máy này và sẽ mất khi đổi máy hoặc xoá dữ liệu trình duyệt. Nâng cấp lên Level 2 để lưu toàn bộ bản dịch vào tài khoản.`, 'info');
+      const limit = (e as CustomEvent).detail?.limit ?? capsFor(1).cloudSavePages;
+      showToast(`Tài khoản chưa kích hoạt gói Lưu trữ bản dịch và đã dùng hết ${limit} trang lưu online dùng thử. Trang mới vẫn dịch bình thường nhưng chỉ lưu trên máy này. Hãy nâng cấp gói Lưu trữ bản dịch để đồng bộ không giới hạn.`, 'info');
     };
     window.addEventListener('meditran:cloud-limit', onLimit);
     return () => window.removeEventListener('meditran:cloud-limit', onLimit);
@@ -1418,7 +1431,7 @@ export default function App() {
     return () => window.removeEventListener('meditran:page-conflict', onConflict);
   }, []);
   const levelCaps = capsFor(effectiveUserLevel);
-  // Số luồng không vượt mức của cấp (Level 1: 2 luồng cố định; Level 2+: tuỳ chỉnh tới trần của cấp)
+  // Số luồng không vượt mức của cấp (Level 1–2: 3 luồng; Level 3: 6 luồng; Level 4+: tuỳ chỉnh tới trần của cấp)
   useEffect(() => {
     if (getProxyMaxConcurrent() > levelCaps.maxThreads) setProxyMaxConcurrent(levelCaps.maxThreads);
   }, [levelCaps.maxThreads]);
@@ -1476,7 +1489,7 @@ export default function App() {
     }
     if (!isUserProfileLoaded) return;
 
-    if (effectiveUserLevel < 2) {
+    if (effectiveUserLevel < 4) {
       setProxyConfig(DEFAULT_PROXY_ENGINE_CONFIG);
       setCustomBaseUrl(DEFAULT_PROXY_ENGINE_CONFIG.baseUrl);
       setCustomOpenAIModelNormal(DEFAULT_PROXY_ENGINE_CONFIG.modelNormal);
@@ -1541,7 +1554,7 @@ export default function App() {
   }, [user, isAuthReady, isUserProfileLoaded, effectiveUserLevel, clearLocalProxyStorage, applyProxyConfigToLocalStorage]);
 
   const saveProxyEngineConfig = useCallback(async (patch: Partial<ProxyEngineConfig>) => {
-    if (!user || effectiveUserLevel < 2) return;
+    if (!user || effectiveUserLevel < 4) return;
     const merged: ProxyEngineConfig = {
       ...proxyConfigRef.current,
       ...patch,
@@ -1614,9 +1627,9 @@ export default function App() {
   const [showApiKeys, setShowApiKeys] = useState(false);
   
   const [ownedKeys, setOwnedKeys] = useState<any[]>([]);
-  // Level 3+: key của từng hệ thống gọi đúng điểm gọi của hệ thống đó
+  // Level 4+: key của từng hệ thống gọi đúng điểm gọi của hệ thống đó
   useEffect(() => {
-    setKeyEndpoints(effectiveUserLevel >= 3 ? ownedKeys : []);
+    setKeyEndpoints(effectiveUserLevel >= 4 ? ownedKeys : []);
   }, [ownedKeys, effectiveUserLevel]);
   const [sharedKeys, setSharedKeys] = useState<any[]>([]);
   const [isOwnedKeysLoaded, setIsOwnedKeysLoaded] = useState(false);
@@ -1634,7 +1647,7 @@ export default function App() {
   }, []);
   const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number }>({ state: 'unknown' });
   useEffect(() => {
-    if (!user || effectiveUserLevel < 2) {
+    if (!user || effectiveUserLevel < 4) {
       setSystemPool({ state: 'unknown' });
       return;
     }
@@ -1666,8 +1679,8 @@ export default function App() {
       }
     });
 
-    // Virtual system Key Pool choice for Level >= 2 users
-    if (effectiveUserLevel >= 2) {
+    // Virtual system Key Pool choice for Level >= 4 (Doanh nghiệp & Quản trị)
+    if (effectiveUserLevel >= 4) {
       if (!combined.find(k => k.id === 'system_proxy')) {
         const off = systemPool.state === 'off';
         combined.push({
@@ -1684,10 +1697,10 @@ export default function App() {
       }
     }
 
-    // Level 1 chỉ được dùng 1 key Gemini miễn phí (key cũ nhất); các key thừa bị khoá (kể cả khi thêm lách giao diện)
-    if (effectiveUserLevel < 2) {
+    // Level 1 & Level 2 chỉ được dùng tối đa 1 key Gemini miễn phí (key cũ nhất); các key thừa bị khoá
+    if (effectiveUserLevel <= 2) {
       const ms = (k: any) => (typeof k?.createdAt?.toMillis === 'function' ? k.createdAt.toMillis() : Date.parse(String(k?.createdAt || '')) || 0);
-      const own = combined.filter(k => !k.isSystem && k.id !== 'system_proxy' && (k.value || '').trim()).sort((a, b) => ms(a) - ms(b));
+      const own = combined.filter(k => !k.isSystem && k.id !== 'system_proxy' && !isKeyShopAIKey(k) && (k.value || '').trim()).sort((a, b) => ms(a) - ms(b));
       const keepId = own[0]?.id;
       return combined.map(k => (!k.isSystem && k.id !== 'system_proxy' && k.id !== keepId ? { ...k, levelLocked: true } : k));
     }
@@ -1700,7 +1713,7 @@ export default function App() {
     const list = userKeys
       .filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && k.value?.trim())
       .map(k => ({ value: k.value, isProxy: isKeyShopAIKey(k) }));
-    if (effectiveUserLevel >= 2) {
+    if (effectiveUserLevel >= 4) {
       const manualShop = engineKeys['shopaikey'] || (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_shopAiKey') : '');
       if (manualShop && manualShop.trim()) list.push({ value: manualShop, isProxy: true });
     }
@@ -1711,7 +1724,7 @@ export default function App() {
     const folderVaultKeys = userKeys.filter(k => matchesKeyFolder(k, folder, effectiveUserLevel) && (k.id === 'system_proxy' || k.value?.trim()));
     if (folderVaultKeys.length > 0) return true;
 
-    if (effectiveUserLevel >= 2 && (folder === 'shopaikey' || folder === 'all')) {
+    if (effectiveUserLevel >= 4 && (folder === 'shopaikey' || folder === 'all')) {
       const proxyManual = engineKeys['shopaikey'] || (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_shopAiKey') : '');
       if (proxyManual && proxyManual.trim()) return true;
       return systemPool.state !== 'off';
@@ -1724,7 +1737,7 @@ export default function App() {
     if (!autoTranslate) {
       if (!hasValidKeysForFolder(activeKeyFolder)) {
         showToast(
-          effectiveUserLevel < 2
+          effectiveUserLevel < 4
             ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trong Kho API Key.'
             : 'Chưa có API Key khả dụng. Vui lòng thêm key trong Kho API Key hoặc liên hệ Quản trị viên.',
           'error'
@@ -1733,7 +1746,7 @@ export default function App() {
         return;
       }
       showToast(
-        effectiveUserLevel < 2 ? 'Đã bật Tự Động Dịch (Gemini 3.1 Flash-Lite)' : 'Đã bật Tự Động Dịch',
+        effectiveUserLevel < 4 ? 'Đã bật Tự Động Dịch (Gemini 3.1 Flash-Lite)' : 'Đã bật Tự Động Dịch',
         'success'
       );
     }
@@ -2099,8 +2112,8 @@ export default function App() {
 
   const updateUserLevelAndDuration = async (targetUid: string, level: number, durationDays?: number | null) => {
     if (!isStaff || !user) return;
-    // Level 1–3 cho thành viên; Level 4/5 đặt qua vai trò (chỉ Quản trị viên)
-    level = Math.min(3, Math.max(1, Math.floor(level) || 1));
+    // Level 1–4 cho thành viên; Level 5 (Quản trị) đặt qua vai trò bởi Quản trị viên chính (Level 6)
+    level = Math.min(4, Math.max(1, Math.floor(level) || 1));
     try {
       // v11.8: lưu dạng Firestore Timestamp (rules chỉ chấp nhận timestamp để so với request.time)
       let levelExpiresAt: Timestamp | null = null;
@@ -2124,6 +2137,39 @@ export default function App() {
       showToast(`Đã cập nhật Level ${level} cho tài khoản (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`, 'success');
     } catch (error: any) {
       console.error("Error updating user level:", error);
+      handleFirestoreError(error, OperationType.UPDATE, `users/${targetUid}`);
+    }
+  };
+
+  const updateUserCloudStorage = async (targetUid: string, enabled: boolean, durationDays?: number | null) => {
+    if (!isStaff || !user) return;
+    try {
+      let cloudStorageExpiresAt: Timestamp | null = null;
+      if (enabled && durationDays && durationDays > 0) {
+        const expDate = new Date();
+        expDate.setDate(expDate.getDate() + durationDays);
+        cloudStorageExpiresAt = Timestamp.fromDate(expDate);
+      } else {
+        cloudStorageExpiresAt = null;
+      }
+
+      const userRef = doc(db, 'users', targetUid);
+      await updateDoc(userRef, {
+        cloudStorageEnabled: enabled,
+        cloudStorageExpiresAt,
+        updatedAt: serverTimestamp(),
+      });
+
+      setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, cloudStorageEnabled: enabled, cloudStorageExpiresAt } : u));
+      void clearUserPermissionCache(targetUid);
+      showToast(
+        enabled
+          ? `Đã bật Lưu trữ bản dịch online (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`
+          : 'Đã tắt gói Lưu trữ bản dịch online cho tài khoản này',
+        'success'
+      );
+    } catch (error: any) {
+      console.error('Error updating cloud storage:', error);
       handleFirestoreError(error, OperationType.UPDATE, `users/${targetUid}`);
     }
   };
@@ -2375,21 +2421,21 @@ export default function App() {
       return;
     }
 
-    const isGoogleFreeKey = effectiveUserLevel < 3 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
+    const isGoogleFreeKey = effectiveUserLevel < 4 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
 
     if (userKeys.some(k => k.ownerId === user.uid && (k.value || '').trim() === trimmedVal)) {
       showToast("Key này đã có trong Kho của bạn.", "info");
       return;
     }
-    // Level 1: chỉ 1 key Gemini miễn phí
+    // Level 1 & Level 2: chỉ 1 key Gemini miễn phí
     const ownCount = userKeys.filter(k => k.ownerId === user.uid && !k.isSystem && k.id !== 'system_proxy' && (k.value || '').trim()).length;
     if (ownCount >= levelCaps.maxFreeKeys) {
-      showToast(`Tài khoản Level ${effectiveUserLevel} chỉ dùng được ${levelCaps.maxFreeKeys} key Gemini miễn phí. Xóa key cũ để thay key mới, hoặc nâng cấp lên Level 2 để dùng nhiều key (tự đảo key khi hết lượt).`, "error");
+      showToast(`Tài khoản Level ${effectiveUserLevel} chỉ dùng được ${levelCaps.maxFreeKeys} key Gemini miễn phí. Xóa key cũ để thay key mới, hoặc nâng cấp lên Level 3 (Nhiều Key Gemini) / Level 4 (Doanh nghiệp).`, "error");
       return;
     }
-    // Level 2: chỉ key Gemini miễn phí (key hệ thống khác từ Level 3)
-    if (effectiveUserLevel < 3 && newKey.engine !== 'gemini' && trimmedVal.startsWith('sk-')) {
-      showToast("Key của các hệ thống khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho tài khoản Level 3 trở lên. Level 2 dùng nhiều key Gemini miễn phí + key hệ thống.", "error");
+    // Level 1–3: chỉ dùng key Gemini miễn phí (key hệ thống AI khác từ Gói Doanh nghiệp Level 4+)
+    if (effectiveUserLevel < 4 && (newKey.engine !== 'gemini' || (!isKnownGeminiPrefix(trimmedVal) && trimmedVal.startsWith('sk-')))) {
+      showToast("Key của các hệ thống AI khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho Gói Doanh nghiệp (Level 4) trở lên. Level 2 & 3 dùng key Google Gemini miễn phí.", "error");
       return;
     }
     const detected = detectProviderFromKey(trimmedVal);
@@ -2400,7 +2446,7 @@ export default function App() {
         ownerEmail: user.email,
         name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free (3.1 Flash-Lite)' : 'Proxy Key'),
         engine: isGoogleFreeKey ? 'gemini' : 'shopaikey',
-        // Level 3+: ghi nhớ nhà cung cấp của key để gọi đúng điểm gọi (OpenRouter, Coarena...)
+        // Level 4+: ghi nhớ nhà cung cấp của key để gọi đúng điểm gọi (OpenRouter, Coarena...)
         ...(!isGoogleFreeKey && detected.provider !== 'shopaikey' ? { provider: detected.provider } : {}),
         value: trimmedVal,
         status: 'active',
@@ -2416,7 +2462,7 @@ export default function App() {
         "success"
       );
       setIsAddingKey(false);
-      setNewKey({ name: '', value: '', engine: effectiveUserLevel < 2 ? 'gemini' : 'shopaikey' });
+      setNewKey({ name: '', value: '', engine: effectiveUserLevel < 4 ? 'gemini' : 'shopaikey' });
       setNewKeyTestResult(null);
     } catch (error: any) {
       console.error("Failed to add key:", error);
@@ -2425,7 +2471,7 @@ export default function App() {
   };
 
   /**
-   * Level 3+: thêm nhiều key một lần, tự nhận diện hệ thống theo dạng key.
+   * Level 3+: thêm nhiều key một lần (Level 3: chỉ Gemini Free; Level 4+: đa hệ thống tự nhận diện).
    * Mỗi dòng: "key" hoặc "Tên | key" hoặc "nhà-cung-cấp | key" (vd. "openrouter | sk-or-...").
    */
   const handleBulkAddKeys = async () => {
@@ -2435,21 +2481,30 @@ export default function App() {
     const rows = bulkKeysText.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 100);
     const items: Array<{ name: string; value: string; provider: string; engine: 'gemini' | 'shopaikey' }> = [];
     let skipped = 0;
+    let skippedNonGemini = 0;
     for (const row of rows) {
       const parts = row.split('|').map(x => x.trim());
       const value = parts[parts.length - 1];
       const label = parts.length > 1 ? parts[0] : '';
       if (!value || /\s/.test(value) || value.length < 16 || existing.has(value)) { skipped++; continue; }
-      existing.add(value);
       const det = detectProviderFromKey(value);
       const forced = label && known.has(label.toLowerCase()) ? label.toLowerCase() : '';
-      const provider = forced || det.provider;
+      const provider = effectiveUserLevel < 4 ? 'gemini' : (forced || det.provider);
+      if (effectiveUserLevel < 4 && (det.provider !== 'gemini' || (forced && forced !== 'gemini'))) {
+        skippedNonGemini++;
+        continue;
+      }
+      existing.add(value);
       const engine: 'gemini' | 'shopaikey' = provider === 'gemini' ? 'gemini' : 'shopaikey';
       const name = (label && !forced ? label : `${provider === 'gemini' ? 'Gemini Free' : provider} #${items.length + 1}`).slice(0, 128);
       items.push({ name, value, provider, engine });
     }
     if (items.length === 0) {
-      showToast(skipped ? `Không có key mới hợp lệ (${skipped} dòng trùng hoặc sai định dạng).` : 'Hãy dán ít nhất một key, mỗi key một dòng.', 'info');
+      if (skippedNonGemini > 0) {
+        showToast(`Level 3 chỉ hỗ trợ thêm nhiều key Google Gemini miễn phí (${skippedNonGemini} key hệ thống AI khác cần Level 4).`, 'error');
+      } else {
+        showToast(skipped ? `Không có key mới hợp lệ (${skipped} dòng trùng hoặc sai định dạng).` : 'Hãy dán ít nhất một key, mỗi key một dòng.', 'info');
+      }
       return;
     }
     setIsBulkAdding(true);
@@ -2475,7 +2530,7 @@ export default function App() {
     setIsBulkAdding(false);
     setBulkKeysText('');
     const byProv = items.reduce((m, it) => ({ ...m, [it.provider]: (m[it.provider] || 0) + 1 }), {} as Record<string, number>);
-    showToast(`Đã thêm ${ok}/${items.length} key (${Object.entries(byProv).map(([p, n]) => `${p}: ${n}`).join(', ')})${skipped ? `, bỏ qua ${skipped} dòng trùng/sai` : ''}.`, ok ? 'success' : 'error');
+    showToast(`Đã thêm ${ok}/${items.length} key (${Object.entries(byProv).map(([p, n]) => `${p}: ${n}`).join(', ')})${skipped ? `, bỏ qua ${skipped} dòng trùng/sai` : ''}${skippedNonGemini ? `, bỏ qua ${skippedNonGemini} key cần Level 4` : ''}.`, ok ? 'success' : 'error');
   };
 
   const handleDeleteKey = async (keyId: string) => {
@@ -2830,8 +2885,7 @@ export default function App() {
 
 
   const updateUserRole = async (uid: string, email: string, newRole: 'user' | 'deputy' | 'admin') => {
-    if (!isFullAdmin || !user) { showToast('Chỉ Quản trị viên (Level 5) mới được đổi vai trò.', 'error'); return; }
-    if (newRole === 'admin' && !isPrimaryAdminUser(user)) { showToast('Chỉ quản trị viên chính mới được cấp quyền Quản trị viên (Level 5).', 'error'); return; }
+    if (!isPrimaryAdminUser(user) || !user) { showToast('Chỉ Quản trị viên chính (Level 6) mới được cấp hoặc thu hồi vai trò Quản trị (Level 5).', 'error'); return; }
     if (uid === user.uid) { showToast('Không thể tự đổi vai trò của chính mình.', 'error'); return; }
     
     try {
@@ -2841,7 +2895,7 @@ export default function App() {
       }, { merge: true });
       
       void clearUserPermissionCache(uid);
-      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' ? 'Quản trị viên (Level 5)' : newRole === 'deputy' ? 'Quản trị phụ (Level 4)' : 'Thành viên'}`, 'success');
+      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? 'Quản trị (Level 5)' : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
       console.error("Error updating role:", error);
@@ -3177,6 +3231,11 @@ export default function App() {
 
   const handleSaveSummary = async () => {
     if (!summaryText || isSummarizing) return;
+    if (!hasCloudStorageRef.current) {
+      showToast("Lưu tóm tắt online là tính năng thuộc gói Lưu trữ bản dịch. Hãy nâng cấp để lưu lên đám mây.", 'info');
+      setShowUpgradeModal(true);
+      return;
+    }
     if (!fileId || isLocalOnly) {
       showToast("Vui lòng tải tệp lên đám mây để lưu tóm tắt.", 'info');
       return;
@@ -4102,7 +4161,7 @@ export default function App() {
     try {
       if (!hasValidKeysForFolder(activeKeyFolder)) {
         showToast(
-          effectiveUserLevel < 2
+          effectiveUserLevel < 4
             ? "Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trong Kho API Key."
             : "Chưa có API Key khả dụng. Vui lòng thêm key trong Kho API Key.",
           "error"
@@ -4269,8 +4328,10 @@ export default function App() {
       // Proxy Engine / key hệ thống: điều tiết qua ProxyGate
       const svcKeys: number = ((translationService.current as any)?.apiKeys || []).length || 1;
       const MAX_CONCURRENT_PRE_TRANSLATION = effectiveUserLevel < 2
-        ? levelCaps.maxThreads // Level 1: tối đa 2 luồng
-        : (translationService.current as any)?.usesProxy?.() ? Math.min(8, Math.max(2, getProxyMaxConcurrent())) : Math.min(5, 1 + svcKeys);
+        ? levelCaps.maxThreads
+        : (effectiveUserLevel >= 4 && (translationService.current as any)?.usesProxy?.())
+        ? Math.min(8, Math.max(2, getProxyMaxConcurrent()))
+        : Math.min(levelCaps.maxThreads, Math.max(2, svcKeys));
       const currentConcurrency = translatingPagesRef.current.size;
       const spaceLeft = MAX_CONCURRENT_PRE_TRANSLATION - currentConcurrency;
 
@@ -4297,7 +4358,7 @@ export default function App() {
 
     if (!hasValidKeysForFolder(activeKeyFolder)) {
       showToast(
-        effectiveUserLevel < 2
+        effectiveUserLevel < 4
           ? 'Chưa có Key Google Gemini miễn phí khả dụng. Vui lòng thêm key trước khi dịch toàn bộ.'
           : 'Chưa có API Key khả dụng. Vui lòng thêm Key trước khi dịch toàn bộ.',
         'error'
@@ -4359,18 +4420,17 @@ export default function App() {
     const totalToTranslate = pagesToTranslate.length;
     let newlyCompletedCount = 0;
     
-    const usesProxyService = effectiveUserLevel >= 2 && Boolean((translationService.current as any)?.usesProxy?.());
+    const usesProxyService = effectiveUserLevel >= 4 && Boolean((translationService.current as any)?.usesProxy?.());
     let concurrentLimit = 4;
     if (effectiveUserLevel < 2) {
-      concurrentLimit = levelCaps.maxThreads; // Level 1: 2 luồng cùng lúc
+      concurrentLimit = levelCaps.maxThreads;
     } else if (usesProxyService) {
       // Proxy Engine / Key hệ thống: đi qua ProxyGate; bám đúng số yêu cầu đồng thời tối đa người dùng đã cấu hình.
       concurrentLimit = Math.max(1, getProxyMaxConcurrent());
     } else {
-      // Google Gemini Free: 2 trang mỗi key (tối đa 8) để tránh 429
+      // Google Gemini Free: tối đa theo trần cấp (Level 2: 3, Level 3: 6) và không quá 2 trang/key để tránh 429
       const googleKeys = userKeys.filter(k => !isKeyShopAIKey(k) && k.status !== 'error' && k.value?.trim()).length || 1;
-      // Level 2+: theo số luồng người dùng tuỳ chỉnh, nhưng không quá 2 trang/key để tránh 429
-      concurrentLimit = Math.max(1, Math.min(getProxyMaxConcurrent(), levelCaps.maxThreads, Math.max(2, googleKeys * 2)));
+      concurrentLimit = Math.max(1, Math.min(levelCaps.maxThreads, Math.max(2, googleKeys * 2)));
     }
     dlog(`[MedTran] Starting Bulk Translation for ${totalToTranslate} pages with concurrency ${concurrentLimit} (Level: ${effectiveUserLevel}, Folder: ${activeKeyFolder})...`);
 
@@ -4605,9 +4665,9 @@ export default function App() {
       allKeys = [...allKeys, ...otherVaultKeys];
     }
 
-    // 2. Fallback to manual proxy key for Level 2+ if allKeys is still empty
+    // 2. Fallback to manual proxy key for Level 4+ (Gói Doanh nghiệp) if allKeys is still empty
     if (allKeys.length === 0) {
-      if (effectiveUserLevel >= 2 && (activeKeyFolder === 'shopaikey' || activeKeyFolder === 'all')) {
+      if (effectiveUserLevel >= 4 && (activeKeyFolder === 'shopaikey' || activeKeyFolder === 'all')) {
         const proxyManual = engineKeys['shopaikey'] || (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_shopAiKey') : '');
         if (proxyManual && proxyManual.trim()) {
           allKeys.push(proxyManual.trim());
@@ -5341,30 +5401,55 @@ export default function App() {
                       <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[9px] font-semibold  ",
+                          "px-2 py-0.5 rounded-full text-[9px] font-semibold",
                           isStaff 
                             ? "bg-amber-100 text-amber-700" 
-                            : (effectiveUserLevel >= 2 ? "bg-purple-100 text-purple-700" : "bg-emerald-100 text-emerald-700")
+                            : (effectiveUserLevel >= 4
+                                ? "bg-sky-100 text-sky-700"
+                                : effectiveUserLevel >= 2
+                                  ? "bg-purple-100 text-purple-700"
+                                  : "bg-emerald-100 text-emerald-700")
                         )}>
                           {`Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}`}
                         </span>
+                        {effectiveUserLevel < 5 && (
+                          <span className={cn(
+                            "px-2 py-0.5 rounded-full text-[9px] font-semibold",
+                            hasCloudStorage ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-100 text-slate-600"
+                          )}>
+                            {hasCloudStorage ? 'Lưu trữ: Đang bật' : `Lưu thử ${cloudKeys?.length ?? 0}/${capsFor(1).cloudSavePages} tr`}
+                          </span>
+                        )}
                       </div>
                       {effectiveUserLevel < 2 && (
                         <div className="mt-2 bg-slate-50 border border-slate-100 rounded-xl p-2 space-y-1 text-[10px]">
                           <div className="flex items-center justify-between text-slate-600">
                             <span>Dịch thường:</span>
-                            <span className="font-medium text-indigo-700 tabular-nums">{dailyQuota.normalRemaining}/{DAILY_LIMIT_NORMAL} tr</span>
+                            <span className="font-medium text-indigo-700 tabular-nums">{dailyQuota.normalRemaining}/{dailyQuota.normalLimit} tr</span>
                           </div>
                           <div className="flex items-center justify-between text-slate-600">
                             <span>Giữ định dạng:</span>
-                            <span className="font-medium text-teal-700 tabular-nums">{dailyQuota.layoutRemaining}/{DAILY_LIMIT_LAYOUT} tr</span>
+                            <span className="font-medium text-teal-700 tabular-nums">{dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} tr</span>
                           </div>
                           <div className="flex items-center justify-between text-slate-600">
                             <span>Tóm tắt:</span>
-                            <span className="font-medium text-amber-700 tabular-nums">{dailyQuota.summaryRemaining}/{DAILY_LIMIT_SUMMARY} tr</span>
+                            <span className="font-medium text-amber-700 tabular-nums">{dailyQuota.summaryRemaining}/{dailyQuota.summaryLimit} tr</span>
                           </div>
                           <div className="text-[9px] text-slate-400 text-right">Đặt lại lúc 0:00</div>
                         </div>
+                      )}
+                      {effectiveUserLevel < 5 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowUserDropdown(false);
+                            setShowUpgradeModal(true);
+                          }}
+                          className="mt-2 w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold transition cursor-pointer shadow-sm"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>Nâng cấp &amp; Lưu trữ</span>
+                        </button>
                       )}
                     </div>
 
@@ -5825,6 +5910,41 @@ export default function App() {
 
                   {isTranslating && <div className="h-4 w-px bg-slate-200" />}
 
+                  {/* Nút Dịch toàn bộ nổi bật luôn hiện ngay trên thanh công cụ */}
+                  <button
+                    type="button"
+                    onClick={() => setShowToolbarBulkMenu(v => !v)}
+                    className={cn(
+                      "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[10.5px] font-semibold transition border shadow-sm cursor-pointer active:scale-[0.98]",
+                      isBulkTranslating
+                        ? "bg-amber-50 border-amber-300 text-amber-800"
+                        : layoutBulkState.running
+                        ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                        : showToolbarBulkMenu
+                        ? "bg-indigo-700 border-indigo-700 text-white"
+                        : "bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700"
+                    )}
+                    title="Dịch toàn bộ tài liệu (Cơ bản / Chuyên sâu / Giữ định dạng)"
+                  >
+                    {isBulkTranslating ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Đang dịch {bulkTranslateProgress}%</span>
+                      </>
+                    ) : layoutBulkState.running ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Giữ ĐD {layoutBulkState.done}/{layoutBulkState.total}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3 h-3" />
+                        <span>Dịch toàn bộ</span>
+                      </>
+                    )}
+                  </button>
+                  <div className="h-4 w-px bg-slate-200" />
+
                   {translationPanelMode !== 'layout' && (<>
                   <button 
                     onClick={toggleAutoTranslate}
@@ -5897,9 +6017,9 @@ export default function App() {
                           "p-2 rounded-xl transition flex items-center justify-center shadow-lg",
                           isTranslating
                             ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none" 
-                            : "bg-indigo-600 text-white hover:bg-indigo-700    active:scale-[0.98]"
+                            : "bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98]"
                         )}
-                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})` : `Dịch chuyên sâu (${effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : '3.1 Flash-Lite'})`)}
+                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || '3.1 Flash-Lite')})` : `Dịch chuyên sâu (${effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || '3.1 Flash-Lite')})`)}
                       >
                         {isTranslating ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -5983,15 +6103,15 @@ export default function App() {
 
                   <div className="h-4 w-px bg-slate-200 hidden xs:block" />
 
-                  {effectiveUserLevel < 2 && translationPanelMode === 'translation' && translations[currentPage]?.content && !isPageCloudSaved(fileId, currentPage) && (
+                  {!hasCloudStorage && translationPanelMode === 'translation' && translations[currentPage]?.content && !isPageCloudSaved(fileId, currentPage) && (
                     <button
                       type="button"
-                      onClick={() => showToast('Trang này chỉ lưu trên máy đang dùng vì tài khoản Level 1 đã dùng hết 5 trang lưu online. Nâng cấp lên Level 2 để lưu toàn bộ bản dịch vào tài khoản.', 'info')}
-                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-medium hover:bg-amber-100 transition-colors"
-                      title="Trang này chưa được lưu online. Nâng cấp Level 2 để lưu toàn bộ bản dịch."
+                      onClick={() => setShowUpgradeModal(true)}
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-medium hover:bg-amber-100 transition-colors cursor-pointer"
+                      title={`Trang này chỉ lưu trên máy đang dùng vì chưa bật gói Lưu trữ bản dịch (đã hết ${capsFor(1).cloudSavePages} trang dùng thử). Bấm để nâng cấp.`}
                     >
                       <Info className="w-3 h-3" />
-                      <span>Chưa lưu online · Cần Level 2</span>
+                      <span>Chưa lưu online · Bật Lưu trữ</span>
                     </button>
                   )}
 
@@ -6130,7 +6250,136 @@ export default function App() {
                   </div>
                 </div>
               </div>
-              
+
+              {showToolbarBulkMenu && pdfDoc && (
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setShowToolbarBulkMenu(false)} />
+                  <div className="relative z-30">
+                    <div className="absolute left-3 right-3 sm:left-4 sm:right-auto sm:w-[390px] top-2 bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-semibold text-slate-900">Dịch toàn bộ tài liệu · {numPages} trang</h4>
+                          <p className="text-[10px] text-slate-500">Chọn chế độ dịch hàng loạt cho toàn bộ tệp PDF đang mở</p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Đóng bảng dịch toàn bộ"
+                          onClick={() => setShowToolbarBulkMenu(false)}
+                          className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {effectiveUserLevel < 2 && (
+                        <div className="px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[10.5px] text-emerald-900 flex items-center justify-between gap-2">
+                          <span>Hạn mức Level 1 hôm nay:</span>
+                          <span className="font-semibold tabular-nums">Thường {dailyQuota.normalRemaining}/{dailyQuota.normalLimit} · Giữ ĐD {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit}</span>
+                        </div>
+                      )}
+
+                      {isBulkTranslating ? (
+                        <div className="space-y-2.5">
+                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                            <div className="flex items-center justify-between text-xs font-semibold text-amber-900">
+                              <span>Đang dịch toàn bộ tài liệu...</span>
+                              <span className="tabular-nums">{bulkTranslateProgress}%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-amber-100 overflow-hidden">
+                              <div className="h-full bg-amber-500 transition-all duration-300" style={{ width: `${bulkTranslateProgress}%` }} />
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startBulkTranslation();
+                              setShowToolbarBulkMenu(false);
+                            }}
+                            className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+                          >
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                            Dừng dịch toàn bộ
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowToolbarBulkMenu(false);
+                              startBulkTranslation(selectedEngine);
+                              ensureDocGlossary();
+                            }}
+                            className="w-full py-2.5 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2">
+                              <Zap className="w-4 h-4 text-indigo-600" />
+                              Dịch toàn bộ (Cơ bản)
+                            </span>
+                            <span className="text-[10px] font-normal text-indigo-500">Nhanh · Tiết kiệm</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowToolbarBulkMenu(false);
+                              startBulkTranslation('gemini-3.6-flash');
+                              ensureDocGlossary();
+                            }}
+                            className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm transition cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4" />
+                              Dịch chuyên sâu ({effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite')})
+                            </span>
+                            <span className="text-[10px] font-normal text-indigo-100">Chất lượng cao</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (effectiveUserLevel < 2) {
+                                const q = canTranslatePages('layout', 1, user?.uid, effectiveUserLevel);
+                                if (!q.allowed) {
+                                  showToast(q.message || `Tài khoản Level 1 đã đạt giới hạn dịch giữ định dạng (${capsFor(1).dailyLayoutPages} trang/ngày). Hạn mức sẽ được làm mới vào 0h ngày mai.`, 'error');
+                                  return;
+                                }
+                              }
+                              setShowToolbarBulkMenu(false);
+                              setTranslationPanelMode('layout');
+                              setShowTranslationPanel(true);
+                              if (mobileViewMode === 'pdf') setMobileViewMode('split');
+                              setLayoutBulkRequest({ id: Date.now(), docKey: layoutDocKey, pages: Array.from({ length: numPages }, (_, i) => i + 1) });
+                              ensureDocGlossary();
+                            }}
+                            className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm transition cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2">
+                              <LayoutTemplate className="w-4 h-4" />
+                              Dịch toàn bộ giữ định dạng
+                            </span>
+                            <span className="text-[10px] font-normal text-emerald-100">Xuất PDF/Word chuẩn bố cục</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <label className="flex items-center gap-2 pt-1 border-t border-slate-100 text-[10.5px] text-slate-600 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoDocGlossary}
+                          onChange={e => {
+                            setAutoDocGlossary(e.target.checked);
+                            localStorage.setItem('mediTrans_autoDocGlossary', String(e.target.checked));
+                          }}
+                          className="accent-indigo-600"
+                        />
+                        <span>Tự lập bảng thuật ngữ riêng cho tài liệu nếu chưa có</span>
+                      </label>
+                    </div>
+                  </div>
+                </>
+              )}
+
               <div ref={setTextScrollEl} className={cn("flex-1 bg-white", translationPanelMode === 'layout' ? "p-0 overflow-hidden flex flex-col min-h-0" : cn("overflow-auto p-6 md:p-12", PINCH_TOUCH_CLASS))}>
                 {layoutPanelMounted && pdfDoc && (
                   <div className={translationPanelMode === 'layout' ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
@@ -6151,13 +6400,13 @@ export default function App() {
                       bulkRequest={layoutBulkRequest}
                       onBulkStateChange={setLayoutBulkState}
                       zoomControl={pdfZoomControl}
-                      canConfigureProxy={effectiveUserLevel >= 2}
+                      canConfigureProxy={effectiveUserLevel >= 4}
                       effectiveUserLevel={effectiveUserLevel}
                       userId={user?.uid}
                       proxyReviewModel={proxyConfig.modelReview}
                       onProxyReviewModelChange={(m) => { void saveProxyEngineConfig({ modelReview: m }); }}
                       cloud={user && fileId && fileOwnerId
-                        ? { ownerId: fileOwnerId, fileId, canWrite: user.uid === fileOwnerId || userRole === 'admin', ...(effectiveUserLevel < 2 ? { reserve: (pg: number) => reserveCloudSlot(fileId, pg) } : {}) }
+                        ? { ownerId: fileOwnerId, fileId, canWrite: user.uid === fileOwnerId || isFullAdmin, ...(!hasCloudStorage ? { reserve: (pg: number) => reserveCloudSlot(fileId, pg) } : {}) }
                         : null}
                     />
                     </React.Suspense>
@@ -6594,6 +6843,27 @@ export default function App() {
                   <Minimize2 className="w-4 h-4" />
                 </button>
               )}
+              <button aria-label="Dịch toàn bộ tài liệu" title="Dịch toàn bộ tài liệu"
+                onClick={() => {
+                  setShowTranslationPanel(true);
+                  if (mobileViewMode === 'pdf') setMobileViewMode('split');
+                  setShowToolbarBulkMenu(v => !v);
+                }}
+                className={cn(
+                  "p-2 rounded-full transition",
+                  (isBulkTranslating || layoutBulkState.running)
+                    ? "text-amber-600 bg-amber-50"
+                    : showToolbarBulkMenu
+                      ? "bg-indigo-600 text-white"
+                      : "text-indigo-600 active:bg-indigo-50"
+                )}
+              >
+                {(isBulkTranslating || layoutBulkState.running) ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+              </button>
               <button aria-label="Dịch lại trang này" 
                 onClick={() => translateCurrentPage(currentPage, true)}
                 disabled={isTranslating}
@@ -6807,36 +7077,68 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Gauge className="w-4 h-4" /></span>
-                        <span className="text-[13px] font-medium text-slate-800 whitespace-nowrap">Hạn mức hôm nay</span>
+                        <span className="text-[13px] font-medium text-slate-800 whitespace-nowrap">Hạn mức hôm nay (Level 1)</span>
                       </div>
                       <span className="text-[11px] text-slate-500 whitespace-nowrap">Trang · đặt lại lúc 0:00</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       {([
-                        { label: 'Dịch thường', left: dailyQuota.normalRemaining, total: DAILY_LIMIT_NORMAL, bar: 'bg-indigo-600', text: 'text-indigo-700' },
-                        { label: 'Giữ định dạng', left: dailyQuota.layoutRemaining, total: DAILY_LIMIT_LAYOUT, bar: 'bg-teal-600', text: 'text-teal-700' },
-                        { label: 'Tóm tắt', left: dailyQuota.summaryRemaining, total: DAILY_LIMIT_SUMMARY, bar: 'bg-amber-500', text: 'text-amber-700' },
+                        { label: 'Dịch thường', left: dailyQuota.normalRemaining, total: dailyQuota.normalLimit, bar: 'bg-indigo-600', text: 'text-indigo-700' },
+                        { label: 'Giữ định dạng', left: dailyQuota.layoutRemaining, total: dailyQuota.layoutLimit, bar: 'bg-teal-600', text: 'text-teal-700' },
+                        { label: 'Tóm tắt', left: dailyQuota.summaryRemaining, total: dailyQuota.summaryLimit, bar: 'bg-amber-500', text: 'text-amber-700' },
                       ]).map(q => (
                         <div key={q.label} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
                           <div className="text-[11px] text-slate-500 truncate">{q.label}</div>
                           <div className={`text-[15px] font-medium tabular-nums ${q.text}`}>{q.left}<span className="text-slate-400 text-[11px] font-normal"> / {q.total}</span></div>
                           <div className="h-1 rounded-full bg-slate-100 overflow-hidden">
-                            <div className={`h-full rounded-full ${q.bar}`} style={{ width: `${Math.max(0, Math.min(100, (Number(q.left) / q.total) * 100))}%` }} />
+                            <div className={`h-full rounded-full ${q.bar}`} style={{ width: `${Math.max(0, Math.min(100, q.total > 0 ? (Number(q.left) / q.total) * 100 : 0))}%` }} />
                           </div>
                         </div>
                       ))}
                     </div>
-                    {/* Lưu online: Level 1 có 5 trang cho cả tài khoản */}
-                    <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12px] font-medium text-sky-900">Lưu bản dịch online</span>
-                        <span className="text-[12px] tabular-nums text-sky-800">{cloudKeys?.length ?? 0} / {capsFor(1).cloudSavePages} trang</span>
-                      </div>
-                      <div className="h-1 rounded-full bg-sky-100 overflow-hidden">
-                        <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100)}%` }} />
-                      </div>
-                      <p className="text-[11px] text-sky-900/80 leading-snug">Level 1 chỉ lưu online bản dịch của 5 trang (dùng thử). Trang khác vẫn dịch nhưng chỉ lưu trên máy này. <a href="/nang-cap/" target="_blank" rel="noopener noreferrer" className="font-medium underline">Nâng cấp lên Level 2</a> để lưu toàn bộ bản dịch vào tài khoản và mở lại trên mọi thiết bị.</p>
+                  </div>
+                )}
+
+                {user && effectiveUserLevel < 5 && (
+                  <div className={cn(
+                    "rounded-2xl border p-4 space-y-2.5",
+                    hasCloudStorage ? "border-emerald-200 bg-emerald-50/50" : "border-sky-200 bg-sky-50/60"
+                  )}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Cloud className={cn("w-4 h-4", hasCloudStorage ? "text-emerald-600" : "text-sky-600")} />
+                        Lưu trữ bản dịch online
+                      </span>
+                      {hasCloudStorage ? (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                          Đang bật · {formatLevelExpiration(currentUserProfile?.cloudStorageExpiresAt).text}
+                        </span>
+                      ) : (
+                        <span className="text-[12px] tabular-nums font-semibold text-sky-800">
+                          {cloudKeys?.length ?? 0} / {capsFor(1).cloudSavePages} trang dùng thử
+                        </span>
+                      )}
                     </div>
+                    {!hasCloudStorage && (
+                      <div className="h-1.5 rounded-full bg-sky-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-sky-600" style={{ width: `${Math.min(100, capsFor(1).cloudSavePages > 0 ? ((cloudKeys?.length ?? 0) / capsFor(1).cloudSavePages) * 100 : 100)}%` }} />
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      {hasCloudStorage
+                        ? 'Tài khoản đã kích hoạt gói Lưu trữ bản dịch. Toàn bộ bản dịch, trang giữ định dạng và tóm tắt được đồng bộ vào tài khoản để mở lại trên mọi thiết bị.'
+                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${appSettings.pricing.storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettings(false);
+                        setShowUpgradeModal(true);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer shadow-sm"
+                    >
+                      {hasCloudStorage ? 'Xem bảng giá & Gia hạn lưu trữ' : 'Nâng cấp / Bật Lưu trữ bản dịch'}
+                    </button>
                   </div>
                 )}
 
@@ -6876,8 +7178,8 @@ export default function App() {
                       onChange={(e) => setSelectedEngine(e.target.value as TranslationEngine)}
                       className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
-                      <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 2 ? 'Cơ bản (Gemini 4 Hydrogen)' : 'Cơ bản (GPT-4.1 mini)'}</option>
-                      <option value="gemini-3.6-flash">{effectiveUserLevel < 2 ? 'Chuyên sâu (Gemini 4 Hydrogen)' : 'Chuyên sâu (Gemini 3.1 Flash-Lite)'}</option>
+                      <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 4 ? 'Cơ bản (Gemini 3.1 Flash-Lite)' : `Cơ bản (${customOpenAIModelNormal.trim() || 'GPT-4.1 mini'})`}</option>
+                      <option value="gemini-3.6-flash">{effectiveUserLevel < 4 ? 'Chuyên sâu (Gemini 3.1 Flash-Lite)' : `Chuyên sâu (${customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite'})`}</option>
                     </select>
                   </div>
                 </div>
@@ -6929,7 +7231,7 @@ export default function App() {
 
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
-                        {effectiveUserLevel < 2
+                        {effectiveUserLevel < 4
                           ? 'Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 3.1 Flash-Lite.'
                           : 'Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
                       </p>
@@ -7144,14 +7446,14 @@ export default function App() {
                             className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2"
                           >
                             <Sparkles className="w-4 h-4" />
-                            Dịch chuyên sâu ({effectiveUserLevel < 2 ? 'Gemini 4 Hydrogen' : 'Gemini 3.1 Flash-Lite'})
+                            Dịch chuyên sâu ({effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite')})
                           </button>
                           <button
                             onClick={() => {
                               if (effectiveUserLevel < 2) {
                                 const q = canTranslatePages('layout', 1, user?.uid, effectiveUserLevel);
                                 if (!q.allowed) {
-                                  showToast(q.message || 'Tài khoản Level 1 đã đạt giới hạn dịch giữ định dạng (20 trang/ngày). Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+                                  showToast(q.message || `Tài khoản Level 1 đã đạt giới hạn dịch giữ định dạng (${capsFor(1).dailyLayoutPages} trang/ngày). Hạn mức sẽ được làm mới vào 0h ngày mai.`, 'error');
                                   return;
                                 }
                               }
@@ -7308,8 +7610,8 @@ export default function App() {
               </div>
               
               <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
-                {/* Button to open dedicated Proxy Engine Modal (Level 2 & 3 + Admin) */}
-                {user && effectiveUserLevel >= 2 && (
+                {/* Button to open dedicated Proxy Engine Modal (Level 4+ Doanh nghiệp & Admin) */}
+                {user && effectiveUserLevel >= 4 && (
                   <div className="bg-sky-50 border border-sky-100 rounded-2xl p-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div className="bg-white text-sky-600 border border-sky-100 p-2.5 rounded-xl shrink-0">
@@ -7317,7 +7619,7 @@ export default function App() {
                       </div>
                       <div>
                         <h4 className="text-xs font-semibold text-slate-800">Cấu hình Proxy Engine</h4>
-                        <p className="text-[11px] text-slate-500 leading-tight">Tuỳ chỉnh Nhà cung cấp AI, Base URL & Model theo tài khoản</p>
+                        <p className="text-[11px] text-slate-500 leading-tight">Tuỳ chỉnh Nhà cung cấp AI, Base URL &amp; Model (Level 4+)</p>
                       </div>
                     </div>
                     <button 
@@ -7333,9 +7635,9 @@ export default function App() {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-xs font-semibold text-slate-400">
-                      {effectiveUserLevel < 2
+                      {effectiveUserLevel < 4
                         ? 'Key Google Gemini Miễn Phí (Gemini 3.1 Flash-Lite)'
-                        : 'API Keys (Gemini Free & Proxy Engine)'}
+                        : 'API Keys (Gemini Free & Đa Hệ Thống AI)'}
                     </label>
                     {currentKeyRef.current?.split(',').length! > 1 && (
                       <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
@@ -7415,15 +7717,21 @@ export default function App() {
                           <span>
                             {effectiveUserLevel < 2 ? (
                               <>
-                                <strong>Level 1 · Thành viên:</strong> dùng <strong>1 key Google Gemini miễn phí</strong> (mọi tiền tố: <span className="font-mono">AIza…</span>, <span className="font-mono">AQ.…</span>…), dịch <strong>2 luồng</strong> cùng lúc, lưu online bản dịch tối đa <strong>5 trang cho cả tài khoản</strong> (trang khác chỉ lưu trên máy này — nâng cấp Level 2 để lưu toàn bộ).{' '}
+                                <strong>Level 1 · Thành viên:</strong> dùng <strong>1 key Google Gemini miễn phí</strong> (<span className="font-mono">AIza…</span>), cố định <strong>{levelCaps.maxThreads} luồng</strong> dịch, lưu online dùng thử tối đa <strong>{capsFor(1).cloudSavePages} trang</strong>.{' '}
                                 <span className="font-semibold text-sky-950">
-                                  Hôm nay còn {dailyQuota.normalRemaining}/{DAILY_LIMIT_NORMAL} trang dịch thường · {dailyQuota.layoutRemaining}/{DAILY_LIMIT_LAYOUT} trang giữ định dạng · {dailyQuota.summaryRemaining}/{DAILY_LIMIT_SUMMARY} trang tóm tắt (đặt lại lúc 00:00).
+                                  Hôm nay còn {dailyQuota.normalRemaining}/{dailyQuota.normalLimit} trang dịch thường · {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} trang giữ định dạng · {dailyQuota.summaryRemaining}/{dailyQuota.summaryLimit} trang tóm tắt (đặt lại lúc 00:00).
                                 </span>
                               </>
                             ) : effectiveUserLevel === 2 ? (
-                              <><strong>Level 2 · Thành viên trung bình:</strong> thêm <strong>nhiều key Gemini miễn phí</strong>, web tự đảo key khi một key hết lượt; kèm <strong>key hệ thống</strong> bổ sung (không hiển thị) và tuỳ chỉnh số luồng dịch (tối đa {levelCaps.maxThreads}). Key của hệ thống khác (OpenRouter, Coarena…) cần Level 3.</>
+                              <>
+                                <strong>Level 2 · Gói Cơ bản (1 Key):</strong> thêm tối đa <strong>1 key Google Gemini miễn phí</strong> (giống Level 1), <strong>không giới hạn lượt dịch mỗi ngày từ MedTran</strong> ({levelCaps.maxThreads} luồng). <span className="font-semibold text-amber-800">Lưu ý: sản lượng và tốc độ thực tế phụ thuộc vào hạn mức token miễn phí do Google cấp cho key Gemini đó.</span>
+                              </>
+                            ) : effectiveUserLevel === 3 ? (
+                              <>
+                                <strong>Level 3 · Gói Nâng cao (Nhiều Key Gemini):</strong> thêm <strong>nhiều key Google Gemini miễn phí</strong> &amp; thêm hàng loạt ({levelCaps.maxThreads} luồng), tự đảo key khi hết lượt, không giới hạn lượt từ MedTran. <span className="font-semibold text-amber-800">Lưu ý: tốc độ vẫn phụ thuộc hạn mức token miễn phí do Google cấp.</span>
+                              </>
                             ) : (
-                              <><strong>Level {effectiveUserLevel} · {levelName(effectiveUserLevel)}:</strong> dùng key của <strong>nhiều hệ thống</strong> (Gemini, ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq, Together…), thêm hàng loạt và tự nhận diện hệ thống, tự đảo key, kèm key hệ thống. Bấm vào một key để đặt làm key ưu tiên.</>
+                              <><strong>Level {effectiveUserLevel} · {levelName(effectiveUserLevel)}:</strong> dùng key của <strong>nhiều hệ thống AI</strong> (Gemini, ShopAIKey, OpenRouter, Coarena, OpenAI, DeepSeek, Groq, Together…), thêm hàng loạt, tự đảo key, Proxy Engine &amp; key hệ thống MedTran. Bấm vào một key để đặt làm key ưu tiên.</>
                             )}
                           </span>
                         </div>
@@ -7443,7 +7751,11 @@ export default function App() {
                       {isAddingKey && effectiveUserLevel >= 3 && (
                         <div className="bg-violet-50/60 rounded-2xl p-4 border border-violet-100 space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold text-violet-900">Thêm nhiều key cùng lúc (tự nhận diện hệ thống)</span>
+                            <span className="text-[11px] font-semibold text-violet-900">
+                              {effectiveUserLevel === 3
+                                ? 'Thêm nhiều key Google Gemini cùng lúc'
+                                : 'Thêm nhiều key cùng lúc (tự nhận diện hệ thống)'}
+                            </span>
                             <span className="text-[9px] text-violet-500">Tối đa 100 dòng</span>
                           </div>
                           <textarea
@@ -7452,11 +7764,17 @@ export default function App() {
                             rows={4}
                             spellCheck={false}
                             autoComplete="off"
-                            placeholder={"Mỗi dòng một key, ví dụ:\nAIza...            (Gemini)\nsk-or-...          (OpenRouter)\ncoarena | sk-...   (chỉ rõ hệ thống)\nKey công ty | sk-... (đặt tên)"}
+                            placeholder={effectiveUserLevel === 3
+                              ? "Mỗi dòng một key Google Gemini, ví dụ:\nAIzaSy...\nKey phụ 2 | AIzaSy..."
+                              : "Mỗi dòng một key, ví dụ:\nAIza...            (Gemini)\nsk-or-...          (OpenRouter)\ncoarena | sk-...   (chỉ rõ hệ thống)\nKey công ty | sk-... (đặt tên)"}
                             className="w-full px-3 py-2 bg-white border border-violet-100 rounded-xl text-[11px] font-mono outline-none focus:ring-2 focus:ring-violet-400 [-webkit-text-security:disc]"
                           />
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[9.5px] text-violet-700">Key được che khi nhập và chỉ lưu trong kho của bạn; không ai khác (kể cả quản trị) xem được.</span>
+                            <span className="text-[9.5px] text-violet-700">
+                              {effectiveUserLevel === 3
+                                ? 'Level 3 chỉ nhận key Google Gemini miễn phí; key được che và chỉ lưu trong kho của bạn.'
+                                : 'Key được che khi nhập và chỉ lưu trong kho của bạn; không ai khác (kể cả quản trị) xem được.'}
+                            </span>
                             <button
                               type="button"
                               onClick={handleBulkAddKeys}
@@ -7478,7 +7796,7 @@ export default function App() {
                           <div className="mb-3">
                             <input 
                               type="text"
-                              placeholder={effectiveUserLevel < 3 ? "Tên gợi nhớ (VD: Gemini Free 1)" : "Tên gợi nhớ (VD: OpenRouter 1 hoặc Gemini Free)"}
+                              placeholder={effectiveUserLevel < 4 ? "Tên gợi nhớ (VD: Gemini Free 1)" : "Tên gợi nhớ (VD: OpenRouter 1 hoặc Gemini Free)"}
                               value={newKey.name}
                               onChange={(e) => setNewKey(prev => ({ ...prev, name: e.target.value }))}
                               className="w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -7487,11 +7805,11 @@ export default function App() {
                           <div className="relative">
                             <input 
                               type={showApiKeys ? "text" : "password"}
-                              placeholder={effectiveUserLevel < 3 ? "Dán API Key Google Gemini (hỗ trợ mọi tiền tố)" : "Dán API Key (Gemini, OpenRouter, Coarena, OpenAI…)"}
+                              placeholder={effectiveUserLevel < 4 ? "Dán API Key Google Gemini (hỗ trợ mọi tiền tố)" : "Dán API Key (Gemini, OpenRouter, Coarena, OpenAI…)"}
                               value={newKey.value}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                const isGem = effectiveUserLevel < 3 || isKnownGeminiPrefix(val);
+                                const isGem = effectiveUserLevel < 4 || isKnownGeminiPrefix(val);
                                 const isSk = val.trim().startsWith('sk-');
                                 setNewKey(prev => ({
                                   ...prev,
@@ -7509,7 +7827,7 @@ export default function App() {
                               {showApiKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                             </button>
                           </div>
-                          {effectiveUserLevel >= 3 && (
+                          {effectiveUserLevel >= 4 && (
                             <div className="flex items-center gap-2 mb-3">
                               <span className="text-[10px] font-semibold text-slate-500">Loại Key:</span>
                               <button
@@ -7601,7 +7919,7 @@ export default function App() {
                       <div className="max-h-[300px] overflow-y-auto pr-2 space-y-2 no-scrollbar">
                         {userKeys.length === 0 ? (
                           <p className="text-[11px] text-slate-400 text-center py-6 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-                            {effectiveUserLevel < 2
+                            {effectiveUserLevel < 4
                               ? 'Chưa có key Google Gemini miễn phí nào trong kho.'
                               : 'Chưa có API Key nào trong kho.'}
                           </p>
@@ -7638,7 +7956,7 @@ export default function App() {
                                     )}
                                     {!allowed && !key.disabled && (
                                       <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700">
-                                        {isProxy ? 'Cần Level 3+' : 'Cần Level 2+'}
+                                        {isProxy ? 'Cần Level 4+' : 'Cần Level 3+'}
                                       </span>
                                     )}
                                     {allowed || key.disabled ? (
@@ -7777,9 +8095,9 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Proxy Engine Dedicated Modal (Level 2 & 3 + Admin only) */}
+      {/* Proxy Engine Dedicated Modal (Level 4+ Doanh nghiệp & Admin only) */}
       <AnimatePresence>
-        {showProxyModal && user && effectiveUserLevel >= 2 && (
+        {showProxyModal && user && effectiveUserLevel >= 4 && (
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
             <motion.div 
               initial={{ opacity: 0 }}
@@ -7801,7 +8119,7 @@ export default function App() {
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-slate-800">Cấu hình Proxy Engine</h3>
-                    <p className="text-[10px] text-slate-400">Lưu theo từng tài khoản · Dành cho Level 2 & Level 3</p>
+                    <p className="text-[10px] text-slate-400">Lưu theo từng tài khoản · Gói Doanh nghiệp (Level 4+)</p>
                   </div>
                 </div>
                 <button aria-label="Đóng" 
@@ -8409,9 +8727,9 @@ export default function App() {
               <li>Bấm <strong>Dịch thử 1 đoạn</strong> để kiểm tra, rồi bấm <strong>Lưu vào Vault</strong>.</li>
             </ol>
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-[12px] text-slate-600 space-y-1.5">
-              <p><strong>Level 1:</strong> dùng 1 key Gemini miễn phí. <strong>Level 2:</strong> thêm nhiều key, web tự đảo key khi một key hết lượt. <strong>Level 3+:</strong> thêm key của nhiều hệ thống và thêm hàng loạt.</p>
+              <p><strong>Level 1:</strong> dùng 1 key Gemini miễn phí, giới hạn trang/ngày. <strong>Level 2:</strong> dùng 1 key Gemini miễn phí, không giới hạn lượt từ MedTran (phụ thuộc token free do Google cấp). <strong>Level 3:</strong> thêm nhiều key Gemini, tự đảo key. <strong>Level 4+:</strong> thêm key của nhiều hệ thống AI (OpenRouter, Coarena, OpenAI…) &amp; key hệ thống.</p>
               <p>Key được lưu trong kho riêng của bạn và luôn hiển thị dạng che (••••1234). Quản trị viên cũng không xem được. Không chia sẻ key cho người khác.</p>
-              <p>Key miễn phí có giới hạn số lượt mỗi phút/ngày do Google đặt; khi hết lượt hãy chờ hoặc thêm key khác (Level 2+).</p>
+              <p>Key miễn phí có giới hạn số lượt mỗi phút/ngày do Google đặt; khi hết lượt hãy chờ hoặc nâng cấp lên Level 3 để thêm nhiều key tự đảo.</p>
             </div>
             <div className="flex justify-end gap-2">
               <button onClick={() => { setShowKeyGuide(false); setIsAddingKey(true); }} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700">Thêm key ngay</button>
@@ -8427,11 +8745,14 @@ export default function App() {
           userKeysMap={userKeysMap}
           onClose={() => setShowAdminPanel(false)}
           onUpdateLevel={updateUserLevelAndDuration}
+          onUpdateCloudStorage={updateUserCloudStorage}
           onToggleBlock={toggleBlockUser}
           onUpdateRole={updateUserRole}
           onDeleteUser={deleteUserAccount}
           staffLevel={effectiveUserLevel}
           isPrimaryAdmin={isPrimaryAdminUser(user)}
+          appSettings={appSettings}
+          currentUserEmail={user?.email || ''}
           getIdToken={() => user ? user.getIdToken() : Promise.resolve('')}
           onChangePasswordDirect={async (uid, email, newPass) => {
             await adminChangeUserPassword(uid, email, newPass);
@@ -8445,6 +8766,16 @@ export default function App() {
           onRefresh={fetchAllUsers}
           showToast={showToast}
         />
+        </React.Suspense>
+      )}
+
+      {showUpgradeModal && (
+        <React.Suspense fallback={null}>
+          <UpgradeModal
+            userProfile={currentUserProfile}
+            isPrimaryAdmin={isPrimaryAdminUser(user)}
+            onClose={() => setShowUpgradeModal(false)}
+          />
         </React.Suspense>
       )}
 

@@ -130,13 +130,12 @@ function fs_value($f) {
   return null;
 }
 
-/** Cấp hiệu lực — cùng quy tắc với src/types.ts getEffectiveUserLevel */
+/** Cấp hiệu lực (1–6) — cùng quy tắc với src/types.ts getEffectiveUserLevel */
 function effective_level(array $p): int {
   $role = (string)($p['role'] ?? 'user');
-  if ($role === 'admin') return 5;
-  if ($role === 'deputy') return 4;
+  if ($role === 'admin' || $role === 'deputy') return 5;
   $lv = (int)floor((float)($p['level'] ?? 1));
-  $lv = max(1, min(3, $lv ?: 1));
+  $lv = max(1, min(4, $lv ?: 1));
   if ($lv <= 1) return 1;
   $exp = $p['levelExpiresAt'] ?? null;
   if ($exp !== null && $exp !== '') {
@@ -147,7 +146,20 @@ function effective_level(array $p): int {
   return $lv;
 }
 
-/** Thông tin người gọi: uid, email, level (1–5), blocked. Level lấy từ Firebase, đệm trong MySQL. */
+/** Chức năng Lưu trữ bản dịch online (nâng cấp & thu phí riêng cho Level 1–4; Level 5–6 luôn có) */
+function has_cloud_storage(array $p, int $level): bool {
+  if ($level >= 5) return true;
+  if (($p['cloudStorageEnabled'] ?? false) !== true) return false;
+  $exp = $p['cloudStorageExpiresAt'] ?? null;
+  if ($exp !== null && $exp !== '') {
+    if (is_array($exp) && isset($exp['_seconds'])) $t = (int)$exp['_seconds'];
+    else $t = strtotime((string)$exp);
+    if ($t === false || $t < time()) return false;
+  }
+  return true;
+}
+
+/** Thông tin người gọi: uid, email, level (1–6), storage (bool). Level & gói lưu trữ lấy từ Firebase, đệm trong MySQL. */
 function caller_context(PDO $db, array $cfg): array {
   $token = bearer_token();
   $claims = verify_firebase_token($token, $cfg);
@@ -162,19 +174,24 @@ function caller_context(PDO $db, array $cfg): array {
   $st->execute([$uid, $ttl]);
   $row = $st->fetch(PDO::FETCH_ASSOC);
   if ($row) {
-    $level = (int)$row['level']; $blocked = (bool)$row['blocked'];
+    $level = (int)$row['level'];
+    $flags = (int)$row['blocked'];
+    $blocked = ($flags & 1) !== 0;
+    $storage = ($level >= 5) || (($flags & 2) !== 0);
   } else {
     $r = firestore_get("users/$uid", $token, $cfg);
     $p = [];
     if ($r['status'] === 200) foreach (($r['doc']['fields'] ?? []) as $k => $v) $p[$k] = fs_value($v);
     $level = effective_level($p);
     $blocked = ($p['isBlocked'] ?? false) === true;
+    $storage = has_cloud_storage($p, $level);
+    $flags = ($blocked ? 1 : 0) | ($storage ? 2 : 0);
     $db->prepare('REPLACE INTO mt_profile_cache (uid, level, blocked, fetched_at) VALUES (?, ?, ?, NOW())')
-       ->execute([$uid, $level, $blocked ? 1 : 0]);
+       ->execute([$uid, $level, $flags]);
   }
-  if ($isPrimary) { $level = 5; $blocked = false; }
+  if ($isPrimary) { $level = 6; $blocked = false; $storage = true; }
   if ($blocked) throw new ApiError(403, 'Tài khoản đã bị khoá.');
-  return ['uid' => $uid, 'email' => $email, 'verified' => $verified, 'level' => $level, 'primary' => $isPrimary, 'token' => $token];
+  return ['uid' => $uid, 'email' => $email, 'verified' => $verified, 'level' => $level, 'storage' => $storage, 'primary' => $isPrimary, 'token' => $token];
 }
 
 /** Quyền đọc tài liệu/bản dịch: chủ tài liệu, Quản trị viên (Level 5), hoặc được chia sẻ (bảng mt_doc_shares; tài liệu cũ: Firebase rules). */

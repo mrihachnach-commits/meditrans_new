@@ -13,7 +13,8 @@ import { useState, useEffect } from 'react';
 import { isMysqlStore, usageGetRemote, usageSetRemote } from './translationStore';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { LEVEL_CAPS } from './levels';
+import { LEVEL_CAPS, capsFor } from './levels';
+import { APP_SETTINGS_UPDATED_EVENT } from './appSettings';
 
 export const DAILY_LIMIT_NORMAL = LEVEL_CAPS[1].dailyNormalPages;
 export const DAILY_LIMIT_LAYOUT = LEVEL_CAPS[1].dailyLayoutPages;
@@ -25,7 +26,10 @@ export const DAILY_LIMIT_ADVANCED = DAILY_LIMIT_LAYOUT;
 export type TranslationUsageType = 'normal' | 'advanced' | 'layout' | 'summary';
 type Bucket = 'normal' | 'layout' | 'summary';
 const bucketOf = (t: TranslationUsageType): Bucket => (t === 'layout' ? 'layout' : t === 'summary' ? 'summary' : 'normal');
-const LIMITS: Record<Bucket, number> = { normal: DAILY_LIMIT_NORMAL, layout: DAILY_LIMIT_LAYOUT, summary: DAILY_LIMIT_SUMMARY };
+const getLimitForBucket = (b: Bucket): number => {
+  const c = capsFor(1);
+  return b === 'layout' ? c.dailyLayoutPages : b === 'summary' ? c.dailySummaryPages : c.dailyNormalPages;
+};
 const LABELS: Record<Bucket, string> = { normal: 'dịch thường', layout: 'dịch giữ định dạng', summary: 'tóm tắt' };
 
 export interface DailyUsageData {
@@ -110,13 +114,17 @@ export function getRemainingDailyQuota(userId: string | undefined, effectiveUser
     };
   }
   const u = getLocalDailyUsage(userId);
-  const normalRemaining = Math.max(0, DAILY_LIMIT_NORMAL - u.normal);
-  const layoutRemaining = Math.max(0, DAILY_LIMIT_LAYOUT - u.layout);
-  const summaryRemaining = Math.max(0, DAILY_LIMIT_SUMMARY - u.summary);
+  const c = capsFor(1);
+  const normalLimit = c.dailyNormalPages;
+  const layoutLimit = c.dailyLayoutPages;
+  const summaryLimit = c.dailySummaryPages;
+  const normalRemaining = Math.max(0, normalLimit - u.normal);
+  const layoutRemaining = Math.max(0, layoutLimit - u.layout);
+  const summaryRemaining = Math.max(0, summaryLimit - u.summary);
   return {
     isUnlimited: false,
     normalUsed: u.normal, layoutUsed: u.layout, summaryUsed: u.summary,
-    normalLimit: DAILY_LIMIT_NORMAL, layoutLimit: DAILY_LIMIT_LAYOUT, summaryLimit: DAILY_LIMIT_SUMMARY,
+    normalLimit, layoutLimit, summaryLimit,
     normalRemaining, layoutRemaining, summaryRemaining, advancedRemaining: layoutRemaining,
     isNormalExceeded: normalRemaining <= 0, isLayoutExceeded: layoutRemaining <= 0, isSummaryExceeded: summaryRemaining <= 0,
     date: today,
@@ -136,7 +144,7 @@ export function canTranslatePages(
   const b = bucketOf(type);
   const q = getRemainingDailyQuota(userId, effectiveUserLevel);
   const remaining = b === 'layout' ? q.layoutRemaining : b === 'summary' ? q.summaryRemaining : q.normalRemaining;
-  const limit = LIMITS[b];
+  const limit = getLimitForBucket(b);
   const label = LABELS[b];
   if (remaining <= 0) {
     return {
@@ -230,11 +238,13 @@ export function useDailyUsage(userId: string | undefined, effectiveUserLevel: nu
     }
     const handleUpdate = () => setQuota(getRemainingDailyQuota(userId, effectiveUserLevel));
     window.addEventListener('mediTrans_usage_updated', handleUpdate);
+    window.addEventListener(APP_SETTINGS_UPDATED_EVENT, handleUpdate);
     const now = new Date();
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
     const timer = setTimeout(handleUpdate, Math.max(1000, midnight.getTime() - now.getTime()));
     return () => {
       window.removeEventListener('mediTrans_usage_updated', handleUpdate);
+      window.removeEventListener(APP_SETTINGS_UPDATED_EVENT, handleUpdate);
       clearTimeout(timer);
     };
   }, [userId, effectiveUserLevel]);

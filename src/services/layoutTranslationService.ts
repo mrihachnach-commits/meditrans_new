@@ -1493,7 +1493,7 @@ async function translateBlocks(
       } catch (e) {
         // Một phần lỗi (JSON hỏng / proxy bận nhiều lần) KHÔNG làm hỏng cả trang như trước: các phần khác vẫn giữ,
         // khối của phần lỗi sẽ được dịch bù ở bước dưới.
-        if (signal?.aborted || /aborted|level 2|đăng nhập|api key|key khả dụng/i.test(String((e as any)?.message))) throw e;
+        if (signal?.aborted || /aborted|level \d+|đăng nhập|api key|key khả dụng/i.test(String((e as any)?.message))) throw e;
         lastError = e;
         console.warn('[Layout] Một phần dịch lỗi, sẽ dịch bù:', e);
       }
@@ -1814,7 +1814,7 @@ async function translatePageWithLayoutInner(
         if (/safety|content.?(filter|policy|management)|blocked|prohibited|moderation|policy/i.test(String(e?.message))) {
           console.warn(`[Layout] Trang ${pageNumber}: model chặn ảnh trang → che hình rồi đọc lại.`, e);
           ocr = [];
-        } else if (canFallback && !/level 2|đăng nhập|api key/i.test(String(e?.message))) {
+        } else if (canFallback && !/level \d+|đăng nhập|api key/i.test(String(e?.message))) {
           // v11.2: model OCR đang chọn lỗi trên trang này (bảo trì, JSON hỏng, quá tải) → đọc bằng model dự phòng
           console.warn(`[Layout] Trang ${pageNumber}: OCR lỗi (${String(e?.message).slice(0, 80)}) → đọc lại bằng ${translator.ocrFallbackModel!()}.`);
           try { ocr = await read(analyzed.canvas, { mode: 'full', fallback: true }); usedFallback = true; } catch (e2) { if (signal?.aborted) throw e2; throw e; }

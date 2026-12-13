@@ -295,7 +295,7 @@ function docs_handle(PDO $db, array $cfg, array $me, string $action, array $b): 
     case 'settingGet':
     case 'settingSet': {
       if (($b['id'] ?? '') !== 'proxyEngine') throw new ApiError(400, 'Cài đặt không hợp lệ.');
-      if ($me['level'] < 2) throw new ApiError(403, 'Cấu hình máy dịch dành cho Level 2 trở lên.');
+      if ($me['level'] < 4) throw new ApiError(403, 'Cấu hình máy dịch dành cho Gói Doanh nghiệp (Level 4) trở lên.');
       if ($action === 'settingSet') {
         $data = dx_proxy_config($b['data'] ?? null);
         $data['updatedAt'] = (new DateTime('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z');

@@ -34,7 +34,18 @@ Nguồn: DeepL Pro pricing (deepl.com/en/pro); Google Cloud Translation pricing 
 OpenAI API pricing (developers.openai.com/api/docs/models/gpt-4.1-mini, gpt-4.1-nano);
 Gemini API pricing (aistudio.google.com/docs/pricing); báo giá dịch thuật y khoa VN (pivie.com.vn, dichthuatcongchung.com).
 
-## 2. Gói bán đề xuất (đã cài trong `src/services/pricing.ts`)
+## 2. Cấu trúc cấp độ (Level 1–6) & Bảng giá mặc định (cấu hình động trong Admin → `appConfig/settings`)
+
+| Gói | 1 tháng | 3 tháng | 1 năm | Quyền chính |
+| --- | --- | --- | --- | --- |
+| **Level 1 · Thành viên** | 0đ | 0đ | 0đ | 1 key Gemini Free, 3 luồng, mặc định 100/20/20 trang/ngày, lưu thử 5 trang |
+| **Level 2 · Gói Cơ bản (1 Key)** | **29.000đ** | **79.000đ** | **269.000đ** | 1 key Gemini Free (như Level 1), không giới hạn lượt từ MedTran (phụ thuộc token free Google) |
+| **Level 3 · Gói Nâng cao** | **59.000đ** | **159.000đ** | **529.000đ** | Nhiều key Gemini Free, tự đảo key & thêm hàng loạt, tới 6 luồng |
+| **Level 4 · Gói Doanh nghiệp** | Liên hệ | Liên hệ | Liên hệ | Đa hệ thống AI, Proxy Engine, Key hệ thống MedTran, tối đa 64 luồng |
+| **Lưu trữ bản dịch (Gói riêng)** | **49.000đ** | **129.000đ** | **449.000đ** | Đồng bộ toàn bộ bản dịch, giữ định dạng & tóm tắt lên tài khoản mọi thiết bị |
+| **Level 5 · Quản trị** / **Level 6 · Quản trị chính** | Nội bộ | Nội bộ | Nội bộ | Quản lý tài khoản, cấu hình giá & hạn mức Level 1, hệ thống |
+
+## 2b. Gói token hệ thống cho Level 4 Doanh nghiệp (`src/services/pricing.ts`)
 
 | Gói | Giá/tháng | Hạn mức token/tháng | ≈ Trang chuẩn/tháng | Giá/trang chuẩn | Dành cho |
 | --- | --- | --- | --- | --- | --- |

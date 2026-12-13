@@ -31,7 +31,7 @@ Trong ứng dụng có nút hướng dẫn thêm key nếu bạn cần xem lại
 
 Key miễn phí có giới hạn số yêu cầu mỗi phút và mỗi ngày do Google quy định, và giới hạn này có thể thay đổi. Khi hết lượt, Gemini tạm từ chối yêu cầu; bạn chờ một lúc hoặc dịch tiếp vào ngày hôm sau.
 
-Level 2 trở lên cho phép thêm nhiều key và tự đổi sang key khác khi một key hết lượt, kèm key hệ thống bổ sung, phù hợp khi cần dịch tài liệu dài.
+Level 2 bỏ giới hạn số trang mỗi ngày từ MedTran (vẫn dùng 1 key Gemini như Level 1); Level 3 cho phép thêm nhiều key Gemini và tự đổi sang key khác khi một key hết lượt; Level 4 Doanh nghiệp bổ sung đa hệ thống AI và key hệ thống.
 
 ## Giữ key an toàn
 

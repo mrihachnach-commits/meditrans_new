@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { getSiteStore, type SiteStore } from "./_siteStore.js";
+import { getAdminApp, getAdminFirestore, firebaseConfig } from "../lib/firebaseAdmin.js";
+import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl } from "../src/services/appSettings.js";
 
 /**
  * API công khai của trang web (không cần đăng nhập):
+ *   GET  /api/site?config=1                 → cấu hình công khai (giới hạn Level 1, bảng giá L2/L3/Lưu trữ, thông tin chuyển khoản QR; KHÔNG trả giá Level 4)
  *   GET  /api/site?comments=<slug>          → { comments: [{ id, name, content, reply, createdAt }] } (chỉ bình luận đã duyệt)
  *   POST /api/site { type: 'comment', slug, name, content, website, t }   → bình luận mới ở trạng thái CHỜ DUYỆT
  *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ
@@ -29,8 +32,47 @@ async function rateOk(store: SiteStore, req: any, kind: string, max: number): Pr
   return store.rateHit(id, max);
 }
 
+async function readPublicSiteConfig() {
+  let raw: any = null;
+  let source: "firestore" | "default" = "default";
+  try {
+    const adminApp = getAdminApp();
+    if (adminApp && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+      const dbId = firebaseConfig.firestoreDatabaseId || "ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b";
+      const snap = await getAdminFirestore(adminApp, dbId).collection("appConfig").doc("settings").get();
+      if (snap.exists) {
+        raw = snap.data();
+        source = "firestore";
+      }
+    }
+  } catch (e: any) {
+    console.warn("[api/site?config=1] Firestore fallback to default:", e?.message || e);
+  }
+  const cfg = normalizeAppSettings(raw || DEFAULT_APP_SETTINGS);
+  return {
+    source,
+    level1Limits: cfg.level1Limits,
+    pricing: {
+      level2: cfg.pricing.level2,
+      level3: cfg.pricing.level3,
+      storage: cfg.pricing.storage,
+    },
+    bankTransfer: {
+      ...cfg.bankTransfer,
+      computedQrUrl: buildBankQrUrl(cfg.bankTransfer),
+    },
+  };
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader?.("X-Content-Type-Options", "nosniff");
+
+  if (req.method === "GET" && String(req.query?.config || "") === "1") {
+    const data = await readPublicSiteConfig();
+    res.setHeader?.("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
+    return res.status(200).json(data);
+  }
+
   let store: SiteStore;
   try { store = getSiteStore(); } catch { return res.status(503).json({ error: "Tính năng tạm thời chưa sẵn sàng." }); }
 

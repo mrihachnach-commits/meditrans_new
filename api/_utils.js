@@ -151,7 +151,8 @@ export const checkAdmin = async (req) => {
           const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
           const adminDb = getAdminFirestore(adminApp, dbId);
           const snap = await adminDb.collection("users").doc(userUid).get();
-          if (snap.exists && snap.data()?.role === "admin" && snap.data()?.isBlocked !== true) {
+          const role = snap.exists ? snap.data()?.role : null;
+          if (snap.exists && (role === "admin" || role === "deputy") && snap.data()?.isBlocked !== true) {
             roleIsAdmin = true;
           }
         } catch (e) {
@@ -160,7 +161,8 @@ export const checkAdmin = async (req) => {
       }
       if (!roleIsAdmin) {
         const userDoc = await firestoreRest.getDoc("users", userUid, idToken);
-        if (userDoc.exists && userDoc.data.role === "admin" && userDoc.data.isBlocked !== true) {
+        const role = userDoc.exists ? userDoc.data?.role : null;
+        if (userDoc.exists && (role === "admin" || role === "deputy") && userDoc.data.isBlocked !== true) {
           roleIsAdmin = true;
         }
       }
@@ -169,7 +171,7 @@ export const checkAdmin = async (req) => {
         req.user = decodedToken;
         return decodedToken;
       }
-      throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5)." };
+      throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5+)." };
     }
 
     let decodedToken = null;
@@ -226,7 +228,8 @@ export const checkAdmin = async (req) => {
         const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
         const adminDb = getAdminFirestore(adminApp, dbId);
         const snap = await adminDb.collection("users").doc(userUid).get();
-        if (snap.exists && snap.data()?.role === "admin" && snap.data()?.isBlocked !== true) {
+        const role = snap.data()?.role;
+        if (snap.exists && (role === "admin" || role === "deputy") && snap.data()?.isBlocked !== true) {
           roleIsAdmin = true;
         }
       } catch (e) {
@@ -235,7 +238,8 @@ export const checkAdmin = async (req) => {
     }
     if (!roleIsAdmin) {
       const userDoc = await firestoreRest.getDoc("users", userUid, idToken);
-      if (userDoc.exists && userDoc.data.role === "admin" && userDoc.data.isBlocked !== true) {
+      const role = userDoc.data?.role;
+      if (userDoc.exists && (role === "admin" || role === "deputy") && userDoc.data.isBlocked !== true) {
         roleIsAdmin = true;
       }
     }
@@ -244,7 +248,7 @@ export const checkAdmin = async (req) => {
       req.user = decodedToken;
       return decodedToken;
     }
-    throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5)." };
+    throw { status: 403, error: "Chức năng này chỉ dành cho Quản trị viên (Level 5+)." };
   } catch (err) {
     if (err.status) throw err;
     // v10.3: không trả chi tiết lỗi nội bộ cho client (chỉ ghi log)
@@ -325,16 +329,14 @@ export const getProfileRole = async (uid, idToken) => {
 };
 
 /**
- * Nhân sự quản trị: Level 5 (admin) hoặc Level 4 (deputy — quản trị phụ). Trả { user, level }.
- * Level 4 chỉ được dùng các API ít rủi ro (xem danh sách, tạo thành viên thường, xem key ĐÃ CHE).
+ * Nhân sự quản trị: Level 6 (quản trị viên chính) hoặc Level 5 (quản trị). Trả { user, level }.
  */
 export const checkStaff = async (req) => {
   const decoded = await verifyUserToken(req);
-  if (isPrimaryAdminToken(decoded)) return { user: decoded, level: 5 };
+  if (isPrimaryAdminToken(decoded)) return { user: decoded, level: 6 };
   const p = await getProfileRole(decoded.uid, req.idToken);
   if (p.isBlocked) throw { status: 403, error: "Tài khoản của bạn đã bị khóa." };
-  if (p.role === "admin") return { user: decoded, level: 5 };
-  if (p.role === "deputy") return { user: decoded, level: 4 };
+  if (p.role === "admin" || p.role === "deputy") return { user: decoded, level: 5 };
   throw { status: 403, error: "Bạn không có quyền quản trị." };
 };
 

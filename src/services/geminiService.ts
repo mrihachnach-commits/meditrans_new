@@ -462,7 +462,7 @@ export class GeminiService implements TranslationService {
     let msg = '';
     try { msg = String(JSON.parse(errText)?.error || ''); } catch { msg = errText || ''; }
     msg = msg.trim();
-    if (!msg) return "Tài khoản của bạn chưa đủ Level 2 hoặc đã hết hạn.";
+    if (!msg) return "Tài khoản của bạn chưa đủ cấp (Level 4+) hoặc đã hết hạn.";
     return msg.slice(0, 200);
   }
 
@@ -470,7 +470,7 @@ export class GeminiService implements TranslationService {
   public static classifyProxyError(msg: string): { kind: 'key' | 'quota' | 'model' | 'level' | 'other'; text: string } {
     const m = String(msg || '');
     const code = Number((m.match(/\((\d{3})\)/) || [])[1] || 0);
-    if (/Level 2|bị khóa|đăng nhập/i.test(m)) return { kind: 'level', text: m.slice(0, 200) };
+    if (/Level \d+|bị khóa|đăng nhập/i.test(m)) return { kind: 'level', text: m.slice(0, 200) };
     if (/Token xác thực|Thiếu token/i.test(m)) return { kind: 'level', text: 'Phiên đăng nhập đã hết hạn — hãy đăng xuất rồi đăng nhập lại.' };
     if (/chưa có API Key khả dụng/i.test(m)) { try { window.dispatchEvent(new Event('meditrans:system-pool-changed')); } catch { /* */ } }
     if (/chưa có API Key khả dụng/i.test(m)) return { kind: 'other', text: 'Kho key hệ thống chưa có key nào đang bật (Quản trị viên cần thêm/bật key).' };
@@ -1737,7 +1737,7 @@ Rules:
           if (ge === 'continue') { retryCount++; continue; }
         } else if (GeminiService.handleThinkingError(this.mapModelForGoogle(requestModel), error)) continue;
         const msg = String(error?.message || '').toLowerCase();
-        if (msg.includes('level 2') || msg.includes('đăng nhập')) throw error;
+        if (/level \d+|cần level|đăng nhập/.test(msg)) throw error;
         const isQuota = msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted') || msg.includes('401');
         if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
           retryCount++;
@@ -1809,7 +1809,7 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
           if (ge === 'continue') { retryCount++; continue; }
         } else if (GeminiService.handleThinkingError(this.mapModelForGoogle(requestModel), error)) continue;
         const msg = String(error?.message || '').toLowerCase();
-        if (msg.includes('level 2') || msg.includes('đăng nhập')) throw error;
+        if (/level \d+|cần level|đăng nhập/.test(msg)) throw error;
         const isQuota = msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted') || msg.includes('401');
         if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
           retryCount++;
@@ -1864,7 +1864,7 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
           if (ge === 'continue') { retryCount++; continue; }
         }
         const msg = String(error?.message || '').toLowerCase();
-        if (msg.includes('level 2') || msg.includes('đăng nhập')) throw error;
+        if (/level \d+|cần level|đăng nhập/.test(msg)) throw error;
         const isQuota = msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted') || msg.includes('401');
         if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
           retryCount++;
@@ -2135,7 +2135,7 @@ Boxes must enclose the text itself: a caption below a picture gets the box of th
           if (ge === 'retry' || ge === 'continue') continue;
         } else if (GeminiService.handleThinkingError(this.mapModelForGoogle(this.modelName), error)) continue;
         const msg = String(error?.message || '').toLowerCase();
-        if (msg.includes('level 2') || msg.includes('đăng nhập')) throw error;
+        if (/level \d+|cần level|đăng nhập/.test(msg)) throw error;
         const isQuota = msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted') || msg.includes('401');
         if (retry < MAX_RETRIES && this.rotateKey(key, isQuota)) {
           await sleepAbortable(GeminiService.retryDelay(error, Math.min(8000, Math.pow(1.5, retry + 1) * 800)), signal);
@@ -2342,7 +2342,7 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
         } else if (GeminiService.handleThinkingError(this.mapModelForGoogle(this.modelName), error)) continue;
         const msg = String(error?.message || '').toLowerCase();
         // Lỗi phân quyền (Level) không nên thử lại
-        if (msg.includes('level 2') || msg.includes('đăng nhập')) throw error;
+        if (/level \d+|cần level|đăng nhập/.test(msg)) throw error;
         const isQuota = msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted') || msg.includes('401');
         if (retryCount < MAX_RETRIES && this.rotateKey(key, isQuota)) {
           retryCount++;

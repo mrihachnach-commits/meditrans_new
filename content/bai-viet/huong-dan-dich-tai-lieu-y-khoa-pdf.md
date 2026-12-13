@@ -39,7 +39,7 @@ Thuật ngữ được chuẩn hoá theo bảng thuật ngữ y khoa Anh–Việ
 ## Bước 4: Lưu và chia sẻ
 
 - **Xuất tệp**: bản dịch giữ định dạng xuất được ra PDF hoặc Word để in hoặc chỉnh sửa tiếp.
-- **Lưu online**: Level 1 lưu online bản dịch của 5 trang; các trang khác lưu trên máy đang dùng. Level 2 trở lên lưu toàn bộ bản dịch vào tài khoản để mở lại trên mọi thiết bị.
+- **Lưu online**: Chưa kích hoạt gói Lưu trữ bản dịch được lưu thử 5 trang online; các trang khác lưu trên máy đang dùng. Bật gói Lưu trữ bản dịch để lưu toàn bộ bản dịch vào tài khoản và mở lại trên mọi thiết bị.
 - **Chia sẻ**: nhập email đồng nghiệp để họ xem tài liệu và bản dịch; họ có thể lưu một bản sao vào mục "Của tôi".
 
 ## Mẹo để bản dịch tốt hơn
