@@ -1,0 +1,130 @@
+{
+  "cobalt": {
+    "ten": "Xanh coban",
+    "hex": "#2642a8",
+    "rgb": [
+      38,
+      66,
+      168
+    ],
+    "cmyk_tham_khao": [
+      77,
+      61,
+      0,
+      34
+    ],
+    "dung_cho": "Màu chính: nửa “bản gốc”, nút bấm, liên kết"
+  },
+  "sky": {
+    "ten": "Xanh da trời",
+    "hex": "#1a9ad6",
+    "rgb": [
+      26,
+      154,
+      214
+    ],
+    "cmyk_tham_khao": [
+      88,
+      28,
+      0,
+      16
+    ],
+    "dung_cho": "Màu phụ: nửa “bản dịch”, điểm nhấn, biểu đồ"
+  },
+  "navy": {
+    "ten": "Xanh đậm",
+    "hex": "#16286b",
+    "rgb": [
+      22,
+      40,
+      107
+    ],
+    "cmyk_tham_khao": [
+      79,
+      63,
+      0,
+      58
+    ],
+    "dung_cho": "Nền tối, chân trang, thanh trình duyệt"
+  },
+  "sky-light": {
+    "ten": "Xanh sáng",
+    "hex": "#6cc4ee",
+    "rgb": [
+      108,
+      196,
+      238
+    ],
+    "cmyk_tham_khao": [
+      55,
+      18,
+      0,
+      7
+    ],
+    "dung_cho": "Nhấn và nút trên nền tối"
+  },
+  "ink": {
+    "ten": "Mực",
+    "hex": "#172033",
+    "rgb": [
+      23,
+      32,
+      51
+    ],
+    "cmyk_tham_khao": [
+      55,
+      37,
+      0,
+      80
+    ],
+    "dung_cho": "Chữ chính"
+  },
+  "ink-soft": {
+    "ten": "Mực nhạt",
+    "hex": "#4d5970",
+    "rgb": [
+      77,
+      89,
+      112
+    ],
+    "cmyk_tham_khao": [
+      31,
+      21,
+      0,
+      56
+    ],
+    "dung_cho": "Chữ phụ"
+  },
+  "paper": {
+    "ten": "Nền",
+    "hex": "#f5f8fc",
+    "rgb": [
+      245,
+      248,
+      252
+    ],
+    "cmyk_tham_khao": [
+      3,
+      2,
+      0,
+      1
+    ],
+    "dung_cho": "Nền trang"
+  },
+  "white": {
+    "ten": "Trắng",
+    "hex": "#ffffff",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "cmyk_tham_khao": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "dung_cho": "Thẻ, mũi tên trong logo"
+  }
+}

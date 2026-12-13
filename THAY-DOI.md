@@ -202,6 +202,15 @@ Kiểm tra bằng công cụ của claude-seo (`page_checks.py` trên từng tra
 
 # v11.11 — Trang quản trị nội dung web, tác giả, bình luận, trang Nâng cấp & Liên hệ; màu trang chủ (12/12/2026)
 
+
+## v11.20 — logo đã chốt
+
+- Thay toàn bộ logo theo bộ nhận diện đã chốt: chữ thập chia chéo xanh coban / xanh da trời, khe chéo mảnh, hai mũi tên chuyển ngữ trắng.
+- Đổi: favicon (svg, ico, 48, 96), apple-touch-icon, icon 192/512 và bản maskable, ảnh chia sẻ `og-image.png`, logo trong ứng dụng (`src/components/Logo.tsx`).
+- Chữ logo hai màu "Med" xanh đậm #172033 + "Tran" xanh coban #2642a8 ở thanh đầu trang web, trang đăng nhập và thanh trên ứng dụng; dòng phụ "Medical Translation".
+- Bộ nhận diện gốc (SVG, PNG, mã màu, PDF hướng dẫn) lưu tại `docs/nhan-dien/`.
+- Đăng xuất trên điện thoại: mỗi bước có giới hạn thời gian, luôn đăng xuất được; chữ nền mờ mỏng và thưa hơn.
+
 ## Quản trị nội dung trang web (Trang quản trị → "Trang web & Bài viết")
 - **Bài viết**: tạo / sửa / ẩn / khôi phục bài, soạn Markdown có xem trước, đếm ký tự tiêu đề (≤ 60) và mô tả (120–160), xem trước kết quả Google, chọn **tác giả** và **người thẩm định chuyên môn**, bản nháp. Bài gốc trong `content/bai-viet/` sửa được (lưu bản sửa vào Firestore, ghi đè theo đường dẫn).
 - **Trang Nâng cấp** (`/nang-cap/`) và **Liên hệ** (`/lien-he/`): nội dung sửa được trong Trang quản trị (Level 5). Trang Liên hệ có biểu mẫu gửi tin nhắn.

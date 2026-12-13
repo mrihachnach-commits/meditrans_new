@@ -26,7 +26,8 @@ img,svg{display:block;max-width:100%}
 .top{position:sticky;top:0;z-index:5;background:rgba(247,244,238,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:24px;height:64px}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:600;font-size:18px}
-.brand img{width:32px;height:32px;border-radius:8px}
+.brand img{width:32px;height:32px}
+.brand .wm{color:#172033;letter-spacing:-.01em}.brand .wm2{color:#2642a8}
 .nav{display:flex;gap:4px;margin-left:auto}
 .nav a{color:var(--ink-2);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:8px;transition:background-color .15s var(--ease),color .15s var(--ease)}
 .nav a:hover,.nav a[aria-current]{background:var(--paper-2);color:var(--ink)}
