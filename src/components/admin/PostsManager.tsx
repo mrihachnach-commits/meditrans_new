@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText } from 'lucide-react';
+import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText, Database } from 'lucide-react';
 
 /**
  * Trang quản lý bài viết (/bai-viet/). Bài lưu ở Firestore qua /api/admin/posts; trang công khai là HTML tĩnh
@@ -70,8 +70,9 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   const [rows, setRows] = useState<PostRow[]>([]);
   const [state, setState] = useState<{ lastChangeAt: string | null; lastPublishAt: string | null }>({ lastChangeAt: null, lastPublishAt: null });
   const [canPublish, setCanPublish] = useState(false);
+  const [store, setStore] = useState<'mysql' | 'firestore' | ''>('');
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'' | 'save' | 'publish' | 'delete'>('');
+  const [busy, setBusy] = useState<'' | 'save' | 'publish' | 'delete' | 'migrate'>('');
   const [edit, setEdit] = useState<PostRow | null>(null);
   const [originalSlug, setOriginalSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
@@ -108,6 +109,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
       setRows([...map.values()].sort((a, b) => (b.date || '').localeCompare(a.date || '')));
       setState(dbRes.state || { lastChangeAt: null, lastPublishAt: null });
       setCanPublish(Boolean(dbRes.canPublish));
+      setStore(dbRes.store === 'mysql' ? 'mysql' : 'firestore');
       setAuthors(await loadAuthors(dbRes.authors));
     } catch (e: any) {
       showToast(e?.message || 'Không tải được danh sách bài viết.', 'error');
@@ -170,6 +172,18 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
     } finally { setBusy(''); }
   };
 
+  const migrate = async () => {
+    setBusy('migrate');
+    try {
+      const r = await api('POST', { action: 'migrateSite' });
+      const a = r.added || {};
+      showToast(`Đã chép sang MySQL: ${a.docs || 0} bài/trang, ${a.comments || 0} bình luận, ${a.messages || 0} tin liên hệ (bỏ qua mục đã có).`, 'success');
+      await load();
+    } catch (e: any) {
+      showToast(e?.message || 'Không chép được dữ liệu.', 'error');
+    } finally { setBusy(''); }
+  };
+
   const titleLen = edit?.title.length || 0;
   const descLen = edit?.description.length || 0;
   const counter = (n: number, lo: number, hi: number) => (n >= lo && n <= hi ? 'text-emerald-700' : 'text-amber-700');
@@ -185,8 +199,14 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
           <div className="text-xs text-slate-500">
             {state.lastPublishAt ? `Lần cập nhật gần nhất: ${fmt(state.lastPublishAt)}` : 'Chưa cập nhật lần nào từ đây'}
             {!canPublish && ' · Chưa cấu hình Deploy Hook (xem PHAT-HANH.md)'}
+            {store && <> · Dữ liệu lưu ở {store === 'mysql' ? 'MySQL (hosting)' : 'Firebase'}</>}
           </div>
         </div>
+        {store === 'mysql' && isFull && (
+          <button onClick={migrate} disabled={busy !== ''} title="Chép bài viết, trang, tác giả, bình luận, tin liên hệ cũ từ Firebase sang MySQL. Không ghi đè dữ liệu đã có trên MySQL; bấm lại nhiều lần vẫn an toàn." className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
+            {busy === 'migrate' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}Chép dữ liệu cũ từ Firebase
+          </button>
+        )}
         <button onClick={load} disabled={loading} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50">
           <RefreshCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />Tải lại
         </button>

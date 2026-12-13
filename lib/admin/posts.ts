@@ -1,11 +1,12 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkStaff, requireAdminDb, sendApiError } from "../../api/_utils.js";
+import { getSiteStore, importToMysql, readFirestoreSiteData } from "../../api/_siteStore.js";
 
 /**
  * Quản lý bài viết (trang /bai-viet/) — Quản trị viên (Level 5) và Quản trị phụ (Level 4).
  *
- * Bài lưu ở Firestore `sitePosts/{slug}`; trang bài viết là HTML TĨNH dựng lúc build (scripts/build-site.mjs đọc
+ * v11.14: bài, trang, tác giả, bình luận, tin liên hệ lưu ở MySQL trên hosting khi đã cấu hình (api/_siteStore.ts), nếu chưa thì Firestore `sitePosts/{slug}`…; trang bài viết là HTML TĨNH dựng lúc build (scripts/build-site.mjs đọc
  * cả content/bai-viet/*.md lẫn Firestore, Firestore ghi đè theo slug). Sau khi sửa, bấm "Cập nhật lên web" để
  * gọi Vercel Deploy Hook (biến môi trường VERCEL_DEPLOY_HOOK_URL) → Vercel build lại → trang mới lên web sau 1–2 phút.
  *
@@ -15,6 +16,7 @@ import { checkStaff, requireAdminDb, sendApiError } from "../../api/_utils.js";
  * POST { action: 'restore', slug }                (chỉ Level 5) bỏ ẩn
  * POST { action: 'publish' }                      gọi Deploy Hook
  * POST { action: 'saveAuthors', list }             danh sách tác giả / người thẩm định (siteMeta/authors)
+ * POST { action: 'migrateSite' }                  (chỉ Level 5) chép dữ liệu trang web cũ từ Firebase sang MySQL
  * GET  ?comments=1                                 → { comments } (200 bình luận mới nhất, mọi trạng thái)
  * POST { action: 'approveComment', id, reply? }    duyệt (kèm trả lời tuỳ chọn) — bình luận hiện ngay trên web
  * POST { action: 'hideComment' | 'deleteComment', id }
@@ -29,59 +31,46 @@ const MAX_BODY = 200_000;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
 const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const iso = (v: any) => (v?.toDate ? v.toDate().toISOString() : typeof v === "string" ? v : null);
+const nowIso = () => new Date().toISOString();
 
 export default async function handler(req: CustomRequest, res: any) {
   res.setHeader?.("Cache-Control", "no-store");
   try {
     const { level, user } = await checkStaff(req);
-    const db = requireAdminDb();
-    const col = db.collection("sitePosts");
-    const stateRef = db.collection("siteMeta").doc("posts");
+    const store = getSiteStore();
     const hook = String(process.env.VERCEL_DEPLOY_HOOK_URL || "").trim();
     const canPublish = /^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//.test(hook);
 
     if (req.method === "GET" && String(req.query?.messages || "") === "1") {
-      const snap = await db.collection("contactMessages").orderBy("createdAt", "desc").limit(200).get();
-      const messages = snap.docs.map((d: any) => {
-        const x = d.data() || {};
-        return { id: d.id, name: x.name, email: x.email, phone: x.phone || "", topic: x.topic || "", message: x.message, read: x.read === true, createdAt: iso(x.createdAt) };
-      });
-      return res.status(200).json({ messages });
+      return res.status(200).json({ messages: await store.listMessages(200) });
     }
 
     if (req.method === "GET" && String(req.query?.comments || "") === "1") {
-      const snap = await db.collection("postComments").orderBy("createdAt", "desc").limit(200).get();
-      const comments = snap.docs.map((d: any) => {
-        const x = d.data() || {};
-        return { id: d.id, slug: x.slug, name: x.name, content: x.content, status: x.status, reply: x.reply || "", createdAt: iso(x.createdAt) };
-      });
-      return res.status(200).json({ comments });
+      return res.status(200).json({ comments: await store.listComments({ limit: 200 }) });
     }
 
     if (req.method === "GET") {
-      const [snap, st, au, pg] = await Promise.all([col.get(), stateRef.get(), db.collection("siteMeta").doc("authors").get(), db.collection("sitePages").get()]);
-      const pages = pg.docs.filter((d: any) => EDITABLE_PAGES.includes(d.id)).map((d: any) => {
-        const x = d.data() || {};
-        return { id: d.id, title: x.title || "", description: x.description || "", body: x.body || "", updatedAt: iso(x.updatedAt), updatedByEmail: x.updatedByEmail || "" };
+      const all = await store.exportAll(false);
+      const pages = all.pages.filter((x: any) => EDITABLE_PAGES.includes(x.id)).map((x: any) => {
+        return { id: x.id, title: x.title || "", description: x.description || "", body: x.body || "", updatedAt: iso(x.updatedAt), updatedByEmail: x.updatedByEmail || "" };
       });
-      const posts = snap.docs.map((d: any) => {
-        const x = d.data() || {};
+      const posts = all.posts.map((x: any) => {
         return {
-          slug: d.id, title: x.title || "", description: x.description || "", date: x.date || "", updated: x.updated || "",
+          slug: x.id, title: x.title || "", description: x.description || "", date: x.date || "", updated: x.updated || "",
           draft: x.draft === true, deleted: x.deleted === true, body: x.body || "", author: x.author || "", reviewer: x.reviewer || "",
           updatedAt: iso(x.updatedAt), updatedByEmail: x.updatedByEmail || "",
         };
       });
-      const s = st.exists ? st.data() : {};
-      const authors = au.exists && Array.isArray(au.data()?.list) ? au.data()!.list : [];
-      return res.status(200).json({ posts, authors, pages, state: { lastChangeAt: iso(s?.lastChangeAt), lastPublishAt: iso(s?.lastPublishAt) }, canPublish });
+      const s = all.meta.posts || {};
+      const authors = Array.isArray(all.meta.authors?.list) ? all.meta.authors.list : [];
+      return res.status(200).json({ posts, authors, pages, state: { lastChangeAt: iso(s.lastChangeAt), lastPublishAt: iso(s.lastPublishAt) }, canPublish, store: store.kind });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
     const body = (req.body && typeof req.body === "object") ? req.body : {};
     const action = String(body.action || "");
     const who = { updatedBy: String((user as any)?.uid || ""), updatedByEmail: String((user as any)?.email || "") };
-    const touch = () => stateRef.set({ lastChangeAt: FieldValue.serverTimestamp() }, { merge: true });
+    const touch = () => store.setDoc("meta", "posts", { lastChangeAt: nowIso() }, true);
 
     if (action === "save") {
       const p = body.post || {};
@@ -99,16 +88,16 @@ export default async function handler(req: CustomRequest, res: any) {
 
       const originalSlug = str(body.originalSlug, 80).toLowerCase();
       if (originalSlug && originalSlug !== slug) {
-        const clash = await col.doc(slug).get();
-        if (clash.exists && clash.data()?.deleted !== true) return res.status(409).json({ error: "Đã có bài khác dùng đường dẫn này." });
+        const clash = await store.getDoc("posts", slug);
+        if (clash && clash.deleted !== true) return res.status(409).json({ error: "Đã có bài khác dùng đường dẫn này." });
         // Đổi đường dẫn: ẩn đường dẫn cũ (kể cả bài có sẵn trong mã nguồn) để không còn trang trùng nội dung
-        await col.doc(originalSlug).set({ deleted: true, updatedAt: FieldValue.serverTimestamp(), ...who }, { merge: true });
+        await store.setDoc("posts", originalSlug, { deleted: true, updatedAt: nowIso(), ...who }, true);
       }
       const author = ID_RE.test(String(p.author || "")) ? String(p.author) : "medtran";
       const reviewer = ID_RE.test(String(p.reviewer || "")) ? String(p.reviewer) : "";
-      await col.doc(slug).set({
+      await store.setDoc("posts", slug, {
         title, description, date, updated: vnToday(), draft: p.draft === true, deleted: false, body: md, author, reviewer,
-        updatedAt: FieldValue.serverTimestamp(), ...who,
+        updatedAt: nowIso(), ...who,
       });
       await touch();
       return res.status(200).json({ success: true, slug });
@@ -118,7 +107,7 @@ export default async function handler(req: CustomRequest, res: any) {
       if (level < 5) return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được ẩn/khôi phục bài viết." });
       const slug = str(body.slug, 80).toLowerCase();
       if (!SLUG_RE.test(slug)) return res.status(400).json({ error: "Thiếu đường dẫn bài." });
-      await col.doc(slug).set({ deleted: action === "delete", updatedAt: FieldValue.serverTimestamp(), ...who }, { merge: true });
+      await store.setDoc("posts", slug, { deleted: action === "delete", updatedAt: nowIso(), ...who }, true);
       await touch();
       return res.status(200).json({ success: true });
     }
@@ -132,7 +121,7 @@ export default async function handler(req: CustomRequest, res: any) {
       const md = typeof body.body === "string" ? body.body.replace(/\r\n/g, "\n") : "";
       if (title.length < 3 || description.length < 20 || md.trim().length < 20) return res.status(400).json({ error: "Cần đủ tiêu đề, mô tả (≥ 20 ký tự) và nội dung." });
       if (md.length > MAX_BODY) return res.status(400).json({ error: "Nội dung quá dài." });
-      await db.collection("sitePages").doc(id).set({ title, description, body: md, updatedAt: FieldValue.serverTimestamp(), ...who });
+      await store.setDoc("pages", id, { title, description, body: md, updatedAt: nowIso(), ...who });
       await touch();
       return res.status(200).json({ success: true });
     }
@@ -140,8 +129,8 @@ export default async function handler(req: CustomRequest, res: any) {
     if (action === "readMessage" || action === "deleteMessage") {
       const id = String(body.id || "");
       if (!DOC_RE.test(id)) return res.status(400).json({ error: "Thiếu mã tin nhắn." });
-      const ref = db.collection("contactMessages").doc(id);
-      if (action === "deleteMessage") await ref.delete(); else await ref.update({ read: true });
+      const ok = action === "deleteMessage" ? await store.deleteMessage(id) : await store.markMessageRead(id);
+      if (!ok) return res.status(404).json({ error: "Tin nhắn không còn." });
       return res.status(200).json({ success: true });
     }
 
@@ -162,7 +151,7 @@ export default async function handler(req: CustomRequest, res: any) {
           url: /^https:\/\/[^\s]+$/.test(url) ? url : "",
         });
       }
-      await db.collection("siteMeta").doc("authors").set({ list: clean, updatedAt: FieldValue.serverTimestamp(), ...who });
+      await store.setDoc("meta", "authors", { list: clean, updatedAt: nowIso(), ...who });
       await touch();
       return res.status(200).json({ success: true, list: clean });
     }
@@ -170,17 +159,25 @@ export default async function handler(req: CustomRequest, res: any) {
     if (action === "approveComment" || action === "hideComment" || action === "deleteComment") {
       const id = String(body.id || "");
       if (!DOC_RE.test(id)) return res.status(400).json({ error: "Thiếu mã bình luận." });
-      const ref = db.collection("postComments").doc(id);
       if (action === "deleteComment") {
         if (level < 5) return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được xoá bình luận." });
-        await ref.delete();
+        await store.deleteComment(id);
       } else {
-        const patch: any = { status: action === "approveComment" ? "approved" : "hidden", moderatedAt: FieldValue.serverTimestamp(), moderatedBy: who.updatedByEmail };
+        const patch: any = { status: action === "approveComment" ? "approved" : "hidden", moderatedBy: who.updatedByEmail };
         if (action === "approveComment" && typeof body.reply === "string") patch.reply = str(body.reply, 2000);
-        await ref.update(patch);
+        if (!(await store.updateComment(id, patch))) return res.status(404).json({ error: "Bình luận không còn." });
       }
       await touch();
       return res.status(200).json({ success: true });
+    }
+
+    if (action === "migrateSite") {
+      if (level < 5) return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được chép dữ liệu." });
+      if (store.kind !== "mysql") return res.status(400).json({ error: "Chưa cấu hình máy chủ MySQL (xem HUONG-DAN-MYSQL.md)." });
+      const data = await readFirestoreSiteData();
+      const added = await importToMysql(data);
+      await requireAdminDb().collection("adminLogs").add({ action: "site-migrate-mysql", added, ...who, at: FieldValue.serverTimestamp() });
+      return res.status(200).json({ success: true, found: { docs: data.docs.length, comments: data.comments.length, messages: data.messages.length }, added });
     }
 
     if (action === "publish") {
@@ -189,8 +186,8 @@ export default async function handler(req: CustomRequest, res: any) {
       }
       const r = await fetch(hook, { method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000) }).catch(() => null);
       if (!r || !r.ok) return res.status(502).json({ error: "Không gọi được Vercel Deploy Hook. Thử lại sau ít phút." });
-      await stateRef.set({ lastPublishAt: FieldValue.serverTimestamp() }, { merge: true });
-      await db.collection("adminLogs").add({ action: "posts-publish", ...who, at: FieldValue.serverTimestamp() });
+      await store.setDoc("meta", "posts", { lastPublishAt: nowIso() }, true);
+      await requireAdminDb().collection("adminLogs").add({ action: "posts-publish", ...who, at: FieldValue.serverTimestamp() });
       return res.status(200).json({ success: true });
     }
 

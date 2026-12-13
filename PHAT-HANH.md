@@ -44,6 +44,7 @@ Phần mã nguồn đã sẵn sàng; các bước dưới đây phải làm trê
 - [ ] Vercel → Project → Settings → Git → **Deploy Hooks** → tạo hook (nhánh `main`) → sao chép URL.
 - [ ] Vercel → Settings → Environment Variables → thêm `VERCEL_DEPLOY_HOOK_URL` = URL vừa tạo → Redeploy. Từ đó nút "Cập nhật lên web" trong Trang quản trị hoạt động.
 - [ ] Biến `FIREBASE_CLIENT_EMAIL` và `FIREBASE_PRIVATE_KEY` phải bật cho môi trường **Production** (cả lúc build) để bài viết / trang / bình luận từ Firestore được dựng vào trang tĩnh.
+- [ ] **v11.14 — MySQL:** khi đã đặt `VITE_TRANSLATION_API_URL` + `TRANSLATION_API_PURGE_SECRET`, bài viết / trang / bình luận / liên hệ lưu trên hosting (xem `HUONG-DAN-MYSQL.md`). Nhập lại `hosting-api/schema.sql`, tải `hosting-api/lib/site.php` + `index.php` mới lên hosting, rồi bấm **Chép dữ liệu cũ từ Firebase** trong Trang quản trị.
 - [ ] (Tuỳ chọn) Firestore → TTL policies → collection `rateLimits`, trường `expireAt` để tự xoá bộ đếm chống spam.
 - [ ] Thêm tác giả thật (ví dụ bác sĩ thẩm định nội dung chuyên môn) trong tab Tác giả, gán vào bài viết y khoa.
 

@@ -1,3 +1,37 @@
+# v11.14 — Bài viết, trang, bình luận, liên hệ chuyển sang MySQL (13/12/2026)
+
+- **Chuyển sang MySQL (khi đã bật API hosting):** bài viết, trang Nâng cấp/Liên hệ, danh sách tác giả, trạng thái đăng web, bình luận, tin nhắn liên hệ, bộ đếm chống spam theo IP. Chỉ còn key (key cá nhân, key hệ thống, hạn mức), tài khoản/Level, danh sách tài liệu/chia sẻ và nhật ký quản trị ở Firebase.
+- `api/_siteStore.ts`: một lớp lưu trữ chung, hai nơi lưu (MySQL hoặc Firestore như cũ khi chưa cấu hình). `api/site.ts` (bình luận, liên hệ công khai) và `lib/admin/posts.ts` (trang quản trị) dùng lớp này — giao diện và API không đổi.
+- `hosting-api/lib/site.php` + 4 bảng mới (`mt_site_docs`, `mt_comments`, `mt_contact_messages`, `mt_rate_limits`). Chỉ máy chủ Vercel gọi được (khoá `purge_secret`); trình duyệt không truy cập trực tiếp.
+- Build trang tĩnh (`scripts/build-site.mjs`) đọc bài/trang/tác giả/bình luận từ MySQL bằng 1 yêu cầu (thử lại 3 lần). Hosting không phản hồi → dừng build để Vercel giữ bản đang chạy; `SKIP_DB_POSTS=1` để bỏ qua.
+- Trang quản trị → Trang web & Bài viết: hiện nơi lưu dữ liệu; nút **Chép dữ liệu cũ từ Firebase** (Level 5) — không ghi đè, chạy lại an toàn.
+- Đặt lại toàn bộ hệ thống vẫn không động vào bài viết, trang, bình luận (cả trên MySQL).
+- Chính sách riêng tư: thêm mục bình luận và tin nhắn liên hệ.
+- Kiểm thử: 40 ca (khoá sai/thiếu, tiêm SQL, duyệt/ẩn/xoá bình luận theo Level, bẫy bot, giới hạn 5 bình luận/giờ/IP, liên hệ, lưu/đổi đường dẫn/ẩn/khôi phục bài, bài 199.000 ký tự, trang Nâng cấp, tác giả, chép dữ liệu cũ 2 lần không trùng và không ghi đè, purgeAll giữ dữ liệu trang web, hosting hỏng → 503) + build trang tĩnh từ MySQL và dừng build khi hosting hỏng.
+
+# v11.13 — Lưu bản dịch trên MySQL (hosting PHP + phpMyAdmin) (13/12/2026)
+
+- **Mới `hosting-api/`**: API PHP 8.1+ chạy trên hosting cPanel, lưu bản dịch từng trang, bản dịch giữ định dạng, tóm tắt, suất lưu online Level 1 và số trang đã dùng mỗi ngày vào MySQL (`schema.sql`, 6 bảng `mt_*`).
+  - Xác thực: kiểm tra chữ ký Firebase ID token (RS256, khoá công khai Google), aud/iss/exp.
+  - Phân quyền như Firestore rules: chủ tài liệu hoặc Quản trị viên (Level 5) được ghi/xoá; đọc tài liệu được chia sẻ do Firebase quyết định (gọi Firestore REST bằng chính token người dùng, đệm 5 phút); Level 1 tối đa 5 trang online (khoá giao dịch, không vượt khi gửi song song); tài khoản bị khoá bị từ chối; Level hết hạn = Level 1.
+  - Câu lệnh tham số hoá, kiểm tra kích thước/định dạng, CORS chỉ medtran.top, `.htaccess` chặn `config.php`, `lib/`, `cache/`, ép HTTPS.
+  - `purgeUser` / `purgeAll` bằng khoá bí mật cho máy chủ Vercel.
+- **Web**: `src/services/translationStore.ts`; bật khi đặt `VITE_TRANSLATION_API_URL`, không đặt thì dùng Firestore như cũ. Đã chuyển: lưu/tải bản dịch (1 truy vấn cho cả tài liệu thay cho lắng nghe từng trang), bản dịch giữ định dạng (không còn chia phần 1 MiB), tóm tắt, suất Level 1, số trang đã dùng, sao chép tài liệu được chia sẻ, xoá tài liệu (xoá luôn bản dịch — trước đây Firestore để lại bản dịch mồ côi).
+- **Máy chủ Vercel**: Đặt lại hệ thống và xoá tài khoản gọi `purgeAll` / `purgeUser` (`api/_translationApi.ts`, biến `TRANSLATION_API_PURGE_SECRET`).
+- Chính sách riêng tư: nêu nơi lưu bản dịch (Firestore hoặc máy chủ MySQL do MedTran thuê).
+- Kiểm thử: 36 ca bảo mật/hành vi cho API (token giả mạo, sai aud, hết hạn, nguồn lạ, tài khoản khoá, giới hạn Level 1, chia sẻ, quản trị viên, SQL injection, kích thước, purge) và 11 ca đầu-cuối từ mã web → PHP → MariaDB: đạt hết.
+- Hướng dẫn cài đặt từng bước: `HUONG-DAN-MYSQL.md`.
+
+# v11.12.6 — Đặt lại hệ thống không làm cạn hạn mức Firebase / không lỗi 500 (13/12/2026)
+
+- **Sự cố**: bấm "Đặt lại toàn bộ hệ thống" trên gói Firebase miễn phí (Spark: 50.000 lượt đọc, 20.000 lượt xoá mỗi ngày) → xoá mỗi tài liệu tốn ~1 đọc + 1 xoá; dữ liệu lớn làm cạn hạn mức, máy chủ báo lỗi 500, trình duyệt vẫn gọi lại các đợt tiếp theo làm tốn thêm lượt đọc. Khi hết hạn mức đọc, toàn bộ web (cả đăng nhập, danh sách tài liệu) lỗi tới khi hạn mức làm mới.
+- **Sửa** `lib/admin/factory-reset.ts`:
+  - Nhận ra lỗi hết hạn mức (RESOURCE_EXHAUSTED) → trả 429 với hướng dẫn rõ ràng, **không** 500; phần đã xoá được giữ; bấm lại sau khi hạn mức làm mới sẽ xoá tiếp.
+  - Mỗi đợt tối đa 300 tài liệu gốc (kèm nhánh con) để báo tiến độ đều; truy vấn chỉ lấy mã tài liệu.
+  - Xoá được cả **nhánh con mồ côi** ("non-existent parents": bản dịch, key… của tài khoản mà bản cũ chỉ xoá hồ sơ) bằng `listDocuments()` — trước đây truy vấn thường không thấy nên không bao giờ xoá.
+- **Sửa** `FactoryResetPanel.tsx`: gặp hết hạn mức thì dừng hẳn, hiện số đã xoá và thời điểm thử lại; tăng số đợt tối đa lên 200.
+- Đã chạy thử với Firestore giả lập: giữ đúng tài khoản quản trị chính, bài viết, nhật ký; xoá hết dữ liệu khác kể cả nhánh mồ côi; hết hạn mức → 429.
+
 # v11.12.5 — Hết màn hình "Google chưa xác minh ứng dụng này" khi mở tài liệu (12/12/2026)
 
 - Bỏ tham số `include_granted_scopes: 'true'` khi đăng nhập Google và khi kết nối Drive. Tham số này khiến Google gộp mọi quyền tài khoản từng cấp cho MedTran — gồm `drive.readonly` (quyền "restricted") của các bản trước v11.8 — vào yêu cầu mới, nên tài khoản từng dùng bản cũ vẫn thấy cảnh báo dù thương hiệu đã xác minh.

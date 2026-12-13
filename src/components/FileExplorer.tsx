@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isMysqlStore, copyDocRemote, deleteDocRemote } from '../services/translationStore';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { 
   Folder, 
@@ -293,6 +294,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       const path = `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`;
       await deleteDoc(doc(db, `users/${user.uid}/${collectionName}`, showDeleteConfirm.id));
+      if (collectionName === 'documents' && isMysqlStore()) {
+        await deleteDocRemote(user.uid, showDeleteConfirm.id).catch(e => console.warn('[MySQL] Chưa xoá được bản dịch:', e));
+      }
     } catch (error) {
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`);
@@ -364,7 +368,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
 
       // 3. Chép bản dịch / bản dịch giữ định dạng / tóm tắt (lỗi từng phần không chặn cả quá trình)
       let copied = 0;
-      if (file.ownerId) {
+      if (file.ownerId && isMysqlStore()) {
+        // v11.13: MySQL — chép toàn bộ bản dịch, bản dịch giữ định dạng, tóm tắt trong 1 yêu cầu
+        try { copied = await copyDocRemote(file.ownerId, file.id, newDocRef.id); } catch (e) { console.warn('[Clone] MySQL:', e); }
+      } else if (file.ownerId) {
         const src = `users/${file.ownerId}/documents/${file.id}`;
         const dst = `users/${user.uid}/documents/${newDocRef.id}`;
         for (const sub of ['pages', 'layoutPages'] as const) {

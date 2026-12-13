@@ -1,6 +1,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { getAdminApp, firestoreRest, CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, isPrimaryAdminToken, isPrimaryAdminTarget, sendApiError, requireAdminDb } from "../../api/_utils.js";
+import { purgeTranslationStore } from "../../api/_translationApi.js";
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -81,7 +82,9 @@ export default async function handler(req: CustomRequest, res: any) {
       }, req.idToken);
     }
     
-    return res.status(200).json({ success: true, authDeleted, dataDeleted });
+    // v11.13: bản dịch trên MySQL (nếu dùng hosting)
+    const mysql = await purgeTranslationStore({ action: "purgeUser", uid });
+    return res.status(200).json({ success: true, authDeleted, dataDeleted, mysql });
   } catch (err: any) {
     // v10.3: không trả err.message thô
     return sendApiError(res, err);

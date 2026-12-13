@@ -47,7 +47,7 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
 
       // 2. Xoá trên máy chủ theo từng đợt
       let total = { docs: 0, accounts: 0 };
-      for (let round = 1; round <= 60; round++) {
+      for (let round = 1; round <= 200; round++) {
         log(`Đang xoá dữ liệu trên máy chủ (đợt ${round})…`);
         const r = await fetch('/api/admin/factory-reset', {
           method: 'POST',
@@ -55,10 +55,19 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
           body: JSON.stringify({ confirm: CONFIRM_PHRASE, keepSystemKeys }),
         });
         const data = await r.json().catch(() => ({}));
+        if (r.status === 429 || data?.code === 'QUOTA_EXCEEDED') {
+          // Hết hạn mức Firebase trong ngày: dừng hẳn, không gọi lại (mỗi lần gọi lại lại tốn thêm lượt đọc)
+          log(`Đã xoá ${total.docs} mục dữ liệu, ${total.accounts} tài khoản trước khi hết hạn mức.`);
+          throw new Error(data?.error || 'Firebase đã hết hạn mức trong ngày. Thử lại sau 15:00 (giờ Việt Nam).');
+        }
         if (!r.ok) throw new Error(data?.error || `Lỗi máy chủ ${r.status}`);
         total = { docs: total.docs + (data?.deleted?.docs || 0), accounts: total.accounts + (data?.deleted?.accounts || 0) };
-        if (data?.done) break;
-        if (round === 60) throw new Error('Quá nhiều đợt xoá. Hãy bấm lại để tiếp tục phần còn lại.');
+        if (data?.done) {
+          if (data?.mysql === 'ok') log('Đã xoá toàn bộ bản dịch trên máy chủ MySQL.');
+          else if (data?.mysql === 'error') log('Chưa xoá được bản dịch trên máy chủ MySQL (hosting không phản hồi). Kiểm tra TRANSLATION_API_PURGE_SECRET rồi bấm lại.');
+          break;
+        }
+        if (round === 200) throw new Error('Quá nhiều đợt xoá. Hãy bấm lại để tiếp tục phần còn lại.');
       }
       log(`Đã xoá ${total.docs} mục dữ liệu và ${total.accounts} tài khoản đăng nhập.`);
 

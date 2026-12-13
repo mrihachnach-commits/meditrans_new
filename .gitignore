@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# API bản dịch trên hosting: không đưa mật khẩu MySQL lên git
+hosting-api/config.php
+hosting-api/cache/*
+!hosting-api/cache/.htaccess
+!hosting-api/cache/.gitkeep

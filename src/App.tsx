@@ -17,6 +17,7 @@ import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMedTranFolder, clearCachedMedTranFolderId, DriveFileMetadata } from './services/googleDriveService';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
+import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote } from './services/translationStore';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
@@ -472,6 +473,26 @@ export default function App() {
     !docId || effectiveLevelRef.current >= 2 || !!cloudKeys?.includes(cloudPageKey(docId, page));
   const savePageToCloud = useCallback(async (ownerId: string, docId: string, page: number, content: string) => {
     if (auth.currentUser?.uid !== ownerId && userRoleRef.current !== 'admin') return;
+    if (isMysqlStore()) {
+      // v11.13: MySQL — máy chủ tự kiểm tra suất lưu online Level 1
+      try {
+        const r = await savePageRemote(ownerId, docId, page, content);
+        const limit = capsFor(effectiveLevelRef.current).cloudSavePages;
+        if (r === 'limit') {
+          if (cloudLimitNoticeRef.current !== docId) {
+            cloudLimitNoticeRef.current = docId;
+            window.dispatchEvent(new CustomEvent('meditran:cloud-limit', { detail: { limit } }));
+          }
+        } else if (Number.isFinite(limit)) {
+          const key = cloudPageKey(docId, page);
+          const cur = cloudKeysRef.current || [];
+          if (!cur.includes(key)) { const next = [...cur, key]; cloudKeysRef.current = next; setCloudKeys(next); }
+        }
+      } catch (e) {
+        console.warn('[MySQL] Không lưu được trang', page, e);
+      }
+      return;
+    }
     if (!(await reserveCloudSlot(docId, page))) return;
     guardedWrite(
       () => setDoc(doc(db, 'users', ownerId, 'documents', docId, 'pages', page.toString()), {
@@ -1336,6 +1357,10 @@ export default function App() {
   useEffect(() => {
     cloudKeysRef.current = null; setCloudKeys(null);
     if (!user || effectiveUserLevel >= 2) return;
+    if (isMysqlStore()) {
+      getCloudSlots().then(k => { cloudKeysRef.current = k; setCloudKeys(k); }).catch(() => { /* lần lưu đầu sẽ cập nhật */ });
+      return;
+    }
     getDoc(doc(db, 'users', user.uid, 'cloudQuota', 'pages'))
       .then(snap => { const k = snap.exists() && Array.isArray(snap.data().pages) ? (snap.data().pages as string[]) : []; cloudKeysRef.current = k; setCloudKeys(k); })
       .catch(() => { /* chưa đọc được: lần lưu đầu sẽ thử lại */ });
@@ -2957,6 +2982,7 @@ export default function App() {
         }
         
         await deleteDoc(doc(db, `users/${uId}/documents`, fileId));
+        if (isMysqlStore()) await deleteDocRemote(uId, fileId).catch(e => console.warn('[MySQL] Chưa xoá được bản dịch:', e));
         showToast("Đã xóa tài liệu thành công", 'success');
         clearFile();
       } catch (error: any) {
@@ -3086,6 +3112,11 @@ export default function App() {
     setIsSavingSummary(true);
     try {
       const summaryId = `summary_${Date.now()}`;
+      if (isMysqlStore()) {
+        await saveSummaryRemote(userId, fileId, summaryText, summaryRange.from === summaryRange.to ? 'page' : 'chapter', `${summaryRange.from}-${summaryRange.to}`);
+        showToast("Đã lưu tóm tắt thành công", 'success');
+        return;
+      }
       await setDoc(doc(db, `users/${userId}/documents/${fileId}/summaries`, summaryId), {
         content: summaryText,
         type: summaryRange.from === summaryRange.to ? 'page' : 'chapter', // approximation
@@ -4357,6 +4388,28 @@ export default function App() {
   }, [pdfDoc, numPages]);
 
   useEffect(() => {
+    if (user && fileId && fileOwnerId && isMysqlStore()) {
+      // v11.13: MySQL — tải một lần (1 truy vấn) thay cho lắng nghe từng trang trên Firestore
+      let cancelled = false;
+      loadDocTranslations(fileOwnerId, fileId, true).then(({ pages }) => {
+        if (cancelled) return;
+        setTranslations(prev => {
+          const newState = { ...prev };
+          for (const [k, v] of Object.entries(pages)) {
+            const pageNum = Number(k);
+            if (!newState[pageNum] || (newState[pageNum].status !== 'success' && !translatingPagesRef.current.has(pageNum))) {
+              newState[pageNum] = { content: v.content, status: v.status as any };
+            }
+          }
+          return newState;
+        });
+      }).catch(err => {
+        console.warn('[MySQL] Không tải được bản dịch:', err);
+        if (err?.status === 403) showToast('Bạn không có quyền xem bản dịch của tài liệu này.', 'error');
+        else showToast('Chưa tải được bản dịch đã lưu (máy chủ lưu bản dịch không phản hồi). Bản dịch trên máy này vẫn dùng được.', 'info');
+      });
+      return () => { cancelled = true; };
+    }
     if (user && fileId && fileOwnerId) {
       dlog(`[MedTran] Listening for translations for document: ${fileId} owned by: ${fileOwnerId}`);
       const q = query(collection(db, 'users', fileOwnerId, 'documents', fileId, 'pages'));

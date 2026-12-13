@@ -93,9 +93,40 @@ function renderMarkdown(md) {
   return { html, toc };
 }
 
-// ---------- Firestore (tuỳ chọn) ----------
+// ---------- MySQL trên hosting (v11.14, ưu tiên) ----------
+// Đã cấu hình API MySQL → đọc bài viết, trang, tác giả, bình luận đã duyệt bằng 1 yêu cầu. Không đọc được thì DỪNG build
+// (Vercel giữ nguyên bản đang chạy) thay vì đăng trang thiếu bài. Đặt SKIP_DB_POSTS=1 để build chỉ với content/.
+let siteData = null;
+{
+  const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
+  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  if (/^https:\/\//.test(url) && secret.length >= 32 && process.env.SKIP_DB_POSTS !== "1") {
+    let lastErr = "";
+    for (let i = 0; i < 3 && !siteData; i++) {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Purge-Secret": secret },
+          body: JSON.stringify({ action: "site.export", comments: true }),
+          redirect: "error",
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        siteData = await r.json();
+      } catch (e) { lastErr = e?.message || String(e); await new Promise((ok) => setTimeout(ok, 2000)); }
+    }
+    if (!siteData) {
+      console.error(`[build-site] Không đọc được dữ liệu trang web từ MySQL (${lastErr}). Dừng build để không đăng trang thiếu bài.`);
+      process.exit(1);
+    }
+    console.log(`[build-site] MySQL: ${siteData.posts?.length || 0} bài, ${siteData.comments?.length || 0} bình luận đã duyệt.`);
+  }
+}
+const isoOf = (v) => (v?.toDate ? v.toDate().toISOString() : typeof v === "string" ? v : "");
+
+// ---------- Firestore (tuỳ chọn, khi chưa dùng MySQL) ----------
 let db = null;
-if (process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY && process.env.SKIP_DB_POSTS !== "1") {
+if (!siteData && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY && process.env.SKIP_DB_POSTS !== "1") {
   try {
     const { requireAdminDb } = await import("../api/_utils.js");
     db = requireAdminDb();
@@ -106,12 +137,14 @@ async function fromDb(label, fn, fallback) {
   if (!db) return fallback;
   try { return await withTimeout(fn(db)); } catch (e) { console.warn(`[build-site] Không đọc được ${label} từ Firestore (${e?.message || e}).`); return fallback; }
 }
-if (!db) console.log("[build-site] Không có Service Account — chỉ dùng nội dung trong thư mục content/.");
+if (!db && !siteData) console.log("[build-site] Không có Service Account / MySQL — chỉ dùng nội dung trong thư mục content/.");
 
 // ---------- Tác giả ----------
 const authors = new Map();
 for (const a of JSON.parse(fs.readFileSync(path.join(CONTENT, "tac-gia.json"), "utf8"))) authors.set(a.id, a);
-for (const a of await fromDb("tác giả", async (d) => { const s = await d.collection("siteMeta").doc("authors").get(); return s.exists ? s.data().list || [] : []; }, [])) {
+const dbAuthors = siteData ? (Array.isArray(siteData.meta?.authors?.list) ? siteData.meta.authors.list : [])
+  : await fromDb("tác giả", async (d) => { const s = await d.collection("siteMeta").doc("authors").get(); return s.exists ? s.data().list || [] : []; }, []);
+for (const a of dbAuthors) {
   if (a?.id && a?.name) authors.set(a.id, a);
 }
 const authorUrl = (id) => `${SITE}/tac-gia/${id}/`;
@@ -134,18 +167,21 @@ for (const f of fs.readdirSync(SRC).filter((x) => x.endsWith(".md"))) {
   const slug = slugify(meta.slug || f.replace(/\.md$/, ""));
   raw.set(slug, { ...meta, slug, body, source: "file" });
 }
-const dbPosts = await fromDb("bài viết", async (d) => (await d.collection("sitePosts").get()).docs.map((x) => ({ id: x.id, ...x.data() })), []);
+const dbPosts = siteData ? (siteData.posts || []) : await fromDb("bài viết", async (d) => (await d.collection("sitePosts").get()).docs.map((x) => ({ id: x.id, ...x.data() })), []);
 for (const x of dbPosts) {
   if (x.deleted === true) { raw.delete(x.id); continue; }
   if (!x.title || !x.description || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || "")) || typeof x.body !== "string") continue;
   raw.set(x.id, { title: x.title, description: x.description, date: x.date, updated: x.updated || x.date, draft: x.draft === true, slug: x.id, body: x.body, author: x.author, reviewer: x.reviewer, source: "db" });
 }
-if (dbPosts.length) console.log(`[build-site] Firestore: ${dbPosts.length} bản ghi bài viết.`);
+if (dbPosts.length) console.log(`[build-site] ${siteData ? "MySQL" : "Firestore"}: ${dbPosts.length} bản ghi bài viết.`);
 
 const comments = new Map(); // slug → bình luận đã duyệt
-for (const c of await fromDb("bình luận", async (d) => (await d.collection("postComments").where("status", "==", "approved").limit(5000).get()).docs.map((x) => ({ id: x.id, ...x.data() })), [])) {
+const dbComments = siteData ? (siteData.comments || [])
+  : await fromDb("bình luận", async (d) => (await d.collection("postComments").where("status", "==", "approved").limit(5000).get()).docs.map((x) => ({ id: x.id, ...x.data() })), []);
+for (const c of dbComments) {
+  if (!c?.slug) continue;
   const list = comments.get(c.slug) || [];
-  list.push({ id: c.id, name: String(c.name || ""), content: String(c.content || ""), reply: String(c.reply || ""), createdAt: c.createdAt?.toDate ? c.createdAt.toDate().toISOString() : "" });
+  list.push({ id: String(c.id), name: String(c.name || ""), content: String(c.content || ""), reply: String(c.reply || ""), createdAt: isoOf(c.createdAt) });
   comments.set(c.slug, list);
 }
 for (const list of comments.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -164,9 +200,10 @@ for (const f of fs.readdirSync(path.join(CONTENT, "trang")).filter((x) => x.ends
   const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(CONTENT, "trang", f), "utf8"), f, ["title", "description"]);
   pages.set(f.replace(/\.md$/, ""), { ...meta, body, updated: TODAY });
 }
-for (const x of await fromDb("trang", async (d) => (await d.collection("sitePages").get()).docs.map((s) => ({ id: s.id, ...s.data() })), [])) {
+const dbPages = siteData ? (siteData.pages || []) : await fromDb("trang", async (d) => (await d.collection("sitePages").get()).docs.map((s) => ({ id: s.id, ...s.data() })), []);
+for (const x of dbPages) {
   if (pages.has(x.id) && x.title && x.description && typeof x.body === "string") {
-    pages.set(x.id, { title: x.title, description: x.description, body: x.body, updated: x.updatedAt?.toDate ? x.updatedAt.toDate().toISOString().slice(0, 10) : TODAY });
+    pages.set(x.id, { title: x.title, description: x.description, body: x.body, updated: isoOf(x.updatedAt).slice(0, 10) || TODAY });
   }
 }
 

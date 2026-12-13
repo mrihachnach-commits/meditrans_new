@@ -13,6 +13,7 @@ import { db, collection, doc, getDocs, setDoc, serverTimestamp } from '../fireba
 import { query, where, documentId } from 'firebase/firestore';
 import { guardedWrite, isFirestoreQuotaBlocked } from './firestoreQuota';
 import type { LayoutPair } from './layoutTranslationService';
+import { isMysqlStore, loadDocTranslations, saveLayoutRemote } from './translationStore';
 
 export interface LayoutCloudTarget {
   ownerId: string;
@@ -32,6 +33,8 @@ function cleanPairs(raw: any): LayoutPair[] {
 }
 
 export async function loadCloudLayoutPages(target: LayoutCloudTarget): Promise<Record<number, LayoutPair[]>> {
+  // v11.13: MySQL — cả bản dịch giữ định dạng nằm trong một lần tải tài liệu
+  if (isMysqlStore()) return (await loadDocTranslations(target.ownerId, target.fileId)).layout;
   const out: Record<number, LayoutPair[]> = {};
   const pagesCol = collection(db, 'users', target.ownerId, 'documents', target.fileId, 'pages');
   const [legacy, snap] = await Promise.all([
@@ -103,6 +106,12 @@ export function splitPairsForCloud(pairs: LayoutPair[]): string[] {
 
 export async function saveCloudLayoutPage(target: LayoutCloudTarget, page: number, pairs: LayoutPair[]): Promise<void> {
   if (!target.canWrite || pairs.length === 0) return;
+  if (isMysqlStore()) {
+    // v11.13: MySQL — không giới hạn 1 MiB/tài liệu nên lưu nguyên trang; máy chủ kiểm tra suất Level 1
+    const r = await saveLayoutRemote(target.ownerId, target.fileId, page, pairs);
+    if (r === 'limit') window.dispatchEvent(new CustomEvent('meditran:cloud-limit', { detail: { limit: 5 } }));
+    return;
+  }
   // Level 1: hết suất lưu online → trang này chỉ lưu trên máy
   if (target.reserve && !(await target.reserve(page))) return;
   // v10.4: không cắt bớt cặp dịch nữa (trước đây cắt còn 3000 cặp / dưới 1 MB → mất bản dịch không báo). Trang lớn được

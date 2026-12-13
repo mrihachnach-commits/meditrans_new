@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { isMysqlStore, usageGetRemote, usageSetRemote } from './translationStore';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { LEVEL_CAPS } from './levels';
@@ -163,6 +164,11 @@ export function recordDailyUsage(type: TranslationUsageType, count: number = 1, 
 }
 
 async function syncUsageToCloud(userId: string, usage: DailyUsageData): Promise<void> {
+  if (isMysqlStore()) {
+    try { await usageSetRemote(usage.date, { normal: usage.normal, layout: usage.layout, summary: usage.summary }); }
+    catch (err) { console.warn('[UsageTracker] MySQL:', err); }
+    return;
+  }
   try {
     await setDoc(doc(db, 'users', userId, 'dailyUsage', usage.date), {
       date: usage.date,
@@ -182,9 +188,15 @@ export async function syncDailyUsageWithCloud(userId?: string): Promise<DailyUsa
   const local = getLocalDailyUsage(userId);
   if (!userId || userId === 'guest') return local;
   try {
-    const snap = await getDoc(doc(db, 'users', userId, 'dailyUsage', today));
-    if (snap.exists()) {
-      const d = snap.data();
+    let d: any = null;
+    if (isMysqlStore()) {
+      const c = await usageGetRemote(today);
+      if (c.normal || c.layout || c.summary) d = c;
+    } else {
+      const snap = await getDoc(doc(db, 'users', userId, 'dailyUsage', today));
+      if (snap.exists()) d = snap.data();
+    }
+    if (d) {
       const cloud = { normal: num(d.normal), layout: num(d.layout ?? d.advanced), summary: num(d.summary) };
       const merged: DailyUsageData = {
         date: today,
