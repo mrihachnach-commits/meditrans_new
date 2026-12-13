@@ -17,6 +17,8 @@ Dựa trên bộ code 6 cấp (Level 1–6, gói Lưu trữ riêng) anh gửi; g
 - Hộp Nâng cấp / chuyển khoản làm lại: bước 1 chọn gói (Level 2, Level 3, Lưu trữ) và thời hạn, có % tiết kiệm; bước 2 chuyển khoản luôn khớp gói đang chọn: số tiền lớn, mã QR, số tài khoản, chủ tài khoản, nội dung (mỗi dòng có nút Chép), nút "Báo đã chuyển khoản". Level 4 là dải liên hệ riêng. Điện thoại có nút ghim đi tới phần chuyển khoản.
 - Nhận diện v2 (khe chéo rộng hơn, biểu tượng cỡ nhỏ, chữ logo một màu, khẩu hiệu "Dịch y văn Anh – Việt"): favicon, biểu tượng ứng dụng, ảnh chia sẻ.
 
+- **Tự host trên cPanel (không cần Vercel, không cần GitHub):** `npm run build:hosting` tạo gói `hosting-app/` (máy chủ + trang web đã build + nội dung bài viết). Máy chủ Node tự áp dụng `vercel.json` (header bảo mật/CSP, chuyển medtran.top → www, /gioi-thieu, proxy đăng nhập Firebase /__/auth), đọc tệp `.env`, và nút "Cập nhật lên web" dựng lại bài viết ngay trên hosting (`SELF_HOSTED=1`). Hướng dẫn: `HUONG-DAN-HOSTING-NODE.md`.
+
 **Lỗi nghiêm trọng**
 - Thiếu `VITE_TRANSLATION_API_URL` → web rơi về ghi Firestore (đã bị rules chặn) và lỗi quyền: trên *.medtran.top tự dùng `https://api.medtran.top/index.php`; nơi khác báo rõ "chỉ lưu trên máy này".
 - `/app` (không có `/` cuối) ở máy chủ dev trả nhầm trang giới thiệu → chuyển hướng về `/app/`.

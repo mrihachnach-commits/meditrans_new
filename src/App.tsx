@@ -2425,31 +2425,41 @@ export default function App() {
     }
   };
 
+  /**
+   * v11.20: đăng xuất chắc chắn chạy xong trên điện thoại.
+   * Trước đây chờ xoá IndexedDB / đọc hàng đợi — Safari iOS có lúc không bao giờ trả lời → bấm Đăng xuất "không ăn".
+   * Nay mỗi bước đều có giới hạn thời gian; signOut luôn được gọi; xong thì tải lại trang để đóng mọi kết nối cũ.
+   */
+  const loggingOutRef = useRef(false);
   const handleLogout = async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    const within = <T,>(p: Promise<T>, ms: number): Promise<T | undefined> =>
+      Promise.race([p.catch(() => undefined), new Promise<undefined>(r => setTimeout(() => r(undefined), ms))]);
+    showToast('Đang đăng xuất…', 'info');
     try {
-      // v11.18: còn bản dịch chưa tải lên → thử gửi nốt trước khi đăng xuất (tối đa ~10 giây)
+      // còn bản dịch chưa tải lên → thử gửi nốt (tối đa ~8 giây), cần đăng nhập nên làm TRƯỚC signOut
       if (isMysqlStore()) {
-        try {
-          if ((await listOutbox()).some(i => !i.permanent)) {
-            showToast('Đang tải nốt bản dịch lên tài khoản trước khi đăng xuất…', 'info');
-            await Promise.race([retryOutbox(false), new Promise(r => setTimeout(r, 10_000))]);
-          }
-        } catch { /* */ }
+        const pending = await within(listOutbox(), 2000);
+        if (pending?.some(i => !i.permanent)) await within(retryOutbox(false), 8000);
       }
-      // v11.20: theo yêu cầu — KHÔNG hỏi; đăng xuất luôn xoá bản dịch, PDF, tóm tắt, hàng đợi lưu tạm trên máy này
-      // (an toàn cho máy dùng chung; dữ liệu đã lưu lên tài khoản vẫn còn, đăng nhập lại là tải về)
-      await clearAllLocalDocumentData();
-      await signOut(auth);
-      localStorage.removeItem('mediTrans_selectedKeyId');
-      clearGoogleOAuthToken();
-      clearCachedMedTranFolderId();
-      setSelectedKeyId(null);
-      clearActiveDocSession();
-      clearFile();
-      setPdfError(null);
+    } catch { /* */ }
+    try {
+      await within(signOut(auth), 5000);
     } catch (error) {
       console.error("Logout failed:", error);
     }
+    try {
+      localStorage.removeItem('mediTrans_selectedKeyId');
+      clearGoogleOAuthToken();
+      clearCachedMedTranFolderId();
+      clearActiveDocSession();
+    } catch { /* */ }
+    // theo yêu cầu: KHÔNG hỏi — luôn xoá bản dịch, PDF, tóm tắt, hàng đợi lưu tạm trên máy này
+    await within(clearAllLocalDocumentData(), 3000);
+    try { setSelectedKeyId(null); clearFile(); setPdfError(null); } catch { /* */ }
+    // tải lại để đóng kết nối IndexedDB còn mở và xoá trạng thái cũ trong bộ nhớ
+    window.location.replace('/app/');
   };
 
   const handleAddKey = async () => {

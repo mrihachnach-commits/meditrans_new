@@ -1,3 +1,4 @@
+import { appRoot } from "./lib/loadEnv"; // v11.20: đọc .env trước mọi thứ khác (tự host)
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -31,18 +32,10 @@ async function start() {
   // Vercel tự giới hạn ~4.5MB cho serverless function nên giá trị này chủ yếu dành cho AI Studio / chạy local.
   app.use(express.json({ limit: "12mb" }));
 
-  // Header bảo mật (production): dùng cùng bộ header với vercel.json để tự host cũng được bảo vệ như trên Vercel.
+  // v11.20: tự host (cPanel / máy riêng) làm đúng như vercel.json: chuyển hướng tên miền, HTTPS, header bảo mật,
+  // proxy đăng nhập Firebase (/__/auth, /__/firebase). Trên Vercel các quy tắc này do Vercel áp dụng.
   if (process.env.NODE_ENV === "production") {
-    try {
-      const vercelCfg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "vercel.json"), "utf8"));
-      const headers: Array<{ key: string; value: string }> = (vercelCfg?.headers || []).filter((g: any) => g.source === "/(.*)").flatMap((g: any) => g.headers || []);
-      app.use((_req, res, next) => {
-        for (const h of headers) res.setHeader(h.key, h.value);
-        next();
-      });
-    } catch (e: any) {
-      console.warn("[Server] Không nạp được header bảo mật từ vercel.json:", e?.message);
-    }
+    applyVercelConfig(app);
   }
 
   // Giới hạn tần suất thô theo IP cho /api (chống dò/quét; hạn mức AI chi tiết nằm trong api/_aiQuota.ts)
@@ -102,8 +95,14 @@ async function start() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    const distPath = path.join(appRoot(), "dist");
+    app.use(express.static(distPath, {
+      // tệp có mã băm (assets/) lưu lâu; HTML luôn kiểm tra lại để thấy bản mới ngay sau khi cập nhật
+      setHeaders: (res, file) => {
+        if (/[\\/]assets[\\/]/.test(file)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        else if (file.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+      },
+    }));
     // v11.10: "/" là trang giới thiệu tĩnh; mọi đường dẫn /app/* là ứng dụng; còn lại 404
     app.get(["/app", "/app/*"], (_req, res) => {
       res.sendFile(path.join(distPath, "app", "index.html"));
@@ -113,8 +112,8 @@ async function start() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[Local Dev] Server running on http://localhost:${PORT}`);
+  app.listen(PORT, () => {
+    console.log(`[MedTran] Máy chủ chạy ở cổng ${PORT} (${process.env.NODE_ENV || "development"}), thư mục ${appRoot()}`);
     if (firebaseConfig.error) {
       console.warn("[Warning] Firebase Config Error:", firebaseConfig.error);
     }
@@ -122,3 +121,78 @@ async function start() {
 }
 
 start();
+
+/* ------------------------------------------------------------------ */
+/* v11.20: áp dụng vercel.json khi tự host                              */
+/* ------------------------------------------------------------------ */
+function vercelSourceToRegex(src: string): RegExp {
+  // "/:path*" → "/(.*)"; còn lại vercel.json của MedTran dùng biểu thức chính quy trực tiếp ("/(.*)", "/((?!__/).*)")
+  const re = src.replace(/:([A-Za-z_]+)\*/g, "(.*)").replace(/:([A-Za-z_]+)/g, "([^/]+)");
+  return new RegExp("^" + re + "$");
+}
+
+function applyVercelConfig(app: any) {
+  let cfg: any = {};
+  try {
+    cfg = JSON.parse(fs.readFileSync(path.join(appRoot(), "vercel.json"), "utf8"));
+  } catch (e: any) {
+    console.warn("[Server] Không đọc được vercel.json — chạy không có header bảo mật:", e?.message);
+    return;
+  }
+  const canonicalHost = String(process.env.CANONICAL_HOST || "www.medtran.top").toLowerCase();
+
+  // 1) HTTPS + tên miền chính (medtran.top, meditran.click… → www.medtran.top)
+  const hostRedirects = (cfg.redirects || []).filter((r: any) => Array.isArray(r.has) && r.has.some((h: any) => h.type === "host"));
+  app.use((req: any, res: any, next: any) => {
+    const host = String(req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
+    if (!host || host === "localhost" || host === "127.0.0.1" || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return next();
+    if (hostRedirects.some((r: any) => r.has.some((h: any) => h.type === "host" && String(h.value).toLowerCase() === host))) {
+      return res.redirect(308, `https://${canonicalHost}${req.originalUrl}`);
+    }
+    // Mặc định để cPanel lo chuyển http → https (Domains → Force HTTPS Redirect); FORCE_HTTPS=1 nếu muốn máy chủ tự làm
+    if (process.env.FORCE_HTTPS === "1" && req.protocol !== "https" && req.headers["x-forwarded-proto"] !== "https") {
+      return res.redirect(308, `https://${host}${req.originalUrl}`);
+    }
+    next();
+  });
+
+  // 2) Chuyển hướng đường dẫn (vd /gioi-thieu → /gioi-thieu.html)
+  for (const r of (cfg.redirects || []).filter((r: any) => !r.has)) {
+    const re = vercelSourceToRegex(r.source);
+    app.use((req: any, res: any, next: any) => (re.test(req.path) ? res.redirect(r.permanent ? 308 : 307, r.destination) : next()));
+  }
+
+  // 3) Header theo từng nhóm đường dẫn (đúng thứ tự trong vercel.json; nhóm sau ghi đè nhóm trước)
+  const groups = (cfg.headers || []).map((g: any) => ({ re: vercelSourceToRegex(g.source), headers: g.headers || [] }));
+  app.use((req: any, res: any, next: any) => {
+    for (const g of groups) if (g.re.test(req.path)) for (const h of g.headers) res.setHeader(h.key, h.value);
+    next();
+  });
+
+  // 4) Proxy đăng nhập Firebase: /__/auth/* và /__/firebase/* → <dự án>.firebaseapp.com (giữ tên miền riêng khi đăng nhập Google)
+  for (const r of (cfg.rewrites || []).filter((r: any) => /^https:\/\//.test(r.destination))) {
+    const prefix = String(r.source).replace(/:path\*$/, "");
+    const target = String(r.destination).replace(/:path\*$/, "");
+    app.use(prefix, async (req: any, res: any) => {
+      try {
+        const url = target + req.url.replace(/^\//, "");
+        const headers: Record<string, string> = {};
+        for (const k of ["accept", "accept-language", "content-type", "cookie", "user-agent"]) if (req.headers[k]) headers[k] = String(req.headers[k]);
+        const hasBody = !["GET", "HEAD"].includes(req.method);
+        const up = await fetch(url, {
+          method: req.method, headers, redirect: "manual",
+          body: hasBody ? (typeof req.body === "object" ? JSON.stringify(req.body) : req.body) : undefined,
+          signal: AbortSignal.timeout(20_000),
+        });
+        res.status(up.status);
+        up.headers.forEach((v, k) => {
+          if (["content-encoding", "content-length", "transfer-encoding", "connection"].includes(k)) return;
+          res.setHeader(k, v);
+        });
+        res.send(Buffer.from(await up.arrayBuffer()));
+      } catch (e: any) {
+        res.status(502).send("Không kết nối được máy chủ đăng nhập Firebase.");
+      }
+    });
+  }
+}

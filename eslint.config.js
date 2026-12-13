@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['dist/**/*', 'node_modules/**/*', 'public/**/*', 'hosting-api/**/*', '.aistudio/**/*']
+    ignores: ['dist/**/*', 'hosting-app/**/*', 'node_modules/**/*', 'public/**/*', 'hosting-api/**/*', '.aistudio/**/*']
   },
   // Quy tắc Firestore
   {

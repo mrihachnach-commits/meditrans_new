@@ -14,3 +14,5 @@ hosting-api/cache/*
 !hosting-api/cache/.gitkeep
 
 tests/hosting-api/.run/
+
+hosting-app/

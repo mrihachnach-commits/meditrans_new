@@ -165,8 +165,8 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   const publish = async () => {
     setBusy('publish');
     try {
-      await api('POST', { action: 'publish' });
-      showToast('Đã gửi lệnh cập nhật. Trang web có bài mới sau khoảng 1–2 phút.', 'success');
+      const r: any = await api('POST', { action: 'publish' });
+      showToast(r?.instant ? 'Đã cập nhật trang web: bài viết mới đã lên ngay.' : 'Đã gửi lệnh cập nhật. Trang web có bài mới sau khoảng 1–2 phút.', 'success');
       await load();
     } catch (e: any) {
       showToast(e?.message || 'Không cập nhật được.', 'error');
@@ -199,7 +199,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
           <div className="font-medium text-slate-800">{pending ? 'Có thay đổi chưa đăng lên web' : 'Trang web đã cập nhật'}</div>
           <div className="text-xs text-slate-500">
             {state.lastPublishAt ? `Lần cập nhật gần nhất: ${fmt(state.lastPublishAt)}` : 'Chưa cập nhật lần nào từ đây'}
-            {!canPublish && ' · Chưa cấu hình Deploy Hook (xem PHAT-HANH.md)'}
+            {!canPublish && ' · Chưa cấu hình cập nhật (tự host: đặt SELF_HOSTED=1; Vercel: Deploy Hook — xem HUONG-DAN-HOSTING-NODE.md)'}
             {store && <> · Dữ liệu lưu ở {store === 'mysql' ? 'MySQL (hosting)' : 'Firebase'}</>}
           </div>
         </div>

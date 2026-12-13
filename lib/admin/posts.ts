@@ -2,6 +2,33 @@ import { FieldValue } from "firebase-admin/firestore";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkStaff, requireAdminDb, sendApiError } from "../../api/_utils.js";
 import { getSiteStore, importToMysql, readFirestoreSiteData } from "../../api/_siteStore.js";
+import { spawn } from "child_process";
+import fsNode from "fs";
+import pathNode from "path";
+import { appRoot } from "../loadEnv";
+
+/** v11.20: chạy scripts/build-site.mjs ghi thẳng vào dist/ (bài viết, trang, sơ đồ trang) — tối đa 2 phút */
+let rebuilding: Promise<{ ok: boolean; log: string }> | null = null;
+function rebuildSiteLocally(): Promise<{ ok: boolean; log: string }> {
+  if (rebuilding) return rebuilding;
+  const root = appRoot();
+  const script = pathNode.join(root, "scripts", "build-site.mjs");
+  if (!fsNode.existsSync(script)) return Promise.resolve({ ok: false, log: "Thiếu scripts/build-site.mjs trong thư mục ứng dụng." });
+  rebuilding = new Promise((resolve) => {
+    let log = "";
+    const child = spawn(process.execPath, [script], {
+      cwd: root,
+      env: { ...process.env, SITE_PUB: pathNode.join(root, "dist"), SITE_INDEX: pathNode.join(root, "dist", "index.html"), NO_SNAPSHOT_FALLBACK: "1" },
+    });
+    const add = (d: any) => { log = (log + String(d)).slice(-8000); };
+    child.stdout.on("data", add);
+    child.stderr.on("data", add);
+    const timer = setTimeout(() => { child.kill(); }, 120_000);
+    child.on("close", (code) => { clearTimeout(timer); rebuilding = null; resolve({ ok: code === 0, log }); });
+    child.on("error", (e) => { clearTimeout(timer); rebuilding = null; resolve({ ok: false, log: String(e?.message || e) }); });
+  });
+  return rebuilding;
+}
 
 /**
  * Quản lý bài viết (trang /bai-viet/) — Quản trị viên (Level 5) và Quản trị phụ (Level 4).
@@ -39,7 +66,9 @@ export default async function handler(req: CustomRequest, res: any) {
     const { level, user } = await checkStaff(req);
     const store = getSiteStore();
     const hook = String(process.env.VERCEL_DEPLOY_HOOK_URL || "").trim();
-    const canPublish = /^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//.test(hook);
+    // v11.20: tự host (cPanel) — không cần Vercel: dựng lại trang tĩnh ngay trên máy chủ
+    const selfHosted = process.env.SELF_HOSTED === "1";
+    const canPublish = selfHosted || /^https:\/\/api\.vercel\.com\/v1\/integrations\/deploy\//.test(hook);
 
     if (req.method === "GET" && String(req.query?.messages || "") === "1") {
       return res.status(200).json({ messages: await store.listMessages(200) });
@@ -178,6 +207,14 @@ export default async function handler(req: CustomRequest, res: any) {
       const added = await importToMysql(data);
       await requireAdminDb().collection("adminLogs").add({ action: "site-migrate-mysql", added, ...who, at: FieldValue.serverTimestamp() });
       return res.status(200).json({ success: true, found: { docs: data.docs.length, comments: data.comments.length, messages: data.messages.length }, added });
+    }
+
+    if (action === "publish" && selfHosted) {
+      const r = await rebuildSiteLocally();
+      if (!r.ok) return res.status(500).json({ error: "Dựng lại trang web lỗi: " + r.log.slice(-400) });
+      await store.setDoc("meta", "posts", { lastPublishAt: nowIso() }, true);
+      await requireAdminDb().collection("adminLogs").add({ action: "posts-publish", mode: "self-hosted", ...who, at: FieldValue.serverTimestamp() });
+      return res.status(200).json({ success: true, instant: true });
     }
 
     if (action === "publish") {

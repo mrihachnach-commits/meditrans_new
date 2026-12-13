@@ -26,7 +26,7 @@ const KIND_LABEL: Record<string, string> = {
   quota: 'Hết hạn mức Firebase', firestore: 'Lỗi Firestore', permission: 'Từ chối quyền', http500: 'Lỗi máy chủ 500',
   mysql: 'Lỗi MySQL / hosting', sync: 'Chưa tải lên', auth: 'Lỗi xác thực', other: 'Khác',
 };
-const SOURCE_LABEL: Record<string, string> = { client: 'Trình duyệt', server: 'Máy chủ Vercel', mysql: 'Hosting' };
+const SOURCE_LABEL: Record<string, string> = { client: 'Trình duyệt', server: 'Máy chủ Node', mysql: 'Hosting' };
 
 const Badge: React.FC<{ level: Level; children: React.ReactNode }> = ({ level, children }) => {
   const cls = level === 'ok' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -148,7 +148,7 @@ export const SystemHealthPanel: React.FC<{
               href={`https://console.firebase.google.com/project/${data.projectId}/firestore/databases/${data.databaseId || '-default-'}/usage`}>Xem lượt dùng<ExternalLink className="w-3 h-3" /></a>}>
             <Row label="Đọc thử Firestore" p={fb.firestoreRead} />
             <Row label="Firebase Auth" p={fb.auth} />
-            <div className="flex justify-between"><span>Service Account trên Vercel</span><span>{data.env?.HAS_ADMIN_KEYS ? 'Có' : <b className="text-rose-700">Thiếu</b>}</span></div>
+            <div className="flex justify-between"><span>Service Account trên máy chủ</span><span>{data.env?.HAS_ADMIN_KEYS ? 'Có' : <b className="text-rose-700">Thiếu</b>}</span></div>
             <div className="flex justify-between"><span>Hết hạn mức trong 24 giờ</span><span className={quota24 ? 'text-amber-700 font-medium' : ''}>{quota24} lần</span></div>
             <div className="flex justify-between"><span>Lỗi Firestore / 500 trong 24 giờ</span><span className={fb24 ? 'text-amber-700 font-medium' : ''}>{fb24} lần</span></div>
             <p className="text-xs text-slate-500">Số lượt đọc/ghi chính xác trong ngày chỉ xem được trên Firebase Console (nút "Xem lượt dùng"). Gói miễn phí: 50.000 đọc, 20.000 ghi, 20.000 xoá mỗi ngày.</p>

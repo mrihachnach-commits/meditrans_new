@@ -32,7 +32,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = "https://www.medtran.top";
 const CONTENT = path.join(ROOT, "content");
 const SRC = path.join(CONTENT, "bai-viet");
-const PUB = path.join(ROOT, "public");
+// v11.20: tự host — dựng lại thẳng vào thư mục web đang chạy (SITE_PUB=dist, SITE_INDEX=dist/index.html)
+const PUB = process.env.SITE_PUB ? path.resolve(process.env.SITE_PUB) : path.join(ROOT, "public");
 const OUT = path.join(PUB, "bai-viet");
 const TODAY = new Date().toISOString().slice(0, 10);
 const CONTACT_EMAIL = "lienhe@medtran.top";
@@ -791,7 +792,7 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><cha
 
 // ---------- 3 bài mới nhất trên trang chủ ----------
 {
-  const idx = path.join(ROOT, "index.html");
+  const idx = process.env.SITE_INDEX ? path.resolve(process.env.SITE_INDEX) : path.join(ROOT, "index.html");
   const src = fs.readFileSync(idx, "utf8");
   const cards = posts.slice(0, 3).map((p) => `<a class="post-card" href="/bai-viet/${p.slug}/"><time datetime="${p.date}">${fmtDate(p.date)}</time><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p></a>`).join("");
   const next = src.replace(/<!--LATEST:start-->[\s\S]*?<!--LATEST:end-->/, `<!--LATEST:start--><div class="posts">${cards}</div><!--LATEST:end-->`);

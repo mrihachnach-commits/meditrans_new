@@ -860,17 +860,17 @@ export function getLayoutWatermark(): boolean { return layoutWatermark; }
 
 /** Vẽ chữ chìm chéo lặp lại khắp trang: đủ nhạt để đọc bản dịch, khó cắt bỏ vì nằm trong ảnh */
 function drawWatermark(ctx: CanvasRenderingContext2D, W: number, H: number) {
-  const size = Math.max(16, Math.round(W / 22));
+  const size = Math.max(12, Math.round(W / 34)); // v11.20: nhỏ, mảnh, thưa — không làm mỏi mắt
   const text = 'MedTran.top';
   ctx.save();
   ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(38, 66, 168, 0.08)';
+  ctx.fillStyle = 'rgba(38, 66, 168, 0.06)';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `600 ${size}px Inter, Tinos, Arial, sans-serif`;
+  ctx.font = `300 ${size}px Inter, Tinos, Arial, sans-serif`;
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 6);
-  const stepX = size * 10, stepY = size * 5;
+  const stepX = size * 16, stepY = size * 11;
   const R = Math.hypot(W, H);
   for (let y = -R, row = 0; y <= R; y += stepY, row++) {
     const off = row % 2 ? stepX / 2 : 0;
