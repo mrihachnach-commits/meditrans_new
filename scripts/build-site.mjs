@@ -298,6 +298,7 @@ const FOOT = (scripts = "") => `<footer>
       <a href="/app/">Ứng dụng</a>
       <a href="/bai-viet/">Bài viết</a>
       <a href="/nang-cap/">Nâng cấp</a>
+      <a href="/gioi-thieu.html">Giới thiệu</a>
       <a href="/lien-he/">Liên hệ</a>
       <a href="/so-do-trang.html">Sơ đồ trang</a>
       <a href="/privacy.html">Chính sách riêng tư</a>
@@ -551,6 +552,30 @@ ${FOOT()}`);
   }
 }
 
+// ---------- Trang Giới thiệu (giữ URL /gioi-thieu.html; nội dung ở content/gioi-thieu.html, dùng khung chung của site) ----------
+{
+  const url = `${SITE}/gioi-thieu.html`;
+  const title = "Giới thiệu MedTran: ứng dụng dịch tài liệu y khoa Anh–Việt";
+  const description = "MedTran là gì, dịch được những loại tài liệu y khoa nào, dùng tài khoản Google của bạn ra sao và những lưu ý chuyên môn cần biết trước khi dùng bản dịch AI.";
+  const body = fs.readFileSync(path.join(CONTENT, "gioi-thieu.html"), "utf8");
+  const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Giới thiệu", url }];
+  const ld = { "@context": "https://schema.org", "@graph": [ORG, { "@type": "AboutPage", "@id": `${url}#page`, url, name: title, description, inLanguage: "vi-VN",
+    dateModified: mtime("content/gioi-thieu.html"), about: { "@id": `${SITE}/#org` }, publisher: { "@id": `${SITE}/#org` } }, crumbsLd(crumbs)] };
+  writeFile("gioi-thieu.html", `${head({ title, description, url, ld })}
+${crumbsHtml(crumbs)}
+<main id="noi-dung">
+<article class="article legal">
+  <header><h1>Dịch tài liệu y khoa PDF Anh–Việt, giữ nguyên bố cục trang</h1>
+  <p class="desc">MedTran là ứng dụng web giúp bác sĩ, sinh viên y và nhân viên y tế đọc tài liệu chuyên môn tiếng Anh bằng tiếng Việt: bài báo, hướng dẫn điều trị, sách chuyên khảo.</p></header>
+  <div class="prose">
+${body}
+  </div>
+  <aside class="article-cta"><p>Dùng thử MedTran với tài liệu của bạn</p><a class="btn btn-primary" href="/app/">Mở ứng dụng</a></aside>
+</article>
+</main>
+${FOOT()}`);
+}
+
 // ---------- Nguồn bài trong mã nguồn (Trang quản trị nạp để sửa; nội dung vốn đã công khai) ----------
 fs.writeFileSync(path.join(OUT, "_nguon.json"), JSON.stringify(
   [...raw.values()].filter((p) => p.source === "file" && p.draft !== true)
@@ -622,7 +647,7 @@ ${FOOT()}`);
     ...[...pages].map(([id, pg]) => ({ loc: `${SITE}/${id}/`, lastmod: pg.updated, changefreq: "monthly", priority: "0.7" })),
     ...posts.map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
     ...usedAuthors.map((a) => ({ loc: authorUrl(a.id), lastmod: latest, changefreq: "monthly", priority: "0.4" })),
-    { loc: `${SITE}/gioi-thieu.html`, lastmod: mtime("public/gioi-thieu.html"), changefreq: "yearly", priority: "0.5" },
+    { loc: `${SITE}/gioi-thieu.html`, lastmod: mtime("content/gioi-thieu.html"), changefreq: "yearly", priority: "0.5" },
     { loc: `${SITE}/privacy.html`, lastmod: mtime("content/phap-ly/privacy.html"), changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/terms.html`, lastmod: mtime("content/phap-ly/terms.html"), changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/so-do-trang.html`, lastmod: TODAY, changefreq: "monthly", priority: "0.2" },

@@ -1,3 +1,8 @@
+# v11.16.1 — Trang Giới thiệu dùng giao diện chung của site (13/12/2026)
+
+- `/gioi-thieu.html` trước là tệp HTML riêng (kiểu chữ, màu, đầu/chân trang khác). Nay dựng từ `content/gioi-thieu.html` bằng khung chung (đầu trang, đường dẫn, chân trang, đa thiết bị), giữ nguyên địa chỉ, có schema AboutPage + BreadcrumbList.
+- Chân trang (trang chủ, bài viết, mọi trang) thêm liên kết "Giới thiệu".
+
 # v11.16 — Kiểm tra hệ thống, hàng đợi "chưa tải lên", logo thống nhất, SEO (13/12/2026)
 
 **Kiểm tra hệ thống** (Trang quản trị → tab mới, chỉ Quản trị viên Level 5):
