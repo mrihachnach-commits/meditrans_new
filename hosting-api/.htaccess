@@ -8,6 +8,6 @@ Options -Indexes
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
   RewriteRule ^(lib|cache)(/|$) - [F,L]
 </IfModule>
-<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|README\.md|\.htaccess)$">
+<FilesMatch "^(config\.php|config\.sample\.php|.*\.sql|README\.md|\.htaccess)$">
   Require all denied
 </FilesMatch>

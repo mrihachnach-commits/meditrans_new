@@ -1,3 +1,10 @@
+# v11.14.1 — 3 bài viết mẫu chuyển vào MySQL (13/12/2026)
+
+- 3 bài mẫu (Dịch tài liệu y khoa PDF, Lấy API key Gemini, Thuật ngữ siêu âm tuyến giáp) bỏ khỏi `content/bai-viet/`, chuyển thành dữ liệu trong `hosting-api/bai-viet-mau.sql` (nhập bằng phpMyAdmin). Từ nay mọi bài viết đều nằm trong cơ sở dữ liệu, sửa/ẩn được trong Trang quản trị như bài tự viết.
+- Tệp SQL dùng INSERT IGNORE: không ghi đè bài đã sửa, nhập lại nhiều lần vẫn an toàn. Nội dung ghi dạng hex để giữ đúng dấu tiếng Việt.
+- `.htaccess` của API chặn mọi tệp `.sql` nếu lỡ tải lên hosting.
+- Kiểm tra: trang bài viết dựng từ MySQL giống hệt bản dựng từ Markdown trước đây.
+
 # v11.14 — Bài viết, trang, bình luận, liên hệ chuyển sang MySQL (13/12/2026)
 
 - **Chuyển sang MySQL (khi đã bật API hosting):** bài viết, trang Nâng cấp/Liên hệ, danh sách tác giả, trạng thái đăng web, bình luận, tin nhắn liên hệ, bộ đếm chống spam theo IP. Chỉ còn key (key cá nhân, key hệ thống, hạn mức), tài khoản/Level, danh sách tài liệu/chia sẻ và nhật ký quản trị ở Firebase.

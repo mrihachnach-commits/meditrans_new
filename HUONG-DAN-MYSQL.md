@@ -68,7 +68,11 @@ Rồi **Redeploy** (biến `VITE_` chỉ có hiệu lực sau khi build lại).
 - Tải lại trang → bản dịch hiện lại. Mở trên máy khác → vẫn có.
 - Firebase Console → Firestore → Usage: lượt đọc/ghi giảm hẳn khi dịch.
 
-### 7. Chép bài viết, bình luận cũ sang MySQL (v11.14)
+### 7. Nhập 3 bài viết mẫu (v11.14.1)
+phpMyAdmin → chọn database → **Nhập** → chọn `hosting-api/bai-viet-mau.sql` → **Thực hiện**. Sau đó Trang quản trị → Trang web &
+Bài viết → **Cập nhật lên web** (hoặc Redeploy trên Vercel). Không cần tải tệp .sql này lên hosting.
+
+### 8. (Tuỳ chọn) Chép bài viết, bình luận cũ từ Firebase sang MySQL (v11.14)
 Trang quản trị → **Trang web & Bài viết** → nút **Chép dữ liệu cũ từ Firebase** (chỉ Quản trị viên Level 5, chỉ hiện khi đã bật MySQL).
 Chép bài viết, trang Nâng cấp/Liên hệ, tác giả, bình luận, tin nhắn liên hệ. Không ghi đè mục đã có trên MySQL, bấm lại nhiều lần
 vẫn an toàn. Sau đó bấm **Cập nhật lên web**.
