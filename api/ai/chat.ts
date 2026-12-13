@@ -146,7 +146,7 @@ export default async function handler(req: any, res: any) {
 
   const effectiveLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
   if (effectiveLevel < 4) {
-    return res.status(403).json({ error: "Kho key hệ thống chỉ dành cho Gói Doanh nghiệp (Level 4) và Quản trị viên." });
+    return res.status(403).json({ error: "Kho key hệ thống chỉ dành cho Gói Chuyên gia (Level 4) và Quản trị viên." });
   }
 
   // 3. Body size limit check (~4MB)

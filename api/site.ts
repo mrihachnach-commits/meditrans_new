@@ -55,6 +55,7 @@ async function readPublicSiteConfig() {
     pricing: {
       level2: cfg.pricing.level2,
       level3: cfg.pricing.level3,
+      level4: cfg.pricing.level4, // v11.20: = 2 × Level 3
       storage: cfg.pricing.storage,
     },
     bankTransfer: {

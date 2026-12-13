@@ -24,7 +24,7 @@ interface UpgradeModalProps {
 }
 
 type Period = 'm1' | 'm3' | 'y1';
-type Pkg = 'level2' | 'level3' | 'storage';
+type Pkg = 'level2' | 'level3' | 'level4' | 'storage';
 
 const formatVnd = (n: number): string =>
   `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
@@ -42,19 +42,25 @@ const PKGS: {
 }[] = [
   {
     id: 'level2', level: 'Level 2', title: 'Gói Cơ bản · 1 key', icon: Key,
-    features: ['Không giới hạn lượt dịch và tóm tắt mỗi ngày', '1 key Google Gemini miễn phí, 3 luồng'],
+    features: ['Không giới hạn lượt dịch và tóm tắt mỗi ngày', '1 key Google Gemini miễn phí, 3 luồng', 'Bản dịch giữ định dạng có nền mờ MedTran'],
     note: 'Sản lượng thực tế phụ thuộc hạn mức token miễn phí Google cấp cho key.',
     ring: 'border-violet-500 ring-2 ring-violet-500/20', chip: 'bg-violet-100 text-violet-700', dot: 'bg-violet-500', price: 'text-violet-700',
   },
   {
     id: 'level3', level: 'Level 3', title: 'Gói Nâng cao · nhiều key', icon: Sparkles,
-    features: ['Không giới hạn lượt dịch, thêm nhiều key Gemini cùng lúc', 'Tự đổi key khi hết lượt, tới 6 luồng song song'],
+    features: ['Không giới hạn lượt dịch, thêm nhiều key Gemini cùng lúc', 'Tự đổi key khi hết lượt, tới 6 luồng song song', 'Bản dịch giữ định dạng có nền mờ MedTran'],
     note: 'Chỉ dùng key Google Gemini miễn phí.',
     ring: 'border-sky-500 ring-2 ring-sky-500/20', chip: 'bg-sky-100 text-sky-700', dot: 'bg-sky-500', price: 'text-sky-700',
   },
   {
+    id: 'level4', level: 'Level 4', title: 'Gói Chuyên gia', icon: Building2,
+    features: ['Bản dịch giữ định dạng KHÔNG có nền mờ', 'Nhiều hệ thống AI (OpenRouter, OpenAI, DeepSeek…), Proxy Engine, key hệ thống MedTran, tới 64 luồng'],
+    ring: 'border-orange-500 ring-2 ring-orange-500/20', chip: 'bg-orange-100 text-orange-700', dot: 'bg-orange-500', price: 'text-orange-700',
+  },
+  {
     id: 'storage', level: 'Gói riêng', title: 'Lưu trữ bản dịch online', icon: HardDrive,
     features: ['Lưu toàn bộ bản dịch, trang giữ định dạng và tóm tắt lên tài khoản', 'Mở lại trên mọi máy; dùng kèm Level 1–4'],
+    note: 'Chưa mua gói: mọi Level 1–4 đều được lưu thử 5 trang online.',
     ring: 'border-emerald-500 ring-2 ring-emerald-500/20', chip: 'bg-emerald-100 text-emerald-700', dot: 'bg-emerald-500', price: 'text-emerald-700',
   },
 ];
@@ -86,7 +92,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   };
 
   const emailTag = userProfile?.email || '[email]';
-  const pkgShort = pkg === 'level2' ? 'L2' : pkg === 'level3' ? 'L3' : 'LUUTRU';
+  const pkgShort = pkg === 'level2' ? 'L2' : pkg === 'level3' ? 'L3' : pkg === 'level4' ? 'L4' : 'LUUTRU';
   const periodShort = period === 'm1' ? '1T' : period === 'm3' ? '3T' : '1N';
   const rawNote = settings.bankTransfer.transferNote || 'MEDTRAN [Email tài khoản]';
   const memo = /\[.*?\]/.test(rawNote)
@@ -168,11 +174,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Gói">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Gói">
                 {PKGS.map(p => {
                   const on = pkg === p.id;
                   const Icon = p.icon;
-                  const current = (p.id === 'level2' && effLevel === 2) || (p.id === 'level3' && effLevel === 3) || (p.id === 'storage' && storageActive && effLevel < 5);
+                  const current = (p.id === 'level2' && effLevel === 2) || (p.id === 'level3' && effLevel === 3) || (p.id === 'level4' && effLevel === 4) || (p.id === 'storage' && storageActive && effLevel < 5);
                   const off = saving(p.id);
                   return (
                     <button key={p.id} type="button" role="radio" aria-checked={on} onClick={() => setPkg(p.id)}
@@ -210,22 +216,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 })}
               </div>
 
-              {/* Level 4: liên hệ */}
-              <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0"><Building2 className="w-4 h-4" /></span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900">Level 4 · Gói Doanh nghiệp {effLevel === 4 && <span className="ml-1 text-[11px] font-medium text-emerald-700">Đang dùng</span>}</div>
-                    <p className="text-xs text-slate-600 mt-0.5">Nhiều hệ thống AI (OpenRouter, Coarena, OpenAI, DeepSeek, Groq…), Proxy Engine, key hệ thống MedTran, tới 64 luồng. Giá theo nhu cầu.</p>
-                  </div>
-                </div>
-                <a href="/lien-he/" className="shrink-0 h-10 px-4 inline-flex items-center justify-center rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition-colors">
-                  Liên hệ tư vấn
-                </a>
-              </div>
-
               <p className="text-[11px] text-slate-500">
-                Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ.
+                Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ. Level 1–3: bản dịch giữ định dạng có nền mờ MedTran để bảo vệ bản quyền; Level 4 Chuyên gia không có nền mờ.
               </p>
             </div>
 

@@ -4,7 +4,7 @@ export interface UserProfile {
   displayName?: string;
   photoURL?: string;
   role: 'admin' | 'deputy' | 'user'; // admin/deputy = Level 5 (primary admin = Level 6), user = Level 1-4
-  level?: number; // 1: Thành viên, 2: 1 Key không giới hạn, 3: Nhiều Key Gemini, 4: Gói Doanh nghiệp (xem src/services/levels.ts)
+  level?: number; // 1: Thành viên, 2: 1 Key không giới hạn, 3: Nhiều Key Gemini, 4: Gói Chuyên gia (xem src/services/levels.ts)
   levelExpiresAt?: any; // Timestamp, ISO string or null (null = permanent/unlimited)
   cloudStorageEnabled?: boolean; // Chức năng Lưu trữ bản dịch online (nâng cấp & thu phí riêng)
   cloudStorageExpiresAt?: any; // Timestamp, ISO string or null (null = permanent)
@@ -62,7 +62,20 @@ export interface SystemShopAiKey {
   status?: 'active' | 'error';
 }
 
-function parseExpirationDate(expiresAt: any): Date | null {
+/**
+ * v11.20: cộng dồn / bớt ngày vào hạn hiện có. days > 0: cộng (tính từ hạn cũ nếu còn hạn, không thì từ hôm nay);
+ * days < 0: bớt khỏi hạn cũ. Trả null nếu không bớt được (đang vĩnh viễn / chưa có hạn).
+ */
+export function shiftExpiration(current: any, days: number): Date | null {
+  const now = Date.now();
+  const cur = parseExpirationDate(current);
+  const curMs = cur && !isNaN(cur.getTime()) ? cur.getTime() : null;
+  if (days > 0) return new Date(Math.max(now, curMs ?? now) + days * 86400000);
+  if (curMs === null) return null;
+  return new Date(curMs + days * 86400000);
+}
+
+export function parseExpirationDate(expiresAt: any): Date | null {
   if (!expiresAt) return null;
   let expDate: Date | null = null;
   if (typeof expiresAt === 'string') {
@@ -83,7 +96,7 @@ function parseExpirationDate(expiresAt: any): Date | null {
  * Helper function to calculate effective level (1–6) based on role and expiration date.
  * - Level 6: Primary Admin (handled by caller when token/email matches primary admin, or passed via effectiveLevel)
  * - Level 5: Quản trị (role === 'admin' | 'deputy')
- * - Level 1–4: Thành viên / 1 Key / Nhiều Key Gemini / Gói Doanh nghiệp
+ * - Level 1–4: Thành viên / 1 Key / Nhiều Key Gemini / Gói Chuyên gia
  */
 export function getEffectiveUserLevel(user: Partial<UserProfile> | null | undefined, isPrimaryAdmin = false): number {
   if (isPrimaryAdmin) return 6;

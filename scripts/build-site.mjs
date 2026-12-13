@@ -514,6 +514,7 @@ const bt = { ...defBank, ...(appCfg?.bankTransfer || {}) };
 const initPricing = {
   level2: { ...defPricing.level2, ...(appCfg?.pricing?.level2 || {}) },
   level3: { ...defPricing.level3, ...(appCfg?.pricing?.level3 || {}) },
+  level4: { m1: 118000, m3: 318000, y1: 1058000, ...(appCfg?.pricing?.level4 || {}) }, // v11.20: Quản trị đặt; mặc định ≈ 2 × Level 3
   storage: { ...defPricing.storage, ...(appCfg?.pricing?.storage || {}) },
 };
 const buildInitialQrUrl = () => {
@@ -554,6 +555,7 @@ for (const [id, pg] of pages) {
         <div class="pay-qr-tabs" role="group" aria-label="Chọn gói">
           <button type="button" data-qr-pkg="level2" aria-pressed="true">Level 2</button>
           <button type="button" data-qr-pkg="level3" aria-pressed="false">Level 3</button>
+          <button type="button" data-qr-pkg="level4" aria-pressed="false">Level 4</button>
           <button type="button" data-qr-pkg="storage" aria-pressed="false">Lưu trữ</button>
         </div>
         <div class="pay-qr-tabs" role="group" aria-label="Chọn thời hạn">
@@ -598,7 +600,7 @@ for (const [id, pg] of pages) {
         <span class="pay-qr-caption" data-qr-caption${initQr ? "" : " hidden"}>Quét QR · ${fmtVnd(initPricing.level2.m1)}</span>
       </div>
     </div>
-    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Riêng <strong>Level 4 Doanh nghiệp</strong> vui lòng liên hệ trực tiếp.</p>
+    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Level 1–3: bản dịch giữ định dạng có nền mờ MedTran; <strong>Level 4 Chuyên gia</strong> không có nền mờ.</p>
   </section>` : "";
   const form = isContact ? `
   <form class="form contact-form" data-form="contact" novalidate>
@@ -615,7 +617,7 @@ for (const [id, pg] of pages) {
     <button class="btn btn-primary" type="submit">Gửi tin nhắn</button>
     <p class="form-msg" role="status" aria-live="polite"></p>
   </form>` : `
-  <aside class="article-cta"><p>Đã chuyển khoản hoặc cần tư vấn Gói Doanh nghiệp (Level 4)?</p><a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a></aside>`;
+  <aside class="article-cta"><p>Đã chuyển khoản hoặc cần tư vấn thêm?</p><a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a></aside>`;
   writeFile(`${id}/index.html`, `${head({ title: seoTitle(pg.seoTitle || pg.title), description: pg.description, url, ld })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung">

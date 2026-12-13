@@ -6,7 +6,7 @@ description: Liên hệ MedTran để được hỗ trợ sử dụng, nâng c�
 Bạn có thể liên hệ MedTran về:
 
 - **Hỗ trợ sử dụng**: thêm key, dịch tài liệu, xuất PDF/Word.
-- **Nâng cấp tài khoản**: Level 2, Level 3, Level 4 Doanh nghiệp, gói Lưu trữ bản dịch, gia hạn. Xem [trang Nâng cấp](/nang-cap/).
+- **Nâng cấp tài khoản**: Level 2, Level 3, Level 4 Chuyên gia, gói Lưu trữ bản dịch, gia hạn. Xem [trang Nâng cấp](/nang-cap/).
 - **Báo lỗi**: lỗi dịch, lỗi hiển thị, lỗi số liệu.
 - **Bản quyền và dữ liệu cá nhân**: khiếu nại bản quyền, yêu cầu xoá dữ liệu tài khoản.
 

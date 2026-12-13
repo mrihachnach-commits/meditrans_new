@@ -317,6 +317,18 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow list: if isStaff();
+
+      // v11.20: nhật ký thay đổi tài khoản (Level, thời hạn, gói Lưu trữ, khoá, vai trò) — Quản trị ghi/đọc, không sửa/xoá
+      match /history/{entryId} {
+        allow read: if isStaff();
+        allow create: if isStaff() &&
+          incoming().keys().hasOnly(['type', 'summary', 'by', 'byEmail', 'at', 'from', 'to', 'expiresAt', 'days']) &&
+          incoming().type in ['create', 'level', 'storage', 'block', 'role', 'password'] &&
+          incoming().summary is string && incoming().summary.size() <= 300 &&
+          incoming().by == request.auth.uid &&
+          incoming().at == request.time;
+        allow update, delete: if false;
+      }
       // v10.3: isSelf (không xét isBlocked) để người bị khoá vẫn đọc được trạng thái của mình
       allow get: if isSelf(userId) || isStaff();
       // Quản trị viên (Level 5+) tạo hồ sơ cho người khác; người dùng tự tạo hồ sơ của mình (chỉ hồ sơ thường)

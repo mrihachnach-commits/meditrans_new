@@ -34,6 +34,7 @@
       pricing: {
         level2: { m1: 29000, m3: 79000, y1: 269000 },
         level3: { m1: 59000, m3: 159000, y1: 529000 },
+        level4: { m1: 118000, m3: 318000, y1: 1058000 },
         storage: { m1: 49000, m3: 129000, y1: 449000 },
       },
       bankTransfer: {
@@ -63,9 +64,11 @@
     var renderQrBox = function () {
       var bt = cfgState.bankTransfer || {};
       var pr = cfgState.pricing || {};
+      // v11.20: cấu hình cũ chưa có giá Level 4 → tạm tính ≈ 2 × Level 3
+      if (!pr.level4 && pr.level3) pr.level4 = { m1: pr.level3.m1 * 2, m3: pr.level3.m3 * 2, y1: pr.level3.y1 * 2 };
       var pkgPrices = pr[cfgState.pkg] || { m1: 0, m3: 0, y1: 0 };
       var amount = Number(pkgPrices[cfgState.period] || 0);
-      var pkgCode = cfgState.pkg === "level2" ? "L2" : cfgState.pkg === "level3" ? "L3" : "LUUTRU";
+      var pkgCode = cfgState.pkg === "level2" ? "L2" : cfgState.pkg === "level3" ? "L3" : cfgState.pkg === "level4" ? "L4" : "LUUTRU";
       var perCode = cfgState.period === "m1" ? "1T" : cfgState.period === "m3" ? "3T" : "1N";
       var memo = String(bt.transferNote || "MEDTRAN [Email tài khoản]").trim() + " " + pkgCode + " " + perCode;
       var qrUrl = buildQrUrl(bt, amount, memo);
@@ -117,6 +120,7 @@
         if (rows[0] && rows[0].cells && rows[0].cells.length >= 4 && /Giá/i.test(rows[0].cells[0].textContent || "")) {
           rows[0].cells[2].textContent = fmtVnd(pr.level2.m1) + " / " + fmtVnd(pr.level2.m3) + " / " + fmtVnd(pr.level2.y1);
           rows[0].cells[3].textContent = fmtVnd(pr.level3.m1) + " / " + fmtVnd(pr.level3.m3) + " / " + fmtVnd(pr.level3.y1);
+          if (rows[0].cells[4] && pr.level4) rows[0].cells[4].textContent = fmtVnd(pr.level4.m1) + " / " + fmtVnd(pr.level4.m3) + " / " + fmtVnd(pr.level4.y1);
         }
         Array.prototype.forEach.call(art.querySelectorAll(".prose li"), function (li) {
           if (/1 tháng:/.test(li.textContent || "") && /3 tháng:/.test(li.textContent || "")) {

@@ -25,6 +25,8 @@ import {
   translatePageWithLayout,
   getLayoutOcrFigures,
   setLayoutOcrFigures,
+  setLayoutWatermark,
+  exportPageBlob,
   parseReview,
   parseManual,
   withManual,
@@ -64,7 +66,7 @@ interface LayoutTranslatePanelProps {
    *  v10.3: kèm docKey — yêu cầu của tài liệu khác bị bỏ qua. */
   bulkRequest?: { id: number; pages: number[]; docKey?: string } | null;
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
-  /** Cho phép cấu hình model Proxy (chỉ Gói Doanh nghiệp Level 4+ và Quản trị). Level 1–3 dùng cố định Gemini 3.1 Flash-Lite. */
+  /** Cho phép cấu hình model Proxy (chỉ Gói Chuyên gia Level 4+ và Quản trị). Level 1–3 dùng cố định Gemini 3.1 Flash-Lite. */
   canConfigureProxy?: boolean;
   effectiveUserLevel?: number;
   userId?: string;
@@ -92,6 +94,10 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   canConfigureProxy = true, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
 }) => {
   const dailyQuota = useDailyUsage(userId, effectiveUserLevel);
+  // v11.20: nền mờ bản quyền cho Level 1–3; Level 4 Chuyên gia trở lên không có
+  const watermarkOn = effectiveUserLevel < 4;
+  setLayoutWatermark(watermarkOn);
+  useEffect(() => { setLayoutWatermark(watermarkOn); }, [watermarkOn]);
   const [results, setResults] = useState<Record<number, LayoutPageResult>>({});
   const [errors, setErrors] = useState<Record<number, string>>({});
   const [rangeInput, setRangeInput] = useState('');
@@ -781,7 +787,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       if (pages.length > 60) showToast(`Đang ghép ${pages.length} trang thành 1 file PDF, vui lòng chờ…`, 'info');
       const blob = await exportLayoutPdf(pages);
       saveAs(blob, `MedTran_${baseName}_ban-dich-giu-dinh-dang.pdf`);
-      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
+      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang${watermarkOn ? ' (có nền mờ MedTran; Level 4 Chuyên gia xuất bản không nền mờ)' : ''}.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
     } catch (e: any) {
       showToast(`Lỗi xuất PDF: ${e?.message || e}`, 'error');
     } finally {
@@ -923,7 +929,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       )}
       <button onClick={handleExport} disabled={exporting || translatedCount === 0}
         className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm`}
-        title={rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch'}>
+        title={(rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch') + (watermarkOn ? ' · có nền mờ MedTran (Level 1–3; Level 4 Chuyên gia không có nền mờ)' : '')}>
         {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
         <span>{exporting && exportProgress ? `Đang xuất ${exportProgress.done}/${exportProgress.total}` : `PDF (${translatedCount})`}</span>
       </button>
@@ -968,7 +974,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
             <span className={`text-[10px] font-semibold ${ocrFigures ? 'text-amber-600' : 'text-slate-400'}`}>{ocrFigures ? 'BẬT' : 'TẮT'}</span>
           </button>
           {current && (
-            <button onClick={() => { setShowMore(false); saveAs(current.blob, `MedTran_${baseName}_trang-${currentPage}_ban-dich.jpg`); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
+            <button onClick={() => { setShowMore(false); void exportPageBlob(current).then(b => saveAs(b, `MedTran_${baseName}_trang-${currentPage}_ban-dich.jpg`)); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
               <ImageDown className="w-3.5 h-3.5 text-slate-500" />Tải ảnh trang này
             </button>
           )}
@@ -1044,7 +1050,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                 ) : (
                   <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
                     <span className="font-semibold text-emerald-800 block">Model kiểm duyệt: Gemini 3.1 Flash-Lite</span>
-                    <span className="text-slate-500">Tài khoản Level 1–3 sử dụng cố định Gemini 3.1 Flash-Lite qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Doanh nghiệp (Level 4) trở lên.</span>
+                    <span className="text-slate-500">Tài khoản Level 1–3 sử dụng cố định Gemini 3.1 Flash-Lite qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Chuyên gia (Level 4) trở lên.</span>
                   </div>
                 )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">

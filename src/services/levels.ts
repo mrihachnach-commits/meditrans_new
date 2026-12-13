@@ -8,7 +8,7 @@ import { getAppSettings } from './appSettings';
  *  Level 2 — Thành viên không giới hạn (1 Key): CHỈ thêm được 1 key Google Gemini miễn phí như Level 1 nhưng không giới
  *                                   hạn lượt dịch từ MedTran (phụ thuộc hạn mức token free do Google cấp cho key Gemini đó).
  *  Level 3 — Thành viên (Nhiều Key Gemini): như Level 2 nhưng thêm được NHIỀU key Google Gemini miễn phí (tự đảo key).
- *  Level 4 — Gói Doanh nghiệp:       dùng nhiều hệ thống AI (OpenRouter, Coarena, ShopAIKey, OpenAI…), thêm key hàng loạt,
+ *  Level 4 — Gói Chuyên gia:       dùng nhiều hệ thống AI (OpenRouter, Coarena, ShopAIKey, OpenAI…), thêm key hàng loạt,
  *                                   cấu hình Proxy Engine, dùng kho key hệ thống, tuỳ chỉnh số luồng.
  *  Level 5 — Quản trị:              quản lý tài khoản, nâng cấp/lưu trữ, cài đặt giới hạn & bảng giá, bài viết, key hệ thống.
  *  Level 6 — Quản trị viên chính:   toàn quyền cao nhất (cấp/thu hồi Level 5, Đặt lại toàn bộ hệ thống).
@@ -45,7 +45,7 @@ export const LEVEL_CAPS: Record<number, LevelCaps> = {
   1: { level: 1, name: 'Thành viên', dailyNormalPages: 100, dailyLayoutPages: 20, dailySummaryPages: 20, maxThreads: 3, maxFreeKeys: 1, systemPool: false, autoRotate: false, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
   2: { level: 2, name: 'Gói Cơ bản (1 Key)', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 3, maxFreeKeys: 1, systemPool: false, autoRotate: false, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
   3: { level: 3, name: 'Gói Nâng cao (Nhiều Key Gemini)', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 6, maxFreeKeys: INF, systemPool: false, autoRotate: true, multiProviderKeys: false, customThreads: false, cloudSavePages: 5 },
-  4: { level: 4, name: 'Gói Doanh nghiệp', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 64, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: 5 },
+  4: { level: 4, name: 'Gói Chuyên gia', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 64, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: 5 },
   5: { level: 5, name: 'Quản trị', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 200, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
   6: { level: 6, name: 'Quản trị viên chính', dailyNormalPages: INF, dailyLayoutPages: INF, dailySummaryPages: INF, maxThreads: 200, maxFreeKeys: INF, systemPool: true, autoRotate: true, multiProviderKeys: true, customThreads: true, cloudSavePages: INF },
 };

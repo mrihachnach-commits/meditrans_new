@@ -169,7 +169,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   };
 
   const pricingRows: Array<{
-    key: 'level2' | 'level3' | 'storage';
+    key: 'level2' | 'level3' | 'level4' | 'storage';
     title: string;
     subtitle: string;
     badge: string;
@@ -188,6 +188,13 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
       subtitle: 'Nhiều Key Gemini Free · Tự đảo key · Gấp đôi mức cơ bản',
       badge: 'L3',
       badgeCls: 'bg-sky-100 text-sky-700',
+    },
+    {
+      key: 'level4',
+      title: 'Level 4 · Gói Chuyên gia',
+      subtitle: 'Đa hệ thống AI · Proxy Engine · Bản dịch giữ định dạng không nền mờ',
+      badge: 'L4',
+      badgeCls: 'bg-orange-100 text-orange-700',
     },
     {
       key: 'storage',
@@ -495,7 +502,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Bảng giá nâng cấp Level 2, 3 & Chức năng Lưu trữ bản dịch (VNĐ)
+              Bảng giá Level 2, 3, 4 & gói Lưu trữ bản dịch (VNĐ)
             </h3>
             <p className="text-xs text-slate-500">
               Hiển thị trực tiếp trên hộp thoại nâng cấp và trang giới thiệu bảng giá.
@@ -563,11 +570,23 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-slate-600 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5">
-          <Info className="w-4 h-4 text-orange-500 shrink-0" />
-          <span>
-            <strong>Level 4 · Gói Doanh nghiệp:</strong> không niêm yết bảng giá công khai — khách hàng có nhu cầu sẽ trao đổi trực tiếp qua trang <strong>Liên hệ</strong>.
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700 bg-orange-50/60 border border-orange-200 rounded-xl px-3.5 py-3">
+          <div className="flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+            <span>
+              Gợi ý giá Level 4 ≈ 2 × Level 3:{' '}
+              <span className="tabular-nums font-semibold text-slate-900">
+                {formatVnd(draft.pricing.level3.m1 * 2)} · {formatVnd(draft.pricing.level3.m3 * 2)} · {formatVnd(draft.pricing.level3.y1 * 2)}
+              </span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => (['m1', 'm3', 'y1'] as const).forEach((p) => setPrice('level4', p, String(draft.pricing.level3[p] * 2)))}
+            className="h-8 px-3 rounded-lg bg-white border border-orange-200 text-orange-700 font-semibold hover:bg-orange-50 transition-colors"
+          >
+            Điền theo gợi ý
+          </button>
         </div>
       </section>
 

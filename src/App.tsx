@@ -42,7 +42,7 @@ import { buildPageMarkdown } from './services/layoutTranslationService';
 import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments } from './utils/translateBoost';
 import { maskKey, capsFor, levelName, detectProviderFromKey, cloudPageKey } from './services/levels';
 import { subscribeAppSettings, useAppSettings } from './services/appSettingsSync';
-import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
+import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration, shiftExpiration, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
 const PDFJS_VERSION = '3.11.174';
 const PDFJS_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
@@ -680,7 +680,7 @@ export default function App() {
       if (!isGoogleFree && effectiveUserLevel < 4) {
         setKeyTestResults(prev => ({
           ...prev,
-          [keyId]: { success: false, error: "Key Proxy / hệ thống AI khác chỉ dành cho Gói Doanh nghiệp (Level 4) trở lên." }
+          [keyId]: { success: false, error: "Key Proxy / hệ thống AI khác chỉ dành cho Gói Chuyên gia (Level 4) trở lên." }
         }));
         return;
       }
@@ -794,7 +794,7 @@ export default function App() {
         )}
         {lockedProxyCount > 0 && (
           <p className="text-amber-700">
-            {lockedProxyCount} key hệ thống AI khác cần Gói Doanh nghiệp (Level 4+) để kích hoạt.
+            {lockedProxyCount} key hệ thống AI khác cần Gói Chuyên gia (Level 4+) để kích hoạt.
           </p>
         )}
       </div>
@@ -1711,7 +1711,7 @@ export default function App() {
       }
     });
 
-    // Virtual system Key Pool choice for Level >= 4 (Doanh nghiệp & Quản trị)
+    // Virtual system Key Pool choice for Level >= 4 (Chuyên gia & Quản trị)
     if (effectiveUserLevel >= 4) {
       if (!combined.find(k => k.id === 'system_proxy')) {
         const off = systemPool.state === 'off';
@@ -2137,64 +2137,97 @@ export default function App() {
   }, [user, isStaff]);
   useEffect(() => { fetchUserKeysMap(); }, [fetchUserKeysMap]);
 
+  /** v11.20: ghi nhật ký thay đổi tài khoản (users/{uid}/history) — lỗi ghi không chặn thao tác chính */
+  const logUserHistory = async (targetUid: string, entry: { type: 'create' | 'level' | 'storage' | 'block' | 'role' | 'password'; summary: string; from?: any; to?: any; expiresAt?: any; days?: number | null }) => {
+    if (!user) return;
+    try {
+      const clean: Record<string, any> = { type: entry.type, summary: entry.summary.slice(0, 300), by: user.uid, byEmail: user.email || '', at: serverTimestamp() };
+      if (entry.from !== undefined) clean.from = entry.from;
+      if (entry.to !== undefined) clean.to = entry.to;
+      if (entry.expiresAt !== undefined) clean.expiresAt = entry.expiresAt;
+      if (entry.days !== undefined) clean.days = entry.days;
+      await addDoc(collection(db, 'users', targetUid, 'history'), clean);
+    } catch (e: any) {
+      console.warn('[history] Không ghi được nhật ký:', e?.code || e?.message);
+    }
+  };
+
+  /**
+   * v11.20: durationDays > 0 cộng dồn vào hạn hiện có, < 0 bớt ngày khỏi hạn hiện có, null = vĩnh viễn,
+   * undefined = giữ nguyên hạn (nút tăng/giảm Level trước đây vô tình đặt lại thành vĩnh viễn).
+   */
   const updateUserLevelAndDuration = async (targetUid: string, level: number, durationDays?: number | null) => {
     if (!isStaff || !user) return;
     // Level 1–4 cho thành viên; Level 5 (Quản trị) đặt qua vai trò bởi Quản trị viên chính (Level 6)
     level = Math.min(4, Math.max(1, Math.floor(level) || 1));
+    const target = allUsers.find(u => u.uid === targetUid);
     try {
       // v11.8: lưu dạng Firestore Timestamp (rules chỉ chấp nhận timestamp để so với request.time)
-      let levelExpiresAt: Timestamp | null = null;
-      if (durationDays && durationDays > 0) {
-        const expDate = new Date();
-        expDate.setDate(expDate.getDate() + durationDays);
-        levelExpiresAt = Timestamp.fromDate(expDate);
-      } else if (durationDays === null) {
-        levelExpiresAt = null; // Vĩnh viễn
+      const patch: Record<string, any> = { level, updatedAt: serverTimestamp() };
+      let note = '';
+      if (durationDays === null) {
+        patch.levelExpiresAt = null;
+        note = 'vĩnh viễn';
+      } else if (typeof durationDays === 'number' && durationDays !== 0) {
+        const next = shiftExpiration(target?.levelExpiresAt, durationDays);
+        if (!next) { showToast('Tài khoản đang dùng vĩnh viễn (không có hạn) nên không bớt ngày được. Chọn cộng thêm ngày để đặt thời hạn.', 'info'); return; }
+        patch.levelExpiresAt = Timestamp.fromDate(next);
+        note = `${durationDays > 0 ? 'cộng' : 'bớt'} ${Math.abs(durationDays)} ngày → hết hạn ${next.toLocaleDateString('vi-VN')}`;
       }
-
       const userRef = doc(db, 'users', targetUid);
-      await updateDoc(userRef, {
-        level,
-        levelExpiresAt,
-        updatedAt: serverTimestamp()
-      });
+      await updateDoc(userRef, patch);
 
-      setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, level, levelExpiresAt } : u));
+      const { updatedAt: _ts, ...local } = patch;
+      setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, ...local } as UserProfile : u));
       void clearUserPermissionCache(targetUid); // v11.18: API hosting áp dụng Level mới ngay
-      showToast(`Đã cập nhật Level ${level} cho tài khoản (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`, 'success');
+      const prevLevel = target ? Math.min(4, Math.max(1, Math.floor(Number(target.level ?? 1)) || 1)) : null;
+      void logUserHistory(targetUid, {
+        type: 'level',
+        summary: `${prevLevel !== null && prevLevel !== level ? `Level ${prevLevel} → ${level}` : `Level ${level}`}${note ? ` · ${note}` : ''}`,
+        from: prevLevel, to: level,
+        ...(patch.levelExpiresAt !== undefined ? { expiresAt: patch.levelExpiresAt } : {}),
+        ...(durationDays !== undefined ? { days: durationDays } : {}),
+      });
+      showToast(`Đã cập nhật Level ${level}${note ? ` (${note})` : ''}`, 'success');
     } catch (error: any) {
       console.error("Error updating user level:", error);
       handleFirestoreError(error, OperationType.UPDATE, `users/${targetUid}`);
     }
   };
 
+  /** v11.20: cùng quy tắc cộng dồn / bớt ngày như Level; enabled = false tắt gói */
   const updateUserCloudStorage = async (targetUid: string, enabled: boolean, durationDays?: number | null) => {
     if (!isStaff || !user) return;
+    const target = allUsers.find(u => u.uid === targetUid);
     try {
-      let cloudStorageExpiresAt: Timestamp | null = null;
-      if (enabled && durationDays && durationDays > 0) {
-        const expDate = new Date();
-        expDate.setDate(expDate.getDate() + durationDays);
-        cloudStorageExpiresAt = Timestamp.fromDate(expDate);
-      } else {
-        cloudStorageExpiresAt = null;
+      const patch: Record<string, any> = { cloudStorageEnabled: enabled, updatedAt: serverTimestamp() };
+      let note = '';
+      if (!enabled) {
+        patch.cloudStorageExpiresAt = null;
+      } else if (durationDays === null) {
+        patch.cloudStorageExpiresAt = null;
+        note = 'vĩnh viễn';
+      } else if (typeof durationDays === 'number' && durationDays !== 0) {
+        // Gói đang tắt: cộng tính từ hôm nay
+        const base = target?.cloudStorageEnabled ? target?.cloudStorageExpiresAt : null;
+        const next = shiftExpiration(base, durationDays);
+        if (!next) { showToast('Gói Lưu trữ đang vĩnh viễn hoặc chưa bật nên không bớt ngày được.', 'info'); return; }
+        patch.cloudStorageExpiresAt = Timestamp.fromDate(next);
+        note = `${durationDays > 0 ? 'cộng' : 'bớt'} ${Math.abs(durationDays)} ngày → hết hạn ${next.toLocaleDateString('vi-VN')}`;
       }
-
       const userRef = doc(db, 'users', targetUid);
-      await updateDoc(userRef, {
-        cloudStorageEnabled: enabled,
-        cloudStorageExpiresAt,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(userRef, patch);
 
-      setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, cloudStorageEnabled: enabled, cloudStorageExpiresAt } : u));
+      const { updatedAt: _ts, ...local } = patch;
+      setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, ...local } as UserProfile : u));
       void clearUserPermissionCache(targetUid);
-      showToast(
-        enabled
-          ? `Đã bật Lưu trữ bản dịch online (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`
-          : 'Đã tắt gói Lưu trữ bản dịch online cho tài khoản này',
-        'success'
-      );
+      void logUserHistory(targetUid, {
+        type: 'storage',
+        summary: enabled ? `Gói Lưu trữ${note ? ` · ${note}` : ' · bật'}` : 'Tắt gói Lưu trữ',
+        to: enabled, expiresAt: patch.cloudStorageExpiresAt ?? null,
+        ...(durationDays !== undefined ? { days: durationDays } : {}),
+      });
+      showToast(enabled ? `Đã cập nhật gói Lưu trữ bản dịch${note ? ` (${note})` : ''}` : 'Đã tắt gói Lưu trữ bản dịch cho tài khoản này', 'success');
     } catch (error: any) {
       console.error('Error updating cloud storage:', error);
       handleFirestoreError(error, OperationType.UPDATE, `users/${targetUid}`);
@@ -2444,12 +2477,12 @@ export default function App() {
     // Level 1 & Level 2: chỉ 1 key Gemini miễn phí
     const ownCount = userKeys.filter(k => k.ownerId === user.uid && !k.isSystem && k.id !== 'system_proxy' && (k.value || '').trim()).length;
     if (ownCount >= levelCaps.maxFreeKeys) {
-      showToast(`Tài khoản Level ${effectiveUserLevel} chỉ dùng được ${levelCaps.maxFreeKeys} key Gemini miễn phí. Xóa key cũ để thay key mới, hoặc nâng cấp lên Level 3 (Nhiều Key Gemini) / Level 4 (Doanh nghiệp).`, "error");
+      showToast(`Tài khoản Level ${effectiveUserLevel} chỉ dùng được ${levelCaps.maxFreeKeys} key Gemini miễn phí. Xóa key cũ để thay key mới, hoặc nâng cấp lên Level 3 (Nhiều Key Gemini) / Level 4 (Chuyên gia).`, "error");
       return;
     }
-    // Level 1–3: chỉ dùng key Gemini miễn phí (key hệ thống AI khác từ Gói Doanh nghiệp Level 4+)
+    // Level 1–3: chỉ dùng key Gemini miễn phí (key hệ thống AI khác từ Gói Chuyên gia Level 4+)
     if (effectiveUserLevel < 4 && (newKey.engine !== 'gemini' || (!isKnownGeminiPrefix(trimmedVal) && trimmedVal.startsWith('sk-')))) {
-      showToast("Key của các hệ thống AI khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho Gói Doanh nghiệp (Level 4) trở lên. Level 2 & 3 dùng key Google Gemini miễn phí.", "error");
+      showToast("Key của các hệ thống AI khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho Gói Chuyên gia (Level 4) trở lên. Level 2 & 3 dùng key Google Gemini miễn phí.", "error");
       return;
     }
     const detected = detectProviderFromKey(trimmedVal);
@@ -2797,7 +2830,7 @@ export default function App() {
             handleFirestoreError(clientDbError, OperationType.CREATE, `users/${data.uid}`);
           }
         }
-        
+        if (data.uid) void logUserHistory(data.uid, { type: 'create', summary: `Quản trị tạo tài khoản (${userData?.email || ''}, Level ${userData?.level ?? 1}${userData?.cloudStorageEnabled ? ', bật gói Lưu trữ' : ''})` });
         await fetchAllUsers();
         return true;
       } else {
@@ -2830,6 +2863,7 @@ export default function App() {
       });
       
       void clearUserPermissionCache(uid); // v11.18: chặn/mở có hiệu lực ngay trên API hosting
+      void logUserHistory(uid, { type: 'block', summary: currentBlocked ? 'Mở khoá tài khoản' : 'Khoá tài khoản', to: !currentBlocked });
       showToast(currentBlocked ? `Đã khôi phục tài khoản ${email}` : `Đã chặn tài khoản ${email}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
@@ -2851,6 +2885,7 @@ export default function App() {
       }, { merge: true });
       
       void clearUserPermissionCache(uid);
+      void logUserHistory(uid, { type: 'role', summary: newRole === 'user' ? 'Vai trò: Thành viên (thu hồi Quản trị)' : 'Vai trò: Quản trị (Level 5)', to: newRole });
       showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? 'Quản trị (Level 5)' : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
@@ -4636,7 +4671,7 @@ export default function App() {
       allKeys = [...allKeys, ...otherVaultKeys];
     }
 
-    // 2. Fallback to manual proxy key for Level 4+ (Gói Doanh nghiệp) if allKeys is still empty
+    // 2. Fallback to manual proxy key for Level 4+ (Gói Chuyên gia) if allKeys is still empty
     if (allKeys.length === 0) {
       if (effectiveUserLevel >= 4 && (activeKeyFolder === 'shopaikey' || activeKeyFolder === 'all')) {
         const proxyManual = engineKeys['shopaikey'] || (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_shopAiKey') : '');
@@ -5058,7 +5093,7 @@ export default function App() {
           </div>
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
-            <p className="text-[11px] text-slate-600 leading-snug mb-3">Bản dịch do AI tạo ra (Google Gemini hoặc hệ thống AI bạn cấu hình), chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bạn tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên.</p>
+            <p className="text-[11px] text-slate-600 leading-snug mb-3">Bản dịch do AI tạo ra (Google Gemini hoặc hệ thống AI bạn cấu hình), chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bạn tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Bản dịch (kể cả bản giữ nguyên định dạng) chỉ dùng cho học tập, nghiên cứu cá nhân; nghiêm cấm kinh doanh, bán hoặc phát hành bản dịch khi chưa có bản quyền.</p>
             <p className="text-[11px] mb-3"><a href="/" className="text-indigo-700 hover:underline font-semibold">Trang chủ</a><span aria-hidden="true" className="text-slate-500 mx-1.5">·</span><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline font-semibold">Điều khoản sử dụng</a><span aria-hidden="true" className="text-slate-500 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline font-semibold">Chính sách riêng tư</a></p>
             <p className="text-[11px] text-slate-600 font-semibold">
               © {new Date().getFullYear()} MedTran
@@ -7605,7 +7640,7 @@ export default function App() {
               </div>
               
               <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
-                {/* Button to open dedicated Proxy Engine Modal (Level 4+ Doanh nghiệp & Admin) */}
+                {/* Button to open dedicated Proxy Engine Modal (Level 4+ Chuyên gia & Admin) */}
                 {user && effectiveUserLevel >= 4 && (
                   <div className="bg-sky-50 border border-sky-100 rounded-2xl p-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -8090,7 +8125,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Proxy Engine Dedicated Modal (Level 4+ Doanh nghiệp & Admin only) */}
+      {/* Proxy Engine Dedicated Modal (Level 4+ Chuyên gia & Admin only) */}
       <AnimatePresence>
         {showProxyModal && user && effectiveUserLevel >= 4 && (
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
@@ -8114,7 +8149,7 @@ export default function App() {
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-slate-800">Cấu hình Proxy Engine</h3>
-                    <p className="text-[10px] text-slate-400">Lưu theo từng tài khoản · Gói Doanh nghiệp (Level 4+)</p>
+                    <p className="text-[10px] text-slate-400">Lưu theo từng tài khoản · Gói Chuyên gia (Level 4+)</p>
                   </div>
                 </div>
                 <button aria-label="Đóng" 
@@ -8751,6 +8786,7 @@ export default function App() {
           getIdToken={() => user ? user.getIdToken() : Promise.resolve('')}
           onChangePasswordDirect={async (uid, email, newPass) => {
             await adminChangeUserPassword(uid, email, newPass);
+            void logUserHistory(uid, { type: 'password', summary: 'Quản trị đặt mật khẩu mới' });
           }}
           onSendResetEmail={async (email) => {
             await sendAdminPasswordResetEmail(email);

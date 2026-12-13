@@ -66,7 +66,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   pricing: {
     level2: { m1: 29000, m3: 79000, y1: 269000 },
     level3: { m1: 59000, m3: 159000, y1: 529000 },
-    level4: { m1: 99000, m3: 269000, y1: 899000 },
+    level4: { m1: 118000, m3: 318000, y1: 1058000 }, // mặc định ≈ 2 × Level 3 (Quản trị chỉnh được)
     storage: { m1: 49000, m3: 129000, y1: 449000 },
   },
   bankTransfer: {
@@ -156,7 +156,7 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
     pricing: {
       level2: normTier(pr.level2, dPr.level2),
       level3: normTier(pr.level3, dPr.level3),
-      level4: normTier(pr.level4, dPr.level4),
+      level4: normTier(pr.level4, dPr.level4), // v11.20: Quản trị tự đặt; mặc định ≈ 2 × Level 3
       storage: normTier(pr.storage, dPr.storage),
     },
     bankTransfer: {

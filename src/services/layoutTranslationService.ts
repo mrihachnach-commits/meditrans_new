@@ -302,6 +302,8 @@ export interface LayoutPageResult {
   ocr?: boolean;
   pageNumber: number;
   blob: Blob;           // ảnh JPEG trang đã dịch
+  /** v11.20: ảnh đã có nền mờ bản quyền (Level 1–3) */
+  watermarked?: boolean;
   widthPt: number;      // khổ trang gốc (point) để xuất PDF đúng kích thước
   heightPt: number;
   overflowCount: number;
@@ -848,6 +850,35 @@ function ocrTranslation(ocr: OcrBlock[], b: LayoutBlock): string | undefined {
 
 const OCR_FIGURES_KEY = 'meditrans_layout_ocr_figures';
 /** Có dịch chữ nằm trong hình / chữ xoay dọc không (chậm, tốn token). Mặc định: không. */
+/* ------------------------------------------------------------------ */
+/* v11.20: nền mờ bảo vệ bản quyền (Level 1–3; Level 4 Chuyên gia trở lên không có)  */
+/* ------------------------------------------------------------------ */
+let layoutWatermark = true;
+/** Bật/tắt nền mờ "MedTran" vẽ chìm vào ảnh trang giữ định dạng (hiển thị và PDF xuất ra). Mặc định bật. */
+export function setLayoutWatermark(on: boolean) { layoutWatermark = !!on; }
+export function getLayoutWatermark(): boolean { return layoutWatermark; }
+
+/** Vẽ chữ chìm chéo lặp lại khắp trang: đủ nhạt để đọc bản dịch, khó cắt bỏ vì nằm trong ảnh */
+function drawWatermark(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const size = Math.max(16, Math.round(W / 22));
+  const text = 'MedTran.top';
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(38, 66, 168, 0.08)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 ${size}px Inter, Tinos, Arial, sans-serif`;
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(-Math.PI / 6);
+  const stepX = size * 10, stepY = size * 5;
+  const R = Math.hypot(W, H);
+  for (let y = -R, row = 0; y <= R; y += stepY, row++) {
+    const off = row % 2 ? stepX / 2 : 0;
+    for (let x = -R + off; x <= R; x += stepX) ctx.fillText(text, x, y);
+  }
+  ctx.restore();
+}
+
 export function getLayoutOcrFigures(): boolean {
   try { return localStorage.getItem(OCR_FIGURES_KEY) === '1'; } catch { return false; }
 }
@@ -1041,6 +1072,7 @@ async function finishPage(
           color: rgbToHex(b.baseStyle?.color), placed: placedById.get(b.id), editable: !b.rotate && !b.formula,
         })),
       };
+      if (layoutWatermark) drawWatermark(ctx, W, H); // v11.20: nền mờ bản quyền (Level 1–3)
       await yieldToUI();
       const blob: Blob = await new Promise((resolve, reject) =>
         canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Không tạo được ảnh trang'))), 'image/jpeg', JPEG_QUALITY),
@@ -1048,6 +1080,7 @@ async function finishPage(
       return {
         pageNumber,
         blob,
+        watermarked: layoutWatermark,
         widthPt,
         heightPt,
         overflowCount: report.overflowIds.length,
@@ -2366,6 +2399,26 @@ export async function deleteLayoutPages(docKey: string, pages: number[]): Promis
 /* Xuất PDF                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * v11.20: ảnh trang dùng để XUẤT (PDF, JPG). Đang bật nền mờ mà ảnh (đệm cũ, dựng khi còn Level 4) chưa có
+ * → vẽ nền mờ vào bản sao rồi mới xuất; tài khoản hạ cấp không xuất được bản sạch từ đệm cũ.
+ */
+export async function exportPageBlob(p: LayoutPageResult): Promise<Blob> {
+  if (!layoutWatermark || p.watermarked) return p.blob;
+  try {
+    const bmp = await createImageBitmap(p.blob);
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close?.();
+    drawWatermark(ctx, c.width, c.height);
+    return await new Promise<Blob>((resolve, reject) => c.toBlob(b => (b ? resolve(b) : reject(new Error('Không tạo được ảnh trang'))), 'image/jpeg', JPEG_QUALITY));
+  } catch {
+    return p.blob;
+  }
+}
+
 export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> {
   // v11.18: pdf-lib chỉ tải khi xuất PDF (không nằm trong gói tải ban đầu)
   const { PDFDocument } = await import('pdf-lib');
@@ -2373,6 +2426,7 @@ export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> 
   pdf.setProducer('MedTran');
   pdf.setCreator('MedTran - Dịch giữ định dạng');
   pdf.setLanguage('vi');
+  pdf.setSubject('Bản dịch AI chỉ dùng cho học tập, nghiên cứu cá nhân. Nghiêm cấm in ấn, bán, phát hành hoặc kinh doanh bản dịch khi chưa được chủ sở hữu bản quyền tài liệu gốc cho phép.');
   const sorted = [...pages].sort((a, b) => a.pageNumber - b.pageNumber);
   // v9.4: lớp chữ ẩn (font Tinos nhúng dạng rút gọn) → tìm kiếm, bôi đen, sao chép chữ tiếng Việt trong PDF
   let font: any = null;
@@ -2389,7 +2443,7 @@ export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> 
   }
   let n = 0;
   for (const p of sorted) {
-    const bytes = new Uint8Array(await p.blob.arrayBuffer());
+    const bytes = new Uint8Array(await (await exportPageBlob(p)).arrayBuffer());
     const img = await pdf.embedJpg(bytes);
     const page = pdf.addPage([p.widthPt, p.heightPt]);
     page.drawImage(img, { x: 0, y: 0, width: p.widthPt, height: p.heightPt });
