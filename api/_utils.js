@@ -256,10 +256,43 @@ export const checkAdmin = async (req) => {
 /**
  * v10.3: trả lỗi cho client — chỉ thông điệp do máy chủ tự đặt (err.error), không lộ err.message / details nội bộ.
  */
+/**
+ * v11.16: ghi lỗi máy chủ (500, hết hạn mức Firebase…) vào nhật ký lỗi trên MySQL — mục "Kiểm tra hệ thống".
+ * Chỉ khi đã cấu hình API MySQL; không bao giờ làm hỏng yêu cầu chính (tối đa 3 giây, nuốt mọi lỗi).
+ */
+export const isFirebaseQuotaError = (e) => {
+  const code = e?.code ?? e?.errorInfo?.code;
+  const msg = String(e?.message || e?.details || "");
+  return code === 8 || code === "resource-exhausted" || /RESOURCE_EXHAUSTED|quota (exceeded|limit)|exceeded.*quota/i.test(msg);
+};
+export const reportServerError = async (info) => {
+  const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
+  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  if (!/^https:\/\//.test(url) || secret.length < 32) return;
+  try {
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Purge-Secret": secret },
+      body: JSON.stringify({ action: "site.logError", kind: info.kind || "http500", code: String(info.code || "").slice(0, 64),
+        message: String(info.message || "").slice(0, 500), path: String(info.path || "").slice(0, 200), uid: info.uid || "" }),
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch { /* bỏ qua */ }
+};
+
 export const sendApiError = (res, err, fallback = "Lỗi hệ thống") => {
   const status = Number(err?.status) || 500;
   if (!err?.status || status >= 500) {
     console.error("[Server] API error:", err?.message || err?.error || err, err?.details || "");
+    const quota = isFirebaseQuotaError(err);
+    // Không chờ: ghi nhật ký song song với câu trả lời
+    void reportServerError({
+      kind: quota ? "quota" : "http500",
+      code: String(err?.code ?? status),
+      message: String(err?.message || err?.error || fallback),
+      path: String(res?.req?.url || res?.req?.originalUrl || ""),
+    });
   }
   const msg = err?.status && typeof err?.error === "string" ? err.error : fallback;
   if (!res.headersSent) return res.status(status).json({ error: msg });

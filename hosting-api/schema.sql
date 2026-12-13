@@ -170,3 +170,23 @@ CREATE TABLE IF NOT EXISTS mt_settings (
   updated_at DATETIME(3)  NOT NULL,
   PRIMARY KEY (uid, setting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- ================= v11.16: nhật ký lỗi (Firebase, MySQL, máy chủ) cho mục "Kiểm tra hệ thống" =================
+-- Lỗi giống nhau trong cùng 1 giờ gộp thành 1 dòng (cột n = số lần).
+CREATE TABLE IF NOT EXISTS mt_error_log (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  dedupe     CHAR(40)     NOT NULL,
+  source     VARCHAR(16)  NOT NULL,
+  kind       VARCHAR(16)  NOT NULL,
+  code       VARCHAR(64)  NOT NULL DEFAULT '',
+  message    VARCHAR(500) NOT NULL DEFAULT '',
+  path       VARCHAR(200) NOT NULL DEFAULT '',
+  uid        VARCHAR(128) NOT NULL DEFAULT '',
+  n          INT UNSIGNED NOT NULL DEFAULT 1,
+  first_at   DATETIME(3)  NOT NULL,
+  last_at    DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_dedupe (dedupe),
+  KEY idx_last (last_at),
+  KEY idx_kind (kind, last_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

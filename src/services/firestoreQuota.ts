@@ -44,6 +44,7 @@ export function noteFirestoreError(e: any): boolean {
     notified = true;
     console.warn('[MedTran] Firestore đã hết hạn mức ghi miễn phí trong ngày → tạm ngừng lưu lên đám mây, bản dịch vẫn lưu trên máy.');
     try { window.dispatchEvent(new CustomEvent(FIRESTORE_QUOTA_EVENT)); } catch { /* môi trường không có window */ }
+    try { window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind: 'quota', code: String(e?.code || 'resource-exhausted'), message: String(e?.message || 'Firestore hết hạn mức').slice(0, 300), path: 'firestore-write' } })); } catch { /* */ }
   }
   return true;
 }

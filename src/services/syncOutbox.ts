@@ -1,0 +1,102 @@
+/**
+ * v11.16: hàng đợi "chưa tải lên" — bản dịch / bản dịch giữ định dạng / tóm tắt lưu lên MySQL bị lỗi (mất mạng, hosting
+ * lỗi 5xx, quá tải) được giữ trong IndexedDB của trình duyệt và tự gửi lại:
+ *   - khi mở ứng dụng, khi có mạng trở lại, mỗi 2 phút nếu còn mục chờ;
+ *   - bấm "Tải lên lại" trong Kiểm tra hệ thống.
+ * Lỗi không thể tự hết (403 không có quyền, 400/413 dữ liệu sai) → đánh dấu "lỗi", không gửi lại tự động.
+ */
+export type OutboxKind = 'page' | 'layout' | 'summary';
+export interface OutboxItem {
+  key: string; kind: OutboxKind; ownerId: string; docId: string; page?: number;
+  content: string; type?: string; range?: string;
+  at: number; tries: number; lastError: string; permanent: boolean;
+}
+export const OUTBOX_EVENT = 'meditran:outbox-changed';
+const DB_NAME = 'MedTranOutbox';
+const STORE = 'items';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('Trình duyệt không hỗ trợ IndexedDB'));
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'key' }); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const req = fn(t.objectStore(STORE));
+    t.oncomplete = () => { db.close(); resolve(req ? (req as IDBRequest<T>).result : undefined); };
+    t.onerror = () => { db.close(); reject(t.error); };
+  });
+}
+const changed = () => { try { window.dispatchEvent(new Event(OUTBOX_EVENT)); } catch { /* */ } };
+
+export const outboxKey = (kind: OutboxKind, ownerId: string, docId: string, page?: number, extra = '') =>
+  `${kind}/${ownerId}/${docId}/${page ?? ''}${extra ? '/' + extra : ''}`;
+
+/** Lỗi có thể tự hết sau một lúc (gửi lại được) */
+export const isRetryable = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
+
+export async function enqueue(item: Omit<OutboxItem, 'at' | 'tries' | 'permanent'> & { permanent?: boolean }) {
+  try {
+    const prev = await tx<OutboxItem>('readonly', (s) => s.get(item.key));
+    await tx('readwrite', (s) => s.put({ ...item, at: Date.now(), tries: (prev?.tries || 0) + 1, permanent: !!item.permanent }));
+    changed();
+  } catch (e) { console.warn('[Outbox] Không lưu được hàng đợi:', e); }
+}
+export async function listOutbox(): Promise<OutboxItem[]> {
+  try { return ((await tx<OutboxItem[]>('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); } catch { return []; }
+}
+export async function removeOutbox(key: string) {
+  try { await tx('readwrite', (s) => s.delete(key)); changed(); } catch { /* */ }
+}
+export async function clearPermanent() {
+  for (const it of await listOutbox()) if (it.permanent) await removeOutbox(it.key);
+}
+
+let running = false;
+/**
+ * Gửi lại các mục đang chờ. `includePermanent` = thử cả mục đã đánh dấu lỗi (người dùng bấm tay).
+ * Trả số mục đã gửi được / còn lại.
+ */
+export async function retryOutbox(includePermanent = false): Promise<{ sent: number; left: number; limit: number }> {
+  if (running) return { sent: 0, left: (await listOutbox()).length, limit: 0 };
+  running = true;
+  let sent = 0, limit = 0;
+  try {
+    const store = await import('./translationStore');
+    for (const it of await listOutbox()) {
+      if (it.permanent && !includePermanent) continue;
+      try {
+        let r: 'saved' | 'limit' | void = 'saved';
+        if (it.kind === 'page') r = await store.savePageRemote(it.ownerId, it.docId, it.page || 1, it.content, { noQueue: true });
+        else if (it.kind === 'layout') r = await store.saveLayoutRemote(it.ownerId, it.docId, it.page || 1, JSON.parse(it.content), { noQueue: true });
+        else await store.saveSummaryRemote(it.ownerId, it.docId, it.content, it.type || 'page', it.range || '', { noQueue: true });
+        await removeOutbox(it.key);
+        if (r === 'limit') limit++; else sent++;
+      } catch (e: any) {
+        const status = Number(e?.status) || 0;
+        await tx('readwrite', (s) => s.put({ ...it, tries: it.tries + 1, lastError: String(e?.message || e).slice(0, 300), permanent: !isRetryable(status) }));
+        if (status === 0) break; // mất kết nối: dừng, lần sau thử tiếp
+      }
+    }
+  } finally {
+    running = false;
+    changed();
+  }
+  return { sent, left: (await listOutbox()).length, limit };
+}
+
+let timer: any = null;
+/** Gọi một lần khi người dùng đã đăng nhập */
+export function startOutboxAutoRetry() {
+  if (timer || typeof window === 'undefined') return;
+  const tick = async () => { if ((await listOutbox()).some((i) => !i.permanent)) await retryOutbox(false); };
+  setTimeout(tick, 10_000);
+  timer = setInterval(tick, 120_000);
+  window.addEventListener('online', () => { void tick(); });
+}

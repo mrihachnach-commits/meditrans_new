@@ -4,7 +4,8 @@ import { UserAccountsManager } from './admin/UserAccountsManager';
 import { SystemShopAiKeyManager } from './admin/SystemShopAiKeyManager';
 import { FactoryResetPanel } from './admin/FactoryResetPanel';
 import { SiteContentManager } from './admin/SiteContentManager';
-import { X, Users, Shield, Sparkles, ShieldAlert, Newspaper } from 'lucide-react';
+import { SystemHealthPanel } from './admin/SystemHealthPanel';
+import { X, Users, Shield, Sparkles, ShieldAlert, Newspaper, Activity } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -43,7 +44,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   getIdToken
 }) => {
   const isFull = staffLevel >= 5;
-  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys' | 'posts' | 'danger'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'systemShopKeys' | 'posts' | 'health' | 'danger'>('users');
 
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
@@ -115,6 +116,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             Trang web & Bài viết
           </button>
 
+          {isFull && (
+          <button
+            onClick={() => setActiveTab('health')}
+            className={`px-5 py-3 rounded-t-2xl font-semibold text-xs transition flex items-center gap-2 border-t border-x ${
+              activeTab === 'health'
+                ? 'bg-white border-slate-200 text-emerald-700 shadow-sm -mb-px'
+                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
+            }`}
+          >
+            <Activity className="w-4 h-4" />
+            Kiểm tra hệ thống
+          </button>
+          )}
+
           {isPrimaryAdmin && (
           <button
             onClick={() => setActiveTab('danger')}
@@ -134,6 +149,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 bg-white">
           {activeTab === 'danger' && isPrimaryAdmin ? (
             <FactoryResetPanel showToast={showToast} />
+          ) : activeTab === 'health' && isFull ? (
+            <SystemHealthPanel showToast={showToast} getIdToken={getIdToken} />
           ) : activeTab === 'posts' ? (
             <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />
           ) : activeTab === 'users' || !isFull ? (

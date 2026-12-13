@@ -38,7 +38,7 @@ Mở một tài liệu 300 trang: trước tốn 300 lượt đọc Firestore, n
 - cPanel → **MySQL Databases**: tạo database (ví dụ `abc_medtran`), tạo user với mật khẩu mạnh, **Add User To Database**
   với quyền **ALL PRIVILEGES**.
 - Mở **phpMyAdmin** → chọn database vừa tạo → tab **Nhập (Import)** → chọn tệp `hosting-api/schema.sql` → **Thực hiện**.
-  Sẽ có 14 bảng `mt_…`. (Đã nhập schema bản cũ rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
+  Sẽ có 15 bảng `mt_…`. (Đã nhập schema bản cũ rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
 
 ### 3. Tải API lên hosting
 - Tải **toàn bộ nội dung** thư mục `hosting-api/` (gồm `index.php`, `lib/`, `cache/`, `.htaccess`, `config.sample.php`)

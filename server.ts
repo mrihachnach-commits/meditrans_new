@@ -60,6 +60,7 @@ async function start() {
   // Manually map routes for local development
   app.get("/api/ping", pingHandler);
   app.get("/api/admin/diagnostics", diagnosticsHandler);
+  app.post("/api/admin/diagnostics", diagnosticsHandler);
   app.post("/api/admin/create-user", createUserHandler);
   app.get("/api/admin/list-users", listUsersHandler);
   app.post("/api/admin/delete-user", deleteUserHandler);

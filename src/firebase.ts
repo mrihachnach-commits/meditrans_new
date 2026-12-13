@@ -109,6 +109,13 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     path
   };
   console.error('[Firestore Error]:', errInfo);
+  // v11.16: báo về "Kiểm tra hệ thống" (xem services/errorReport.ts)
+  try {
+    const msg = errInfo.error || '';
+    const code = String((error as any)?.code || '');
+    const kind = /resource-exhausted|quota/i.test(`${code} ${msg}`) ? 'quota' : /permission-denied|insufficient permissions/i.test(`${code} ${msg}`) ? 'permission' : 'firestore';
+    window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind, code, message: msg.slice(0, 300), path: `${operationType} ${path || ''}` } }));
+  } catch { /* */ }
   return errInfo;
 }
 

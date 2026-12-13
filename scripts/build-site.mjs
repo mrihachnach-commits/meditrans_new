@@ -37,6 +37,8 @@ const OUT = path.join(PUB, "bai-viet");
 const TODAY = new Date().toISOString().slice(0, 10);
 const CONTACT_EMAIL = "lienhe@medtran.top";
 
+// Cắt mô tả ở ranh giới từ (không cắt giữa chữ như "trướ"), thêm dấu "…"
+const clip = (s, max) => { s = String(s || "").replace(/\s+/g, " ").trim(); if (s.length <= max) return s; const cut = s.slice(0, max - 1); return cut.slice(0, Math.max(cut.lastIndexOf(" "), max * 0.6)).replace(/[\s,.;:–—-]+$/, "") + "…"; };
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const jsonLd = (o) => JSON.stringify(o, null, 2).replace(/</g, "\\u003c");
 const fmtDate = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
@@ -240,8 +242,9 @@ function head({ title, description, url, type = "website", extra = "", ld, robot
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="icon" href="/favicon.ico" sizes="any" />
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}" />
@@ -272,7 +275,7 @@ ${jsonLd(ld)}
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/icon-192.png" alt="" width="32" height="32" /><span class="wm">Med<span>Tran</span></span></a>
+    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/favicon.svg" alt="" width="32" height="32" /><span class="wm">Med<span>Tran</span></span></a>
     <nav class="nav" aria-label="Điều hướng chính">
 ${NAV.map(([href, name]) => `      <a href="${href}"${href !== "/#tinh-nang" && path_.startsWith(href) ? ' aria-current="page"' : ""}>${name}</a>`).join("\n")}
     </nav>
@@ -459,7 +462,7 @@ for (const a of usedAuthors) {
   const reviewed = posts.filter((p) => p.reviewerObj?.id === a.id && p.authorObj.id !== a.id);
   const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Bài viết", url: `${SITE}/bai-viet/` }, { name: a.name, url }];
   const ld = { "@context": "https://schema.org", "@graph": [ORG, { "@type": "ProfilePage", "@id": `${url}#page`, url, name: a.name, inLanguage: "vi-VN", mainEntity: authorLd(a) }, crumbsLd(crumbs)] };
-  writeFile(`tac-gia/${a.id}/index.html`, `${head({ title: `${a.name} — tác giả | MedTran`, description: (a.bio || `Các bài viết của ${a.name} trên MedTran.`).slice(0, 158), url, type: "profile", ld })}
+  writeFile(`tac-gia/${a.id}/index.html`, `${head({ title: `${a.name} — tác giả | MedTran`, description: clip(a.bio || `Các bài viết của ${a.name} trên MedTran.`, 158), url, type: "profile", ld })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung" class="wrap">
   <div class="page-head author-head">
@@ -579,7 +582,7 @@ ${posts.map((p) => `<item><title>${esc(p.title)}</title><link>${p.url}</link><gu
 {
   const url = `${SITE}/so-do-trang.html`;
   const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: "Sơ đồ trang", url }];
-  writeFile("so-do-trang.html", `${head({ title: "Sơ đồ trang MedTran: toàn bộ trang và bài viết", description: "Danh sách toàn bộ trang, bài viết và tác giả trên MedTran.", url, ld: { "@context": "https://schema.org", "@graph": [ORG, crumbsLd(crumbs)] } })}
+  writeFile("so-do-trang.html", `${head({ title: "Sơ đồ trang MedTran: toàn bộ trang và bài viết", description: "Mục lục MedTran: trang chủ, ứng dụng dịch, bài viết hướng dẫn và thuật ngữ y khoa Anh–Việt, tác giả, trang nâng cấp, liên hệ và các trang pháp lý.", url, ld: { "@context": "https://schema.org", "@graph": [ORG, crumbsLd(crumbs)] } })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung" class="wrap">
   <div class="page-head"><h1>Sơ đồ trang</h1><p>Toàn bộ trang, bài viết và tác giả trên MedTran.</p></div>
@@ -619,6 +622,7 @@ ${FOOT()}`);
     ...[...pages].map(([id, pg]) => ({ loc: `${SITE}/${id}/`, lastmod: pg.updated, changefreq: "monthly", priority: "0.7" })),
     ...posts.map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
     ...usedAuthors.map((a) => ({ loc: authorUrl(a.id), lastmod: latest, changefreq: "monthly", priority: "0.4" })),
+    { loc: `${SITE}/gioi-thieu.html`, lastmod: mtime("public/gioi-thieu.html"), changefreq: "yearly", priority: "0.5" },
     { loc: `${SITE}/privacy.html`, lastmod: mtime("content/phap-ly/privacy.html"), changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/terms.html`, lastmod: mtime("content/phap-ly/terms.html"), changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/so-do-trang.html`, lastmod: TODAY, changefreq: "monthly", priority: "0.2" },

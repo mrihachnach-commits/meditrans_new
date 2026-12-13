@@ -15,9 +15,11 @@
  *   usageSet    { day, normal, layout, summary }      → số đếm sau khi gộp (chỉ tăng, không giảm)
  *   docsList / foldersAll / sharedList / docGet / docCreate / docUpdate / docShare / docUnshare /
  *   folderCreate / folderUpdate / folderDelete / settingGet / settingSet   — xem lib/docs.php (v11.15)
+ *   logError    { kind, code?, message?, path? }     → { ok }                   (trình duyệt báo lỗi, v11.16)
  *   health      {}                                    → { ok, db } (không cần đăng nhập)
  *
  * Từ máy chủ Vercel (header "X-Purge-Secret"):
+ *   site.diag / site.fix / site.logError — kiểm tra hệ thống, nhật ký lỗi (lib/health.php, v11.16)
  *   site.*              — bài viết, trang, tác giả, bình luận, tin liên hệ (xem lib/site.php)
  *   purgeUser { uid }   — xoá tài khoản;   purgeAll { keepUid? } — Đặt lại toàn bộ hệ thống
  */
@@ -107,6 +109,12 @@ try {
   if ($action === 'health' || ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') respond(200, ['ok' => true, 'db' => (int)$db->query('SELECT 1')->fetchColumn() === 1]);
 
   // ---- Yêu cầu từ máy chủ Vercel ----
+  if (in_array($action, ['site.logError', 'site.diag', 'site.fix'], true)) {
+    require_server_secret($cfg);
+    require_once __DIR__ . '/lib/health.php';
+    health_site($db, $cfg, $action, $body); // luôn trả lời và thoát
+  }
+
   if (strncmp($action, 'site.', 5) === 0) {
     require_server_secret($cfg);
     require __DIR__ . '/lib/site.php';
@@ -134,6 +142,12 @@ try {
 
   // ---- Yêu cầu từ trình duyệt (cần đăng nhập) ----
   $me = caller_context($db, $cfg);
+
+  // v11.16: trình duyệt báo lỗi Firebase / MySQL / đồng bộ cho mục "Kiểm tra hệ thống"
+  if ($action === 'logError') {
+    require_once __DIR__ . '/lib/health.php';
+    health_user_log($db, $me, $body);
+  }
 
   // v11.15: tài liệu, thư mục, chia sẻ, cài đặt
   if (in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'docCreate', 'docUpdate', 'docShare', 'docUnshare', 'folderCreate', 'folderUpdate', 'folderDelete', 'settingGet', 'settingSet'], true)) {
@@ -255,5 +269,13 @@ try {
   respond($e->status, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
   error_log('[medtran-api] ' . $e->getMessage());
+  // v11.16: ghi vào nhật ký lỗi để mục "Kiểm tra hệ thống" thấy được (không làm hỏng câu trả lời nếu ghi lỗi)
+  if (isset($db) && $db instanceof PDO) {
+    try {
+      if ($db->inTransaction()) $db->rollBack();
+      require_once __DIR__ . '/lib/health.php';
+      health_log($db, 'mysql', ['kind' => 'mysql', 'code' => (string)$e->getCode(), 'message' => $e->getMessage(), 'path' => (string)($action ?? '')], '');
+    } catch (Throwable $e2) { /* bỏ qua */ }
+  }
   respond(500, ['error' => 'Lỗi máy chủ lưu bản dịch.']);
 }

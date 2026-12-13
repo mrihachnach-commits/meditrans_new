@@ -19,6 +19,8 @@ import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveT
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote } from './services/translationStore';
 import * as docStore from './services/docStore';
+import { startErrorReporting } from './services/errorReport';
+import { startOutboxAutoRetry } from './services/syncOutbox';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
@@ -502,6 +504,13 @@ export default function App() {
       `page/${ownerId}/${docId}/${page}`, content,
     ).catch(console.error);
   }, [reserveCloudSlot]);
+
+  // v11.16: báo lỗi về "Kiểm tra hệ thống" + tự gửi lại bản dịch chưa tải lên được (chỉ khi dùng MySQL)
+  useEffect(() => {
+    if (!user || !isMysqlStore()) return;
+    startErrorReporting();
+    startOutboxAutoRetry();
+  }, [user]);
 
   useEffect(() => {
     const onQuota = () => showToast('Firebase đã hết hạn mức ghi miễn phí hôm nay. Bản dịch vẫn được lưu trên máy này; đồng bộ lên tài khoản sẽ tự chạy lại sau khi hạn mức được đặt lại (khoảng 15:00 giờ Việt Nam).', 'info');

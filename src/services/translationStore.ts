@@ -19,6 +19,29 @@ export class TranslationApiError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
+// v11.16: báo lỗi MySQL cho "Kiểm tra hệ thống" (qua sự kiện, xem errorReport.ts)
+function reportMysql(status: number, action: string, message: string) {
+  try {
+    window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind: 'mysql', code: String(status), message, path: action } }));
+  } catch { /* */ }
+}
+
+/** v11.16: lưu lỗi tạm thời (mất mạng, 5xx) → đưa vào hàng đợi "chưa tải lên" để tự gửi lại */
+async function queueOnFailure<T>(fn: () => Promise<T>, item: () => Parameters<typeof import('./syncOutbox').enqueue>[0], opts?: { noQueue?: boolean }): Promise<T> {
+  try { return await fn(); }
+  catch (e: any) {
+    const status = Number(e?.status) || 0;
+    if (!opts?.noQueue && (status === 0 || status === 408 || status === 429 || status >= 500)) {
+      const m = await import('./syncOutbox');
+      await m.enqueue({ ...item(), lastError: String(e?.message || e) });
+      try {
+        window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind: 'sync', code: String(status), message: 'Chưa tải lên được, đã đưa vào hàng đợi', path: item().key } }));
+      } catch { /* */ }
+    }
+    throw e;
+  }
+}
+
 export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new TranslationApiError(401, 'Chưa đăng nhập.');
@@ -35,10 +58,14 @@ export async function call<T = any>(action: string, payload: Record<string, unkn
     r = await send(false);
     if (r.status === 401) r = await send(true); // token vừa hết hạn → lấy token mới, thử lại một lần
   } catch {
+    if (action !== 'logError') reportMysql(0, action, 'Không kết nối được máy chủ lưu bản dịch');
     throw new TranslationApiError(0, 'Không kết nối được máy chủ lưu bản dịch.');
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new TranslationApiError(r.status, j?.error || `Máy chủ lưu bản dịch lỗi ${r.status}`);
+  if (!r.ok) {
+    if (action !== 'logError' && (r.status >= 500 || r.status === 429)) reportMysql(r.status, action, j?.error || '');
+    throw new TranslationApiError(r.status, j?.error || `Máy chủ lưu bản dịch lỗi ${r.status}`);
+  }
   return j as T;
 }
 
@@ -79,20 +106,24 @@ export function loadDocTranslations(ownerId: string, docId: string, fresh = fals
 const forget = (ownerId: string, docId: string) => inflight.delete(`${ownerId}/${docId}`);
 
 /** Kết quả lưu: 'saved' | 'limit' (Level 1 hết 5 trang lưu online) */
-export async function savePageRemote(ownerId: string, docId: string, page: number, content: string): Promise<'saved' | 'limit'> {
-  const j = await call<any>('savePage', { ownerId, docId, page, content });
+export async function savePageRemote(ownerId: string, docId: string, page: number, content: string, opts?: { noQueue?: boolean }): Promise<'saved' | 'limit'> {
+  const j = await queueOnFailure(() => call<any>('savePage', { ownerId, docId, page, content }),
+    () => ({ key: `page/${ownerId}/${docId}/${page}`, kind: 'page', ownerId, docId, page, content, lastError: '' }), opts);
   forget(ownerId, docId);
   return j.saved ? 'saved' : 'limit';
 }
 
-export async function saveLayoutRemote(ownerId: string, docId: string, page: number, pairs: LayoutPair[]): Promise<'saved' | 'limit'> {
-  const j = await call<any>('saveLayout', { ownerId, docId, page, content: JSON.stringify(pairs) });
+export async function saveLayoutRemote(ownerId: string, docId: string, page: number, pairs: LayoutPair[], opts?: { noQueue?: boolean }): Promise<'saved' | 'limit'> {
+  const content = JSON.stringify(pairs);
+  const j = await queueOnFailure(() => call<any>('saveLayout', { ownerId, docId, page, content }),
+    () => ({ key: `layout/${ownerId}/${docId}/${page}`, kind: 'layout', ownerId, docId, page, content, lastError: '' }), opts);
   forget(ownerId, docId);
   return j.saved ? 'saved' : 'limit';
 }
 
-export async function saveSummaryRemote(ownerId: string, docId: string, content: string, type: string, range: string): Promise<void> {
-  await call('saveSummary', { ownerId, docId, content, type, range });
+export async function saveSummaryRemote(ownerId: string, docId: string, content: string, type: string, range: string, opts?: { noQueue?: boolean }): Promise<void> {
+  await queueOnFailure(() => call('saveSummary', { ownerId, docId, content, type, range }),
+    () => ({ key: `summary/${ownerId}/${docId}/${range}/${Date.now()}`, kind: 'summary', ownerId, docId, content, type, range, lastError: '' }), opts);
   forget(ownerId, docId);
 }
 

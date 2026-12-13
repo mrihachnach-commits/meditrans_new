@@ -1,3 +1,19 @@
+# v11.16 — Kiểm tra hệ thống, hàng đợi "chưa tải lên", logo thống nhất, SEO (13/12/2026)
+
+**Kiểm tra hệ thống** (Trang quản trị → tab mới, chỉ Quản trị viên Level 5):
+- Firebase: đọc thử Firestore (báo rõ hết hạn mức / từ chối quyền / Service Account sai), Firebase Auth, số lần hết hạn mức và lỗi 500 trong 24 giờ, nút mở trang lượt dùng trên Firebase Console.
+- MySQL: kết nối, khoá bí mật có khớp không, bị tường lửa chặn, phiên bản PHP/MySQL, dung lượng, bảng còn thiếu, kết nối tới Google, thư mục cache, cảnh báo cấu hình, số dòng từng bảng.
+- Dữ liệu lệch: tài liệu trong thư mục đã xoá, thư mục mất thư mục cha, chia sẻ trỏ tới tài liệu đã xoá, bản dịch mồ côi, trang giữ định dạng hỏng, Level 1 vượt suất, bình luận chờ duyệt, tin chưa đọc — có nút sửa an toàn.
+- Đồng bộ Firebase ↔ MySQL: dữ liệu MySQL của tài khoản đã bị xoá trên Firebase (xoá được, máy chủ kiểm tra lại tài khoản thật sự không còn).
+- Nhật ký lỗi 30 ngày: lỗi từ trình duyệt (Firestore, hết hạn mức, MySQL, chưa tải lên), máy chủ Vercel (500, hết hạn mức) và chính API hosting; lỗi giống nhau gộp theo giờ. Xoá nhật ký, xoá bộ đệm quyền.
+- Hosting: `lib/health.php`, bảng `mt_error_log` (tổng 15 bảng).
+
+**Chưa tải lên** (`src/services/syncOutbox.ts`): lưu bản dịch / bản giữ định dạng / tóm tắt lên MySQL bị lỗi mạng hoặc 5xx → giữ trong IndexedDB của trình duyệt, tự gửi lại khi mở web, khi có mạng và mỗi 2 phút; lỗi quyền/dữ liệu sai đánh dấu "lỗi", không gửi lại tự động. Xem và gửi lại trong Kiểm tra hệ thống.
+
+**Logo thống nhất**: mọi biểu tượng (favicon.ico 16/32/48, favicon-48/96, apple-touch-icon, icon-192/512, icon maskable cho Android) dựng lại từ một tệp `favicon.svg`; trang ứng dụng /app/ dùng chung tệp thay cho biểu tượng nhúng riêng; logo đầu trang dùng SVG.
+
+**SEO** (rà bằng claude-seo page_checks): thêm favicon 96×96 theo khuyến nghị Google (bội số 48 px), manifest có icon maskable + SVG; trang Giới thiệu có canonical riêng, tiêu đề/mô tả/OG riêng và có trong sitemap (trước đây trỏ canonical về trang chủ); mô tả trang tác giả cắt đúng ranh giới từ; mô tả Sơ đồ trang, trang 404, trang ứng dụng viết lại. Trang /app/ giữ noindex,follow (trang đăng nhập, nội dung mỏng; trang SEO là trang chủ).
+
 # v11.15 — Tài liệu, thư mục, chia sẻ, cài đặt chuyển sang MySQL (13/12/2026)
 
 - **Chuyển sang MySQL (khi đã bật API hosting):** danh sách tài liệu, thư mục, chia sẻ tài liệu theo email, cấu hình máy dịch (proxyEngine) của Level 2+. Firebase chỉ còn: đăng nhập Google, hồ sơ/Level/khoá tài khoản, key (cá nhân + hệ thống), hạn mức key hệ thống, nhật ký quản trị.

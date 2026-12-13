@@ -22,3 +22,30 @@ export async function purgeTranslationStore(body: { action: "purgeUser"; uid: st
     return "error";
   }
 }
+
+/**
+ * v11.16: gọi một thao tác máy chủ của API MySQL (site.diag, site.fix…) bằng khoá bí mật.
+ * Trả { ok, status, data, ms } — không ném lỗi, để trang "Kiểm tra hệ thống" luôn hiển thị được.
+ */
+export async function callTranslationServer(action: string, body: Record<string, unknown> = {}, timeoutMs = 20_000):
+  Promise<{ ok: boolean; status: number; data: any; ms: number; configured: boolean; error?: string }> {
+  const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
+  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  const t0 = Date.now();
+  if (!/^https:\/\//.test(url) || secret.length < 32) return { ok: false, status: 0, data: null, ms: 0, configured: false };
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Purge-Secret": secret },
+      body: JSON.stringify({ action, ...body }),
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await r.text();
+    let data: any = null;
+    try { data = JSON.parse(text); } catch { data = { nonJson: text.slice(0, 200) }; }
+    return { ok: r.ok, status: r.status, data, ms: Date.now() - t0, configured: true };
+  } catch (e: any) {
+    return { ok: false, status: 0, data: null, ms: Date.now() - t0, configured: true, error: String(e?.message || e) };
+  }
+}
