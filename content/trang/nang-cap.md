@@ -5,7 +5,7 @@ description: So sánh các cấp tài khoản MedTran và cách nâng cấp lên
 
 ## Các cấp tài khoản
 
-| | Level 1 · Thành viên | Level 2 · Thành viên trung bình | Level 3 · Thành viên cao cấp |
+| Tính năng | Level 1 · Thành viên | Level 2 · Thành viên trung bình | Level 3 · Thành viên cao cấp |
 | --- | --- | --- | --- |
 | Giá | Miễn phí | Liên hệ | Liên hệ |
 | Dịch thường mỗi ngày | 100 trang | Không giới hạn | Không giới hạn |

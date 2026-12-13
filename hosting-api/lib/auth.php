@@ -92,6 +92,15 @@ function bearer_token(): string {
 }
 
 /** Gọi Firestore REST bằng CHÍNH token của người dùng → Firebase áp dụng rules như khi trình duyệt tự đọc. */
+/**
+ * v11.18: chuyển tiếp mã Firebase App Check của trình duyệt khi đọc Firestore — cần khi đã bật "Thực thi" App Check
+ * cho Cloud Firestore (nếu không, Firestore từ chối mọi yêu cầu không có mã App Check, kể cả từ hosting).
+ */
+function app_check_header(): array {
+  $t = (string)($_SERVER['HTTP_X_FIREBASE_APPCHECK'] ?? '');
+  return ($t !== '' && strlen($t) <= 4096 && preg_match('/^[A-Za-z0-9_\-\.]+$/', $t)) ? ['X-Firebase-AppCheck: ' . $t] : [];
+}
+
 function firestore_get(string $path, string $idToken, array $cfg): array {
   $base = $cfg['firestore_base'] ?? 'https://firestore.googleapis.com/v1';
   $url = sprintf('%s/projects/%s/databases/%s/documents/%s', rtrim($base, '/'), rawurlencode($cfg['firebase_project_id']),
@@ -99,7 +108,7 @@ function firestore_get(string $path, string $idToken, array $cfg): array {
   $ch = curl_init($url);
   curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_FOLLOWLOCATION => false,
-    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $idToken],
+    CURLOPT_HTTPHEADER => array_merge(['Authorization: Bearer ' . $idToken], app_check_header()),
   ]);
   $body = curl_exec($ch);
   $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

@@ -1,4 +1,5 @@
 import { initializeApp, onLog } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
 import { 
   getAuth, 
   signOut, 
@@ -44,6 +45,23 @@ import firebaseConfig from '../firebase-applet-config.json';
 // Cần đi kèm rewrite /__/auth/* trong vercel.json và redirect URI https://<tên miền>/__/auth/handler trong OAuth client.
 const authDomainOverride = String((import.meta as any).env?.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
 const app = initializeApp(authDomainOverride ? { ...firebaseConfig, authDomain: authDomainOverride } : firebaseConfig);
+// v11.18: Firebase App Check (tuỳ chọn) — chỉ yêu cầu đến từ đúng web MedTran mới được dùng Firestore/Auth khi đã bật
+// "Thực thi" (Enforce) trên Firebase Console → chặn script gọi thẳng Firestore bằng cấu hình công khai để phá hạn mức.
+// Bật bằng biến VITE_APPCHECK_RECAPTCHA_KEY (khoá site reCAPTCHA Enterprise). Không đặt biến → bỏ qua, web chạy như cũ.
+const appCheckKey = String((import.meta as any).env?.VITE_APPCHECK_RECAPTCHA_KEY || '').trim();
+let appCheck: AppCheck | null = null;
+if (appCheckKey && typeof window !== 'undefined') {
+  try {
+    appCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(appCheckKey), isTokenAutoRefreshEnabled: true });
+  } catch (e) {
+    console.warn('[AppCheck] Không khởi tạo được:', e);
+  }
+}
+/** Mã App Check hiện tại (để API hosting chuyển tiếp khi đọc Firestore). Chưa bật App Check → null. */
+export async function getAppCheckTokenSafe(): Promise<string | null> {
+  if (!appCheck) return null;
+  try { return (await getAppCheckToken(appCheck, false)).token; } catch { return null; }
+}
 const firestoreDbId = (firebaseConfig as any).firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
 export const db = firestoreDbId && firestoreDbId !== '(default)'
   ? getFirestore(app, firestoreDbId)

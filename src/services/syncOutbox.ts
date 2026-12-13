@@ -8,6 +8,8 @@
 export type OutboxKind = 'page' | 'layout' | 'summary';
 export interface OutboxItem {
   key: string; kind: OutboxKind; ownerId: string; docId: string; page?: number;
+  /** v11.18: tài khoản đã lưu mục này — chỉ gửi lại khi đúng tài khoản đó đăng nhập (máy dùng chung) */
+  uid?: string;
   content: string; type?: string; range?: string;
   at: number; tries: number; lastError: string; permanent: boolean;
 }
@@ -44,12 +46,25 @@ export const isRetryable = (status: number) => status === 0 || status === 408 ||
 export async function enqueue(item: Omit<OutboxItem, 'at' | 'tries' | 'permanent'> & { permanent?: boolean }) {
   try {
     const prev = await tx<OutboxItem>('readonly', (s) => s.get(item.key));
-    await tx('readwrite', (s) => s.put({ ...item, at: Date.now(), tries: (prev?.tries || 0) + 1, permanent: !!item.permanent }));
+    const uid = item.uid || (await currentUid());
+    await tx('readwrite', (s) => s.put({ ...item, uid, at: Date.now(), tries: (prev?.tries || 0) + 1, permanent: !!item.permanent }));
     changed();
   } catch (e) { console.warn('[Outbox] Không lưu được hàng đợi:', e); }
 }
+async function currentUid(): Promise<string> {
+  try { return (await import('../firebase')).auth.currentUser?.uid || ''; } catch { return ''; }
+}
+/** Mục của tài khoản đang đăng nhập (mục cũ chưa gắn tài khoản coi như của chủ tài liệu) */
 export async function listOutbox(): Promise<OutboxItem[]> {
-  try { return ((await tx<OutboxItem[]>('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); } catch { return []; }
+  try {
+    const uid = await currentUid();
+    const all = (await tx<OutboxItem[]>('readonly', (s) => s.getAll())) || [];
+    return all.filter((i) => uid && (i.uid ? i.uid === uid : i.ownerId === uid)).sort((a, b) => a.at - b.at);
+  } catch { return []; }
+}
+/** v11.18: xoá TOÀN BỘ hàng đợi trên máy này (đăng xuất ở máy dùng chung) */
+export async function clearOutboxAll() {
+  try { await tx('readwrite', (s) => s.clear()); changed(); } catch { /* */ }
 }
 export async function removeOutbox(key: string) {
   try { await tx('readwrite', (s) => s.delete(key)); changed(); } catch { /* */ }

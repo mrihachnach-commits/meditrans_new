@@ -1,6 +1,7 @@
 /**
  * v11.13: yêu cầu API bản dịch MySQL (hosting PHP) xoá dữ liệu — dùng khi Đặt lại hệ thống / xoá tài khoản.
- * Biến môi trường Vercel: VITE_TRANSLATION_API_URL (hoặc TRANSLATION_API_URL) và TRANSLATION_API_PURGE_SECRET
+ * Biến môi trường Vercel: VITE_TRANSLATION_API_URL (hoặc TRANSLATION_API_URL), TRANSLATION_API_PURGE_SECRET (xoá dữ liệu)
+ * và TRANSLATION_API_SERVER_SECRET (v11.18: mọi thao tác khác; chưa đặt → dùng chung khoá xoá)
  * (cùng giá trị với purge_secret trong hosting-api/config.php). Chưa cấu hình → 'skipped'.
  */
 export async function purgeTranslationStore(body: { action: "purgeUser"; uid: string } | { action: "purgeAll" }): Promise<"ok" | "skipped" | "error"> {
@@ -30,7 +31,7 @@ export async function purgeTranslationStore(body: { action: "purgeUser"; uid: st
 export async function callTranslationServer(action: string, body: Record<string, unknown> = {}, timeoutMs = 20_000):
   Promise<{ ok: boolean; status: number; data: any; ms: number; configured: boolean; error?: string }> {
   const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
-  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  const secret = String(process.env.TRANSLATION_API_SERVER_SECRET || process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
   const t0 = Date.now();
   if (!/^https:\/\//.test(url) || secret.length < 32) return { ok: false, status: 0, data: null, ms: 0, configured: false };
   try {

@@ -1,8 +1,9 @@
 <?php
 /**
  * Cấu hình API bản dịch MedTran.
- * 1. Sao chép tệp này thành config.php (cùng thư mục).
- * 2. Điền thông tin database MySQL đã tạo trong cPanel và một khoá bí mật dài cho PURGE_SECRET.
+ * 1. Sao chép tệp này thành medtran-config.php và đặt ở THƯ MỤC CHA của thư mục API (ngoài thư mục web — an toàn nhất),
+ *    hoặc thành config.php cùng thư mục với index.php (vẫn bị .htaccess chặn tải về).
+ * 2. Điền thông tin database MySQL đã tạo trong cPanel và hai khoá bí mật dài (purge_secret, server_secret).
  * KHÔNG đưa config.php lên GitHub / AI Studio (đã có trong .gitignore).
  */
 return [
@@ -22,13 +23,17 @@ return [
   'allowed_origins' => [
     'https://www.medtran.top',
     'https://medtran.top',
-    'http://localhost:3000',
-    'http://localhost:5173',
+    // Chỉ thêm 'http://localhost:3000' / 'http://localhost:5173' trên MÁY PHÁT TRIỂN, không để trên hosting thật.
   ],
 
   // ---- Khoá bí mật để máy chủ Vercel yêu cầu xoá dữ liệu (Đặt lại hệ thống, xoá tài khoản) ----
   // Tạo chuỗi ngẫu nhiên ≥ 32 ký tự; đặt CÙNG giá trị cho biến môi trường TRANSLATION_API_PURGE_SECRET trên Vercel.
   'purge_secret' => '',
+
+  // ---- v11.18: khoá bí mật cho các thao tác khác của máy chủ Vercel (bài viết, Kiểm tra hệ thống, hạn mức AI) ----
+  // Chuỗi ngẫu nhiên ≥ 40 ký tự, KHÁC purge_secret; đặt cùng giá trị cho TRANSLATION_API_SERVER_SECRET trên Vercel.
+  // Để trống → dùng chung purge_secret (như bản cũ).
+  'server_secret' => '',
 
   // ---- Giới hạn ----
   'level1_cloud_pages' => 5,          // Level 1: số trang lưu online cho cả tài khoản
@@ -36,4 +41,8 @@ return [
   'max_layout_bytes'   => 8000000,    // một trang dịch giữ định dạng
   'max_summary_bytes'  => 1000000,
   'cache_seconds'      => 300,        // bộ đệm Level / quyền đọc lấy từ Firebase
+  // v11.18: dung lượng lưu tối đa mỗi tài khoản (MB) theo Level — chống một tài khoản làm đầy ổ đĩa hosting. 0 = không giới hạn.
+  'storage_quota_mb'   => [1 => 50, 2 => 500, 3 => 2000, 4 => 0, 5 => 0],
+  // v11.18: số lần lưu tối đa mỗi phút / tài khoản (bản dịch, tài liệu, chia sẻ…). Quản trị viên không bị giới hạn.
+  'writes_per_minute'  => 120,
 ];

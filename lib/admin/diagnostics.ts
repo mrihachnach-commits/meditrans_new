@@ -43,7 +43,7 @@ async function probe(fn: () => Promise<unknown>): Promise<Probe> {
 
 function mysqlProblem(r: { status: number; data: any; error?: string }): string {
   if (r.status === 0) return `Không kết nối được hosting (${r.error || "hết thời gian chờ"}). Kiểm tra tên miền api, SSL, hosting còn hoạt động.`;
-  if (r.status === 403 && r.data?.error) return `Hosting báo "${r.data.error}": khoá TRANSLATION_API_PURGE_SECRET trên Vercel KHÔNG TRÙNG purge_secret trong config.php.`;
+  if (r.status === 403 && r.data?.error) return `Hosting báo "${r.data.error}": khoá TRANSLATION_API_SERVER_SECRET (hoặc TRANSLATION_API_PURGE_SECRET nếu chưa tách khoá) trên Vercel KHÔNG TRÙNG server_secret/purge_secret trong cấu hình hosting.`;
   if (r.status === 403 || r.status === 406 || r.status === 429) return `Bị chặn (HTTP ${r.status}) trước khi tới API: tường lửa hosting / OneShield đang chặn máy chủ Vercel.`;
   if (r.status === 400 && /Thao tác không hợp lệ/.test(String(r.data?.error || ""))) return "API trên hosting là bản cũ: tải lên index.php và lib/health.php bản mới.";
   if (r.status >= 500) return `API trên hosting lỗi ${r.status}: ${r.data?.error || ""}. Xem tệp error_log trên hosting (thường do sai mật khẩu database hoặc chưa nhập schema.sql).`;
@@ -92,6 +92,7 @@ export default async function handler(req: CustomRequest, res: any) {
         HAS_ADMIN_KEYS: !!(process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY),
         HAS_MYSQL_URL: /^https:\/\//.test(String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "")),
         MYSQL_SECRET_OK: String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim().length >= 32,
+        MYSQL_SERVER_SECRET_SPLIT: String(process.env.TRANSLATION_API_SERVER_SECRET || "").trim().length >= 32,
         HAS_DEPLOY_HOOK: /^https:\/\/api\.vercel\.com\//.test(String(process.env.VERCEL_DEPLOY_HOOK_URL || "")),
       },
     };

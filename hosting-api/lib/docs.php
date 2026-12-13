@@ -149,6 +149,8 @@ function dx_proxy_config($data): array {
 
 function docs_handle(PDO $db, array $cfg, array $me, string $action, array $b): void {
   $db->exec("SET time_zone = '+00:00'");
+  // v11.18: giới hạn số lần ghi mỗi phút (tạo/sửa/xoá tài liệu, thư mục, chia sẻ, cài đặt)
+  if (!in_array($action, ['docsList', 'foldersAll', 'sharedList', 'docGet', 'settingGet'], true)) write_rate_check($db, $cfg, $me);
 
   switch ($action) {
     case 'docsList': {

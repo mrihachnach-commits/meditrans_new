@@ -38,7 +38,7 @@ Mở một tài liệu 300 trang: trước tốn 300 lượt đọc Firestore, n
 - cPanel → **MySQL Databases**: tạo database (ví dụ `abc_medtran`), tạo user với mật khẩu mạnh, **Add User To Database**
   với quyền **ALL PRIVILEGES**.
 - Mở **phpMyAdmin** → chọn database vừa tạo → tab **Nhập (Import)** → chọn tệp `hosting-api/schema.sql` → **Thực hiện**.
-  Sẽ có 15 bảng `mt_…`. (Đã nhập schema bản cũ rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
+  Sẽ có 17 bảng `mt_…`. (Đã nhập schema bản cũ rồi thì nhập lại `schema.sql` — chỉ tạo thêm bảng mới, không mất dữ liệu.)
 
 ### 3. Tải API lên hosting
 - Tải **toàn bộ nội dung** thư mục `hosting-api/` (gồm `index.php`, `lib/`, `cache/`, `.htaccess`, `config.sample.php`)
@@ -80,6 +80,27 @@ vẫn an toàn. Sau đó bấm **Cập nhật lên web**.
 **Lưu ý khi build:** khi đã bật MySQL, mỗi lần Vercel build sẽ đọc bài viết từ hosting. Nếu hosting không phản hồi, build **dừng lại**
 và Vercel giữ nguyên bản web đang chạy (không đăng trang thiếu bài). Cần build gấp khi hosting hỏng: thêm biến `SKIP_DB_POSTS=1`
 (chỉ dùng bài trong thư mục `content/`), build xong thì xoá biến.
+
+## Cập nhật lên v11.18
+
+1. Tải `hosting-api-v11.18.zip` → giải nén đè trong thư mục API (có thêm `lib/aiquota.php`, `lib/limits.php`).
+2. phpMyAdmin → Nhập lại `schema.sql` (thêm `mt_ai_usage`, `mt_storage` — tổng 17 bảng; không mất dữ liệu).
+3. **Tách khoá máy chủ (khuyên dùng):** tạo chuỗi ngẫu nhiên thứ hai ≥ 40 ký tự (khác `purge_secret`):
+   - cấu hình hosting: `'server_secret' => 'chuỗi-mới',`
+   - Vercel: biến `TRANSLATION_API_SERVER_SECRET` (Secret) = cùng chuỗi → Redeploy.
+   `purge_secret` / `TRANSLATION_API_PURGE_SECRET` giữ nguyên, chỉ dùng cho xoá dữ liệu.
+   Đặt `server_secret` ở hosting thì PHẢI đặt biến trên Vercel (nếu không, build báo 403).
+4. **Chuyển cấu hình ra ngoài thư mục web (khuyên dùng):** File Manager → đổi tên `config.php` thành `medtran-config.php`
+   và **di chuyển lên thư mục cha** của thư mục API (ví dụ API ở `/home/abc/api.medtran.top/` → tệp ở
+   `/home/abc/medtran-config.php`). API tự tìm ở đó trước. Mở `https://api.medtran.top/index.php` thấy `"db":true` là được.
+5. Trong cấu hình hosting: **xoá** hai dòng `http://localhost:3000`, `http://localhost:5173` khỏi `allowed_origins`;
+   thêm (tuỳ chỉnh được):
+   ```php
+   'storage_quota_mb'  => [1 => 50, 2 => 500, 3 => 2000, 4 => 0, 5 => 0],  // MB mỗi tài khoản theo Level, 0 = không giới hạn
+   'writes_per_minute' => 120,
+   ```
+   (không thêm thì dùng đúng các giá trị này).
+6. Trang quản trị → Kiểm tra hệ thống → mục MySQL không còn cảnh báo cấu hình.
 
 ## Bảo mật (đã có sẵn trong API)
 - Mỗi yêu cầu phải kèm token đăng nhập Firebase; API kiểm tra chữ ký bằng khoá công khai của Google.

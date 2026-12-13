@@ -30,8 +30,13 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
-$cfgFile = __DIR__ . '/config.php';
-if (!is_file($cfgFile)) { http_response_code(500); echo json_encode(['error' => 'Chưa có config.php (sao chép từ config.sample.php).']); exit; }
+// v11.18: ưu tiên tệp cấu hình NẰM NGOÀI thư mục web (không ai tải được kể cả khi máy chủ cấu hình sai):
+//   1) đường dẫn trong biến môi trường MEDTRAN_CONFIG; 2) ../medtran-config.php (thư mục cha của thư mục API); 3) config.php cạnh index.php
+$cfgFile = '';
+foreach ([getenv('MEDTRAN_CONFIG') ?: '', dirname(__DIR__) . '/medtran-config.php', __DIR__ . '/config.php'] as $cand) {
+  if ($cand !== '' && is_file($cand)) { $cfgFile = $cand; break; }
+}
+if ($cfgFile === '') { http_response_code(500); echo json_encode(['error' => 'Chưa có config.php (sao chép từ config.sample.php).']); exit; }
 $cfg = require $cfgFile;
 
 // ---- CORS: chỉ trang MedTran được gọi ----
@@ -40,7 +45,7 @@ if ($origin !== '') {
   if (!in_array($origin, $cfg['allowed_origins'], true)) { http_response_code(403); echo json_encode(['error' => 'Nguồn gọi không được phép.']); exit; }
   header('Access-Control-Allow-Origin: ' . $origin);
   header('Vary: Origin');
-  header('Access-Control-Allow-Headers: Authorization, Content-Type');
+  header('Access-Control-Allow-Headers: Authorization, Content-Type, X-Firebase-AppCheck');
   header('Access-Control-Allow-Methods: POST, OPTIONS');
   header('Access-Control-Max-Age: 86400');
 }
@@ -68,9 +73,14 @@ function text_arg(array $b, string $k, int $maxBytes): string {
   return $v;
 }
 
-/** Yêu cầu từ máy chủ Vercel: header X-Purge-Secret phải khớp purge_secret (≥ 32 ký tự). */
-function require_server_secret(array $cfg): void {
-  $secret = (string)($cfg['purge_secret'] ?? '');
+/**
+ * Yêu cầu từ máy chủ Vercel: header X-Purge-Secret phải khớp khoá (≥ 32 ký tự).
+ * v11.18: hai khoá riêng — 'purge' (xoá dữ liệu: purgeUser/purgeAll) dùng purge_secret; mọi thao tác khác (bài viết,
+ * kiểm tra hệ thống, hạn mức AI) dùng server_secret. Chưa đặt server_secret → dùng chung purge_secret như bản cũ.
+ */
+function require_server_secret(array $cfg, string $kind = 'server'): void {
+  $secret = $kind === 'purge' ? (string)($cfg['purge_secret'] ?? '')
+    : (string)(($cfg['server_secret'] ?? '') !== '' ? $cfg['server_secret'] : ($cfg['purge_secret'] ?? ''));
   $given = (string)($_SERVER['HTTP_X_PURGE_SECRET'] ?? '');
   if (strlen($secret) < 32 || !hash_equals($secret, $given)) throw new ApiError(403, 'Không có quyền.');
 }
@@ -109,6 +119,12 @@ try {
   if ($action === 'health' || ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') respond(200, ['ok' => true, 'db' => (int)$db->query('SELECT 1')->fetchColumn() === 1]);
 
   // ---- Yêu cầu từ máy chủ Vercel ----
+  if (in_array($action, ['site.aiAcquire', 'site.aiRelease', 'site.aiUsage'], true)) {
+    require_server_secret($cfg);
+    require __DIR__ . '/lib/aiquota.php';
+    aiquota_handle($db, $action, $body); // luôn trả lời và thoát
+  }
+
   if (in_array($action, ['site.logError', 'site.diag', 'site.fix'], true)) {
     require_server_secret($cfg);
     require_once __DIR__ . '/lib/health.php';
@@ -122,18 +138,18 @@ try {
   }
 
   if ($action === 'purgeUser' || $action === 'purgeAll') {
-    require_server_secret($cfg);
+    require_server_secret($cfg, 'purge');
     $counts = [];
     if ($action === 'purgeUser') {
       $uid = str_arg($body, 'uid');
       foreach (['mt_pages' => 'owner_id', 'mt_summaries' => 'owner_id', 'mt_cloud_slots' => 'uid', 'mt_daily_usage' => 'uid', 'mt_profile_cache' => 'uid', 'mt_access_cache' => 'uid',
-                'mt_documents' => 'owner_id', 'mt_folders' => 'owner_id', 'mt_doc_shares' => 'owner_id', 'mt_settings' => 'uid'] as $t => $col) {
+                'mt_documents' => 'owner_id', 'mt_folders' => 'owner_id', 'mt_doc_shares' => 'owner_id', 'mt_settings' => 'uid', 'mt_ai_usage' => 'uid', 'mt_storage' => 'uid'] as $t => $col) {
         $st = $db->prepare("DELETE FROM $t WHERE $col = ?"); $st->execute([$uid]); $counts[$t] = $st->rowCount();
       }
       $db->prepare('DELETE FROM mt_access_cache WHERE owner_id = ?')->execute([$uid]);
     } else {
       foreach (['mt_pages', 'mt_summaries', 'mt_cloud_slots', 'mt_daily_usage', 'mt_profile_cache', 'mt_access_cache',
-                'mt_documents', 'mt_folders', 'mt_doc_shares', 'mt_settings'] as $t) {
+                'mt_documents', 'mt_folders', 'mt_doc_shares', 'mt_settings', 'mt_ai_usage', 'mt_storage'] as $t) {
         $counts[$t] = (int)$db->exec("DELETE FROM $t");
       }
     }
@@ -142,6 +158,16 @@ try {
 
   // ---- Yêu cầu từ trình duyệt (cần đăng nhập) ----
   $me = caller_context($db, $cfg);
+  require_once __DIR__ . '/lib/limits.php';
+
+  // v11.18: quản trị (Level 4+) vừa đổi Level / vai trò / khoá tài khoản → bỏ bộ đệm quyền của tài khoản đó ngay
+  if ($action === 'clearUserCache') {
+    if ($me['level'] < 4) throw new ApiError(403, 'Không có quyền.');
+    $target = str_arg($body, 'uid');
+    $db->prepare('DELETE FROM mt_profile_cache WHERE uid = ?')->execute([$target]);
+    $db->prepare('DELETE FROM mt_access_cache WHERE uid = ?')->execute([$target]);
+    respond(200, ['ok' => true]);
+  }
 
   // v11.16: trình duyệt báo lỗi Firebase / MySQL / đồng bộ cho mục "Kiểm tra hệ thống"
   if ($action === 'logError') {
@@ -159,17 +185,17 @@ try {
     case 'load': {
       $owner = str_arg($body, 'ownerId'); $docId = str_arg($body, 'docId');
       if (!can_read_doc($db, $cfg, $me, $owner, $docId)) throw new ApiError(403, 'Bạn không có quyền xem tài liệu này.');
-      $st = $db->prepare('SELECT kind, page, content, status FROM mt_pages WHERE owner_id = ? AND doc_id = ?');
+      $st = $db->prepare('SELECT kind, page, content, status, UNIX_TIMESTAMP(updated_at) AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ?');
       $st->execute([$owner, $docId]);
-      $pages = new stdClass(); $layout = new stdClass();
+      $pages = new stdClass(); $layout = new stdClass(); $versions = new stdClass();
       foreach ($st as $r) {
-        if ($r['kind'] === 'layout') $layout->{$r['page']} = $r['content'];
-        else $pages->{$r['page']} = ['content' => $r['content'], 'status' => $r['status']];
+        if ($r['kind'] === 'layout') { $layout->{$r['page']} = $r['content']; $versions->{'layout/' . $r['page']} = (int)$r['ts']; }
+        else { $pages->{$r['page']} = ['content' => $r['content'], 'status' => $r['status'], 'v' => (int)$r['ts']]; $versions->{'text/' . $r['page']} = (int)$r['ts']; }
       }
       $st = $db->prepare('SELECT id, content, type, range_label, created_at FROM mt_summaries WHERE owner_id = ? AND doc_id = ? ORDER BY id');
       $st->execute([$owner, $docId]);
       $summaries = array_map(fn($r) => ['id' => (int)$r['id'], 'content' => $r['content'], 'type' => $r['type'], 'range' => $r['range_label'], 'createdAt' => $r['created_at']], $st->fetchAll());
-      respond(200, ['pages' => $pages, 'layout' => $layout, 'summaries' => $summaries]);
+      respond(200, ['pages' => $pages, 'layout' => $layout, 'summaries' => $summaries, 'versions' => $versions]);
     }
 
     case 'savePage':
@@ -179,11 +205,26 @@ try {
       $isLayout = $action === 'saveLayout';
       $content = text_arg($body, 'content', (int)$cfg[$isLayout ? 'max_layout_bytes' : 'max_text_bytes']);
       if ($isLayout && !is_array(json_decode($content, true))) throw new ApiError(400, 'Bản dịch giữ định dạng không hợp lệ.');
+      write_rate_check($db, $cfg, $me);
+      $kind = $isLayout ? 'layout' : 'text';
+      // v11.18: phiên bản trang hiện có (dung lượng cũ + thời điểm sửa) — chống ghi đè bản mới hơn từ máy khác
+      $st = $db->prepare('SELECT LENGTH(content) AS len, UNIX_TIMESTAMP(updated_at) AS ts FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
+      $st->execute([$owner, $docId, $kind, $page]);
+      $old = $st->fetch() ?: null;
+      $base = $body['baseVersion'] ?? null;
+      if ($old && is_int($base) && $base >= 0 && (int)$old['ts'] > $base) {
+        respond(409, ['error' => "Trang $page đã được lưu từ máy khác sau khi bạn mở tài liệu. Tải lại tài liệu để xem bản mới nhất trước khi lưu đè.", 'conflict' => true, 'serverVersion' => (int)$old['ts']]);
+      }
+      $delta = strlen($content) - ($old ? (int)$old['len'] : 0);
+      storage_check($db, $cfg, $me, $owner, $delta);
       if (!reserve_slot($db, $cfg, $me, $owner, $docId, $page)) respond(200, ['saved' => false, 'reason' => 'LEVEL1_LIMIT', 'limit' => (int)$cfg['level1_cloud_pages']]);
       $db->prepare('INSERT INTO mt_pages (owner_id, doc_id, kind, page, content, status) VALUES (?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE content = VALUES(content), status = VALUES(status)')
-         ->execute([$owner, $docId, $isLayout ? 'layout' : 'text', $page, $content, 'success']);
-      respond(200, ['saved' => true]);
+                    ON DUPLICATE KEY UPDATE content = VALUES(content), status = VALUES(status), updated_at = CURRENT_TIMESTAMP')
+         ->execute([$owner, $docId, $kind, $page, $content, 'success']);
+      storage_bytes($db, $owner); storage_add($db, $owner, $delta);
+      $st = $db->prepare('SELECT UNIX_TIMESTAMP(updated_at) FROM mt_pages WHERE owner_id = ? AND doc_id = ? AND kind = ? AND page = ?');
+      $st->execute([$owner, $docId, $kind, $page]);
+      respond(200, ['saved' => true, 'version' => (int)$st->fetchColumn()]);
     }
 
     case 'saveSummary': {
@@ -192,6 +233,9 @@ try {
       $content = text_arg($body, 'content', (int)$cfg['max_summary_bytes']);
       $type = in_array($body['type'] ?? '', ['page', 'chapter', 'document'], true) ? $body['type'] : 'page';
       $range = preg_match('/^[0-9\-]{1,32}$/', (string)($body['range'] ?? '')) ? (string)$body['range'] : '';
+      write_rate_check($db, $cfg, $me);
+      storage_check($db, $cfg, $me, $owner, strlen($content));
+      storage_bytes($db, $owner); storage_add($db, $owner, strlen($content));
       $db->prepare('INSERT INTO mt_summaries (owner_id, doc_id, content, type, range_label) VALUES (?, ?, ?, ?, ?)')
          ->execute([$owner, $docId, $content, $type, $range]);
       respond(200, ['saved' => true, 'id' => (int)$db->lastInsertId()]);
@@ -208,6 +252,10 @@ try {
       if (!can_read_doc($db, $cfg, $me, $srcOwner, $srcDoc)) throw new ApiError(403, 'Bạn không có quyền xem tài liệu gốc.');
       $dst = $me['uid'];
       $copied = 0;
+      write_rate_check($db, $cfg, $me);
+      $st = $db->prepare('SELECT (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM mt_pages WHERE owner_id = ? AND doc_id = ?) + (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM mt_summaries WHERE owner_id = ? AND doc_id = ?)');
+      $st->execute([$srcOwner, $srcDoc, $srcOwner, $srcDoc]);
+      storage_check($db, $cfg, $me, $dst, (int)$st->fetchColumn());
       if ($me['level'] >= 2) {
         $st = $db->prepare('INSERT INTO mt_pages (owner_id, doc_id, kind, page, content, status)
                             SELECT ?, ?, kind, page, content, status FROM mt_pages WHERE owner_id = ? AND doc_id = ?
@@ -229,6 +277,7 @@ try {
       $db->prepare('INSERT INTO mt_summaries (owner_id, doc_id, content, type, range_label)
                     SELECT ?, ?, content, type, range_label FROM mt_summaries WHERE owner_id = ? AND doc_id = ?')
          ->execute([$dst, $dstDoc, $srcOwner, $srcDoc]);
+      storage_forget($db, $dst);
       respond(200, ['copied' => $copied]);
     }
 
@@ -242,6 +291,7 @@ try {
       // v11.15: xoá luôn hồ sơ tài liệu và danh sách chia sẻ
       $db->prepare('DELETE FROM mt_doc_shares WHERE doc_id = ? AND owner_id = ?')->execute([$docId, $owner]);
       $db->prepare('DELETE FROM mt_documents WHERE id = ? AND owner_id = ?')->execute([$docId, $owner]);
+      storage_forget($db, $owner);
       // Suất lưu online Level 1 KHÔNG trả lại khi xoá (giống bản Firebase) — tránh xoá/lưu lại để vượt giới hạn
       respond(200, ['deleted' => $n]);
     }

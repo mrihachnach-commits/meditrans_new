@@ -101,7 +101,7 @@ function renderMarkdown(md) {
 let siteData = null;
 {
   const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
-  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  const secret = String(process.env.TRANSLATION_API_SERVER_SECRET || process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
   if (/^https:\/\//.test(url) && secret.length >= 32 && process.env.SKIP_DB_POSTS !== "1") {
     let lastErr = "";
     for (let i = 0; i < 3 && !siteData; i++) {
@@ -118,7 +118,7 @@ let siteData = null;
           let why = `HTTP ${r.status}`;
           let msg = "";
           try { msg = String(JSON.parse(text)?.error || ""); } catch { /* không phải JSON */ }
-          if (r.status === 403 && msg) why += ` — API báo "${msg}": TRANSLATION_API_PURGE_SECRET trên Vercel phải TRÙNG purge_secret trong config.php trên hosting (≥ 32 ký tự)`;
+          if (r.status === 403 && msg) why += ` — API báo "${msg}": TRANSLATION_API_SERVER_SECRET (hoặc TRANSLATION_API_PURGE_SECRET nếu chưa tách khoá) trên Vercel phải TRÙNG server_secret/purge_secret trên hosting (≥ 32 ký tự)`;
           else if (r.status === 403 || r.status === 406 || r.status === 429) why += " — trang trả về không phải của API MedTran: tường lửa hosting / OneShield đang chặn máy chủ Vercel (ở nước ngoài)";
           else if (msg) why += ` — ${msg}`;
           lastErr = why;
@@ -127,6 +127,18 @@ let siteData = null;
         }
         siteData = await r.json();
       } catch (e) { lastErr = e?.message || String(e); await new Promise((ok) => setTimeout(ok, 2000)); }
+    }
+    if (!siteData && process.env.NO_SNAPSHOT_FALLBACK !== "1") {
+      // v11.18: hosting không phản hồi → dùng bản sao dữ liệu của web ĐANG CHẠY (tạo ở lần build trước) để vẫn deploy được
+      // mã mới mà không mất bài viết. Chỉ là dữ liệu đã công khai: bài đã đăng, trang, tác giả, bình luận đã duyệt.
+      try {
+        const r = await fetch(`${SITE}/bai-viet/_du-lieu-trang.json`, { redirect: "follow", signal: AbortSignal.timeout(15_000) });
+        const j = r.ok ? await r.json() : null;
+        if (j && Array.isArray(j.posts)) {
+          siteData = j;
+          console.warn(`[build-site] ⚠ Không đọc được MySQL (${lastErr}) → dùng bản sao dữ liệu của web đang chạy (tạo lúc ${j.generatedAt || "?"}). Bài/bình luận mới sau thời điểm đó chưa có cho tới lần build sau.`);
+        }
+      } catch (e) { lastErr += ` · bản sao: ${e?.message || e}`; }
     }
     if (!siteData) {
       console.error(`[build-site] Không đọc được dữ liệu trang web từ MySQL (${lastErr}). Dừng build để không đăng trang thiếu bài.`);
@@ -252,7 +264,7 @@ function head({ title, description, url, type = "website", extra = "", ld, robot
 <link rel="canonical" href="${url}" />
 <link rel="alternate" hreflang="vi-VN" href="${url}" />
 <link rel="alternate" type="application/rss+xml" title="Bài viết MedTran" href="${SITE}/bai-viet/rss.xml" />
-<meta name="theme-color" content="#16286b" />
+<meta name="theme-color" content="#2642a8" />
 <meta property="og:type" content="${type}" />
 <meta property="og:site_name" content="MedTran" />
 <meta property="og:locale" content="vi_VN" />
@@ -658,6 +670,22 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><cha
 </urlset>
 `);
   console.log(`[build-site] ${posts.length} bài viết, ${pages.size} trang, ${usedAuthors.length} tác giả, sitemap ${urls.length} URL.`);
+  // v11.18: bản sao dữ liệu ĐÃ CÔNG KHAI (bài đã đăng, trang, tác giả, bình luận đã duyệt) — lần build sau dùng khi hosting
+  // không phản hồi. Không chứa bản nháp, bài đã ẩn, bình luận chờ duyệt, tin nhắn liên hệ.
+  try {
+    const pub = (dbPosts || []).filter((x) => x && x.deleted !== true && x.draft !== true)
+      .map((x) => { const o = { ...x }; delete o.updatedBy; delete o.updatedByEmail; for (const k of Object.keys(o)) if (o[k]?.toDate) o[k] = o[k].toDate().toISOString(); return o; });
+    const snap = {
+      generatedAt: new Date().toISOString(),
+      posts: pub,
+      pages: (dbPages || []).map((x) => ({ id: x.id, title: x.title, description: x.description, body: x.body, updatedAt: isoOf(x.updatedAt) })),
+      meta: { authors: { list: dbAuthors || [] } },
+      comments: (dbComments || []).filter((c) => c && (c.status === undefined || c.status === "approved"))
+        .map((c) => ({ id: String(c.id), slug: c.slug, name: c.name, content: c.content, reply: c.reply || "", createdAt: isoOf(c.createdAt) })),
+    };
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, "_du-lieu-trang.json"), JSON.stringify(snap));
+  } catch (e) { console.warn("[build-site] Không ghi được bản sao dữ liệu:", e?.message || e); }
 }
 
 // ---------- 3 bài mới nhất trên trang chủ ----------

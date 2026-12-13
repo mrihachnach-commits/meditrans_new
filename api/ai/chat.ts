@@ -6,7 +6,7 @@ import { capsFor } from "../../src/services/levels.js";
 import { resolveSystemKeyBaseUrl } from "../_providers.js";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { isSafeBaseUrl } from "../_safeUrl.js";
-import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, AI_MAX_CONCURRENT } from "../_aiQuota.js";
+import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, usageOnAbort, AI_MAX_CONCURRENT } from "../_aiQuota.js";
 
 let roundRobinCounter = 0;
 
@@ -353,7 +353,11 @@ export default async function handler(req: any, res: any) {
           while (true) {
             if (abortController.signal.aborted) {
               await reader.cancel().catch(() => {});
-              break;
+              // v11.17: người dùng ngắt giữa chừng → tính đủ phần đã đặt chỗ (nhà cung cấp vẫn tính tiền phần đã sinh)
+              usage = usageOnAbort(est, streamUsage);
+              await releaseOnce();
+              if (!res.writableEnded) res.end();
+              return;
             }
             const { done, value } = await reader.read();
             if (done) break;
@@ -376,6 +380,8 @@ export default async function handler(req: any, res: any) {
     } catch (fetchErr: any) {
       if (fetchErr.name === 'AbortError' || abortController.signal.aborted) {
         console.log('[api/ai/chat] Client closed request.');
+        // v11.17: yêu cầu đã gửi tới nhà cung cấp → vẫn tính vào hạn mức (trước đây usage = null → chỉ trừ phần đầu vào)
+        usage = usageOnAbort(est, usage);
         if (!res.headersSent) res.status(499).end();
         else if (!res.writableEnded) res.end();
         return;

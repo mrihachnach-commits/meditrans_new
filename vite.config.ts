@@ -25,7 +25,7 @@ export default defineConfig(({mode}) => {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
             if (id.includes('/pdfjs-dist/')) return 'vendor-pdfjs';
-            if (id.includes('/docx/') || id.includes('/file-saver/')) return 'vendor-docx';
+            if (id.includes('/docx/')) return 'vendor-docx';
             if (id.includes('/react-markdown/') || id.includes('/remark') || id.includes('/rehype') || id.includes('/micromark') || id.includes('/mdast') || id.includes('/hast') || id.includes('/unified/')) return 'vendor-markdown';
             if (id.includes('/@google/genai/')) return 'vendor-genai';
             if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';

@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 const HEALTH_KINDS = ['firestore', 'quota', 'permission', 'http500', 'mysql', 'sync', 'auth', 'other'];
 const HEALTH_TABLES = ['mt_pages', 'mt_summaries', 'mt_cloud_slots', 'mt_daily_usage', 'mt_profile_cache', 'mt_access_cache',
-  'mt_site_docs', 'mt_comments', 'mt_contact_messages', 'mt_rate_limits', 'mt_documents', 'mt_folders', 'mt_doc_shares', 'mt_settings', 'mt_error_log'];
+  'mt_site_docs', 'mt_comments', 'mt_contact_messages', 'mt_rate_limits', 'mt_documents', 'mt_folders', 'mt_doc_shares', 'mt_settings', 'mt_error_log', 'mt_ai_usage', 'mt_storage'];
 
 function hl_now(): string { return (new DateTime('now', new DateTimeZone('UTC')))->format('Y-m-d H:i:s.v'); }
 function hl_iso(?string $dt): ?string {
@@ -118,6 +118,10 @@ function health_site(PDO $db, array $cfg, string $action, array $b): void {
   $warn = [];
   if (!in_array('https://www.medtran.top', $cfg['allowed_origins'] ?? [], true)) $warn[] = 'allowed_origins chưa có https://www.medtran.top';
   if (strlen((string)($cfg['purge_secret'] ?? '')) < 40) $warn[] = 'purge_secret nên dài ≥ 40 ký tự (hiện ' . strlen((string)($cfg['purge_secret'] ?? '')) . ')';
+  foreach (($cfg['allowed_origins'] ?? []) as $o) if (stripos((string)$o, 'localhost') !== false || stripos((string)$o, '127.0.0.1') !== false) { $warn[] = "allowed_origins còn $o — gỡ trên hosting thật"; }
+  if (((string)($cfg['server_secret'] ?? '')) === '') $warn[] = 'Chưa đặt server_secret riêng (đang dùng chung purge_secret cho mọi thao tác máy chủ)';
+  elseif (hash_equals((string)$cfg['server_secret'], (string)($cfg['purge_secret'] ?? ''))) $warn[] = 'server_secret đang trùng purge_secret — nên dùng hai chuỗi khác nhau';
+  if (basename((string)($GLOBALS['cfgFile'] ?? '')) === 'config.php') $warn[] = 'Tệp cấu hình đang nằm trong thư mục web — nên chuyển thành ../medtran-config.php';
   if (version_compare(PHP_VERSION, '8.1.0', '<')) $warn[] = 'PHP cần 8.1 trở lên';
   $out['configWarnings'] = $warn;
 

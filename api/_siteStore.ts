@@ -40,7 +40,7 @@ export class SiteStoreError extends Error {
 
 export function mysqlSiteConfig(): { url: string; secret: string } | null {
   const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
-  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  const secret = String(process.env.TRANSLATION_API_SERVER_SECRET || process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
   return /^https:\/\//.test(url) && secret.length >= 32 ? { url, secret } : null;
 }
 

@@ -267,7 +267,7 @@ export const isFirebaseQuotaError = (e) => {
 };
 export const reportServerError = async (info) => {
   const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
-  const secret = String(process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
+  const secret = String(process.env.TRANSLATION_API_SERVER_SECRET || process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
   if (!/^https:\/\//.test(url) || secret.length < 32) return;
   try {
     await fetch(url, {

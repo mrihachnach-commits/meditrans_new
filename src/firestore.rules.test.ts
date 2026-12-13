@@ -164,58 +164,23 @@ describe('Firestore Security Rules', () => {
     }));
   });
 
-  it('Payload 14: Allow Level 2 owner to read/write own proxyEngine settings and deny peer access', async () => {
+  it('Payload 14 (v11.18): Level 2 owner reads own proxyEngine settings; client writes are closed (MySQL); peer denied', async () => {
     const userId = 'lvl2user';
     const peerId = 'peerlvl2';
     const ownerCtx = testEnv.authenticatedContext(userId, { email: 'lvl2@test.com', email_verified: true });
     const peerCtx = testEnv.authenticatedContext(peerId, { email: 'peer@test.com', email_verified: true });
-
+    const cfg = { provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', modelNormal: 'openai/gpt-4.1-mini', modelDeep: '', modelLayout: '', modelOcr: '', modelReview: '', maxConcurrent: 8 };
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'users', userId), {
-        uid: userId,
-        email: 'lvl2@test.com',
-        role: 'user',
-        level: 2,
-        levelExpiresAt: null,
-        isBlocked: false
-      });
-      await setDoc(doc(ctx.firestore(), 'users', peerId), {
-        uid: peerId,
-        email: 'peer@test.com',
-        role: 'user',
-        level: 2,
-        levelExpiresAt: null,
-        isBlocked: false
-      });
+      await setDoc(doc(ctx.firestore(), 'users', userId), { uid: userId, email: 'lvl2@test.com', role: 'user', level: 2, levelExpiresAt: null, isBlocked: false });
+      await setDoc(doc(ctx.firestore(), 'users', peerId), { uid: peerId, email: 'peer@test.com', role: 'user', level: 2, levelExpiresAt: null, isBlocked: false });
+      await setDoc(doc(ctx.firestore(), 'users', userId, 'settings', 'proxyEngine'), cfg);
     });
-
     const ownerSettingsDoc = doc(ownerCtx.firestore(), 'users', userId, 'settings', 'proxyEngine');
-    await assertSucceeds(setDoc(ownerSettingsDoc, {
-      provider: 'openrouter',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      modelNormal: 'openai/gpt-4.1-mini',
-      modelDeep: '',
-      modelLayout: '',
-      modelOcr: '',
-      modelReview: '',
-      maxConcurrent: 8,
-      updatedAt: serverTimestamp()
-    }));
     await assertSucceeds(getDoc(ownerSettingsDoc));
-
+    await assertFails(setDoc(ownerSettingsDoc, { ...cfg, updatedAt: serverTimestamp() }));
     const peerAccessDoc = doc(peerCtx.firestore(), 'users', userId, 'settings', 'proxyEngine');
     await assertFails(getDoc(peerAccessDoc));
-    await assertFails(setDoc(peerAccessDoc, {
-      provider: 'shopaikey',
-      baseUrl: 'https://api.shopaikey.com/v1',
-      modelNormal: '',
-      modelDeep: '',
-      modelLayout: '',
-      modelOcr: '',
-      modelReview: '',
-      maxConcurrent: 6,
-      updatedAt: serverTimestamp()
-    }));
+    await assertFails(setDoc(peerAccessDoc, { ...cfg, updatedAt: serverTimestamp() }));
   });
 
   it('Deny self-created profile with level 3 / levelExpiresAt / planId', async () => {
@@ -286,51 +251,42 @@ describe('Firestore Security Rules', () => {
     await assertFails(updateDoc(doc(db, 'users', 'mem2'), { role: 'admin' }));
   });
 
-  it('Level 1 daily counters can only go up within the same day', async () => {
+  it('v11.18: client cannot write migrated branches (daily counters, Level 1 quota, documents, folders, pages) — closes the Firestore quota-exhaustion loop', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'users', 'm3'), { uid: 'm3', email: 'm3@test.com', role: 'user' });
+      await setDoc(doc(ctx.firestore(), 'users', 'm3'), { uid: 'm3', email: 'm3@test.com', role: 'user', level: 2, levelExpiresAt: null });
       await setDoc(doc(ctx.firestore(), 'users', 'm3', 'dailyUsage', '2026-12-12'), { date: '2026-12-12', normal: 50, layout: 10, summary: 5 });
+      await setDoc(doc(ctx.firestore(), 'users/m3/documents/old'), { name: 'old.pdf', ownerId: 'm3', downloadUrl: '', createdAt: 'x' });
+      await setDoc(doc(ctx.firestore(), 'users/m3/documents/old/pages/1'), { content: 'cũ', status: 'success', updatedAt: 'x' });
     });
     const db = testEnv.authenticatedContext('m3', { email: 'm3@test.com', email_verified: true }).firestore();
-    const ref = doc(db, 'users', 'm3', 'dailyUsage', '2026-12-12');
-    await assertSucceeds(setDoc(ref, { date: '2026-12-12', normal: 51, layout: 10, summary: 5 }));
-    await assertFails(setDoc(ref, { date: '2026-12-12', normal: 0, layout: 0, summary: 0 }));
-    // Đổi trường date để lách cũng bị chặn
-    await assertFails(setDoc(ref, { date: 'x', normal: 0 }));
-  });
-
-  it('Level 1 can save cloud translations for at most 5 pages per account', async () => {
-    await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'users', 'l1'), { uid: 'l1', email: 'l1@test.com', role: 'user', level: 1 });
-      await setDoc(doc(ctx.firestore(), 'users', 'l2'), { uid: 'l2', email: 'l2@test.com', role: 'user', level: 2, levelExpiresAt: null });
-    });
     const page = { content: 'x', status: 'success', updatedAt: serverTimestamp() };
-    const db1 = testEnv.authenticatedContext('l1', { email: 'l1@test.com', email_verified: true }).firestore();
-    const quota = doc(db1, 'users/l1/cloudQuota/pages');
-    // chưa có suất → không lưu được
-    await assertFails(setDoc(doc(db1, 'users/l1/documents/d1/pages', '3'), page));
-    await assertSucceeds(setDoc(quota, { pages: ['d1/3', 'd1/7', 'd2/1', 'd2/2', 'd3/9'] }));
-    await assertSucceeds(setDoc(doc(db1, 'users/l1/documents/d1/pages', '3'), page));
-    await assertSucceeds(setDoc(doc(db1, 'users/l1/documents/d1/pages', 'layout-7~1'), page));
-    await assertFails(setDoc(doc(db1, 'users/l1/documents/d1/pages', '8'), page));
-    // không thêm được suất thứ 6, không xoá bớt để lấy suất mới
-    await assertFails(setDoc(quota, { pages: ['d1/3', 'd1/7', 'd2/1', 'd2/2', 'd3/9', 'd1/8'] }));
-    await assertFails(setDoc(quota, { pages: ['d1/8'] }));
-    const db2 = testEnv.authenticatedContext('l2', { email: 'l2@test.com', email_verified: true }).firestore();
-    await assertSucceeds(setDoc(doc(db2, 'users/l2/documents/d1/pages', '250'), page));
+    await assertFails(setDoc(doc(db, 'users', 'm3', 'dailyUsage', '2026-12-12'), { date: '2026-12-12', normal: 51, layout: 10, summary: 5 }));
+    await assertFails(setDoc(doc(db, 'users', 'm3', 'dailyUsage', '2026-12-13'), { date: '2026-12-13', normal: 1 }));
+    await assertFails(setDoc(doc(db, 'users/m3/cloudQuota/pages'), { pages: ['d1/3'] }));
+    await assertFails(setDoc(doc(db, 'users/m3/folders/f1'), { name: 'A', parentId: null, createdAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(db, 'users/m3/documents/d1'), { name: 'a.pdf', ownerId: 'm3', downloadUrl: '', createdAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(db, 'users/m3/documents/old/pages', '2'), page));
+    await assertFails(setDoc(doc(db, 'users/m3/documents/old/layoutPages', '2'), { pairs: [], updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(db, 'users/m3/documents/old/summaries/s1'), { content: 'x', type: 'page', createdAt: serverTimestamp() }));
+    // Dữ liệu cũ vẫn đọc và xoá được
+    await assertSucceeds(getDoc(doc(db, 'users/m3/documents/old/pages/1')));
+    await assertSucceeds(getDoc(doc(db, 'users', 'm3', 'dailyUsage', '2026-12-12')));
+    await assertSucceeds(deleteDoc(doc(db, 'users/m3/documents/old/pages/1')));
+    await assertSucceeds(deleteDoc(doc(db, 'users/m3/documents/old')));
   });
 
   it('v11.8: levelExpiresAt must be a timestamp — legacy/forged strings do not grant Level 2', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore(), 'users', 'ls'), { uid: 'ls', email: 'ls@test.com', role: 'user', level: 2, levelExpiresAt: 'not-a-date-at-all' });
-      await setDoc(doc(ctx.firestore(), 'users', 'lp'), { uid: 'lp', email: 'lp@test.com', role: 'user', level: 2, levelExpiresAt: Timestamp.fromDate(new Date(Date.now() - 86400000)) });
-      await setDoc(doc(ctx.firestore(), 'users', 'lf'), { uid: 'lf', email: 'lf@test.com', role: 'user', level: 2, levelExpiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)) });
+      for (const [uid, exp] of [['ls', 'not-a-date-at-all'], ['lp', Timestamp.fromDate(new Date(Date.now() - 86400000))], ['lf', Timestamp.fromDate(new Date(Date.now() + 86400000))]] as const) {
+        await setDoc(doc(ctx.firestore(), 'users', uid), { uid, email: `${uid}@test.com`, role: 'user', level: 2, levelExpiresAt: exp });
+        await setDoc(doc(ctx.firestore(), 'users', uid, 'settings', 'proxyEngine'), { provider: 'x', baseUrl: '', maxConcurrent: 1 });
+      }
     });
-    const page = { content: 'x', status: 'success', updatedAt: serverTimestamp() };
+    // Quyền Level 2 thể hiện qua việc đọc cấu hình máy dịch (chỉ Level 2+ đọc được)
     for (const [uid, ok] of [['ls', false], ['lp', false], ['lf', true]] as const) {
       const db = testEnv.authenticatedContext(uid, { email: `${uid}@test.com`, email_verified: true }).firestore();
-      const w = setDoc(doc(db, `users/${uid}/documents/d1/pages`, '99'), page);
-      if (ok) await assertSucceeds(w); else await assertFails(w);
+      const r = getDoc(doc(db, 'users', uid, 'settings', 'proxyEngine'));
+      if (ok) await assertSucceeds(r); else await assertFails(r);
     }
   });
 

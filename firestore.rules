@@ -208,6 +208,15 @@ service cloud.firestore {
              (data.get('parentId', null) == null || isValidId(data.parentId));
     }
 
+    // v11.18: CÔNG TẮC dữ liệu cũ trên Firestore. Tài liệu, thư mục, bản dịch, tóm tắt, cài đặt máy dịch, suất Level 1,
+    // bộ đếm trang/ngày đã chuyển sang MySQL (hosting) → trình duyệt KHÔNG được tạo/sửa các nhánh này nữa (vẫn đọc và xoá
+    // được dữ liệu cũ). Mục đích: một tài khoản không thể ghi vòng lặp làm cả dự án hết 20.000 lượt ghi/ngày của gói Spark.
+    // Quản trị viên (Level 5) và máy chủ (Admin SDK) không bị ảnh hưởng.
+    // Quay lại lưu trên Firestore (gỡ VITE_TRANSLATION_API_URL) → đổi thành `return true;` rồi Publish rules.
+    function legacyWritesOpen() {
+      return false;
+    }
+
     function isValidApiKey(data) {
       return data.keys().hasAll(['ownerId', 'name', 'value', 'engine', 'createdAt']) &&
              data.ownerId is string &&
@@ -304,18 +313,18 @@ service cloud.firestore {
       match /settings/{settingId} {
         allow get: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
         allow list: if false;
-        allow create: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
-        allow update: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
+        allow create: if legacyWritesOpen() && isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
+        allow update: if legacyWritesOpen() && isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId) && isValidProxyEngineConfig(incoming());
         allow delete: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
       }
 
       // Suất lưu online của Level 1: chỉ được THÊM (không xoá/đặt lại), tối đa 5 trang cho cả tài khoản
       match /cloudQuota/{qid} {
         allow read: if isOwner(userId) || isStaff();
-        allow create: if isOwner(userId) && qid == 'pages' &&
+        allow create: if legacyWritesOpen() && isOwner(userId) && qid == 'pages' &&
                          incoming().keys().hasOnly(['pages', 'updatedAt']) &&
                          incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5;
-        allow update: if isOwner(userId) && qid == 'pages' &&
+        allow update: if legacyWritesOpen() && isOwner(userId) && qid == 'pages' &&
                          incoming().keys().hasOnly(['pages', 'updatedAt']) &&
                          incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5 &&
                          incoming().get('pages', []).hasAll(existing().get('pages', []));
@@ -325,8 +334,8 @@ service cloud.firestore {
       match /dailyUsage/{date} {
         allow read: if isOwner(userId) || isStaff();
         // Bộ đếm trang/ngày chỉ được TĂNG (chống tự đặt lại về 0 để lách hạn mức Level 1)
-        allow create: if (isOwner(userId) || isAdmin()) && isValidDailyUsage(incoming()) && incoming().date == date;
-        allow update: if isAdmin() || (isOwner(userId) && isValidDailyUsage(incoming()) &&
+        allow create: if (isAdmin() || (legacyWritesOpen() && isOwner(userId))) && isValidDailyUsage(incoming()) && incoming().date == date;
+        allow update: if isAdmin() || (legacyWritesOpen() && isOwner(userId) && isValidDailyUsage(incoming()) &&
                          incoming().date == date && existing().get('date', date) == date &&
                          incoming().normal >= existing().get('normal', 0) &&
                          incoming().get('layout', 0) >= existing().get('layout', 0) &&
@@ -339,8 +348,8 @@ service cloud.firestore {
       // Quản trị phụ (Level 4) KHÔNG có quyền này.
       match /folders/{folderId} {
         allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId) && isValidFolder(incoming()) && isValidId(folderId);
-        allow update: if (isOwner(userId) && isValidFolder(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId'])) || isAdmin();
+        allow create: if legacyWritesOpen() && isOwner(userId) && isValidFolder(incoming()) && isValidId(folderId);
+        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidFolder(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId'])) || isAdmin();
         allow delete: if isOwner(userId) || isAdmin();
       }
 
@@ -348,27 +357,27 @@ service cloud.firestore {
         allow get: if isOwner(userId) || isSharedWithMe(existing()) || isAdmin();
         allow list: if isOwner(userId) || isAdmin();
         // v10.3: ownerId phải đúng chủ thư mục + downloadUrl an toàn
-        allow create: if isOwner(userId) && isValidDocument(incoming()) && isValidId(docId) &&
+        allow create: if legacyWritesOpen() && isOwner(userId) && isValidDocument(incoming()) && isValidId(docId) &&
                          incoming().ownerId == userId && isSafeDownloadUrl(incoming().downloadUrl);
-        allow update: if (isOwner(userId) && isValidDocument(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'folderId', 'sharedWith'])) || isAdmin();
+        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidDocument(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'folderId', 'sharedWith'])) || isAdmin();
         allow delete: if isOwner(userId) || isAdmin();
 
         match /pages/{pageNum} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
           allow create, update: if isAdmin() ||
-                                   (isOwner(userId) && isValidTranslation(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum)));
+                                   (legacyWritesOpen() && isOwner(userId) && isValidTranslation(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum)));
           allow delete: if isOwner(userId) || isAdmin();
         }
 
         match /layoutPages/{pageNum} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if (isOwner(userId) && isValidLayoutPage(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum))) || isAdmin();
+          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidLayoutPage(incoming()) && (isLevel2Plus(userId) || pageHasCloudSlot(userId, docId, pageNum))) || isAdmin();
           allow delete: if isOwner(userId) || isAdmin();
         }
 
         match /summaries/{summaryId} {
           allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if (isOwner(userId) && isValidSummary(incoming())) || isAdmin();
+          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidSummary(incoming())) || isAdmin();
           allow delete: if isOwner(userId) || isAdmin();
         }
       }

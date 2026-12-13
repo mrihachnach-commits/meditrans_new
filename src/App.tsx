@@ -8,19 +8,18 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from '
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
-import { PDFDocument } from 'pdf-lib';
 import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMedTranFolder, clearCachedMedTranFolderId, DriveFileMetadata } from './services/googleDriveService';
-import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache } from './services/storageService';
+import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
-import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote } from './services/translationStore';
+import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote, clearUserPermissionCache } from './services/translationStore';
 import * as docStore from './services/docStore';
 import { startErrorReporting } from './services/errorReport';
-import { startOutboxAutoRetry } from './services/syncOutbox';
+import { startOutboxAutoRetry, listOutbox, retryOutbox } from './services/syncOutbox';
 import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
@@ -28,7 +27,15 @@ import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
 // Trang quản trị chỉ tải khi Level 4–5 mở (giảm dung lượng tải cho thành viên)
 const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
-import { LayoutTranslatePanel } from './components/LayoutTranslatePanel';
+// v11.18: tải lười — chỉ tải khi cần (giảm JavaScript ở màn đăng nhập / lần mở đầu)
+const LayoutTranslatePanel = React.lazy(() => import('./components/LayoutTranslatePanel').then(m => ({ default: m.LayoutTranslatePanel })));
+const MarkdownView = React.lazy(() => import('./components/MarkdownView'));
+/** Markdown tải lười: trong lúc chờ thư viện, hiện chữ thô (không nhảy bố cục, không mất nội dung) */
+const LazyMarkdown = ({ children }: { children: string }) => (
+  <React.Suspense fallback={<div className="whitespace-pre-wrap">{children}</div>}>
+    <MarkdownView>{children}</MarkdownView>
+  </React.Suspense>
+);
 import { usePinchZoom, PINCH_TOUCH_CLASS } from './hooks/usePinchZoom';
 import { buildPageMarkdown } from './services/layoutTranslationService';
 import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments } from './utils/translateBoost';
@@ -148,20 +155,14 @@ import {
   type TranslationUsageType,
 } from './services/usageTracker';
 import { motion, AnimatePresence } from 'motion/react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeRaw from 'rehype-raw';
 // v10.3: gửi email xác minh sau khi đăng ký
 import { sendEmailVerification } from 'firebase/auth';
 // v10.3: làm sạch HTML sau rehype-raw (chặn script/iframe/on*/javascript:)
-import rehypeSafeHtml from './utils/rehypeSafeHtml';
-import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
 import { saveAs } from 'file-saver';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { TranslationEngine, TranslationService } from './services/translationService';
 import { prepareMedicalContent, cleanLatex } from './utils/textFormatting';
-import { exportTranslationsToWord, exportSummaryToWord } from './utils/wordExporter';
 import { 
   auth, 
   firebaseConfig,
@@ -371,9 +372,7 @@ const TranslationMarkdown = memo(({ content, page, isStreaming, onCancel, fontSi
       className="markdown-body select-text pb-60 md:pb-0"
       style={fontStyle}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSafeHtml]}>
-        {processedContent}
-      </ReactMarkdown>
+      <LazyMarkdown>{processedContent}</LazyMarkdown>
 
       {isStreaming && (
         <div className="mt-6 p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100/50 flex flex-col gap-3">
@@ -474,6 +473,7 @@ export default function App() {
   }, []);
   const isPageCloudSaved = (docId: string | null, page: number) =>
     !docId || effectiveLevelRef.current >= 2 || !!cloudKeys?.includes(cloudPageKey(docId, page));
+  const cloudSaveErrorNoticeRef = useRef<string>('');
   const savePageToCloud = useCallback(async (ownerId: string, docId: string, page: number, content: string) => {
     if (auth.currentUser?.uid !== ownerId && userRoleRef.current !== 'admin') return;
     if (isMysqlStore()) {
@@ -491,8 +491,14 @@ export default function App() {
           const cur = cloudKeysRef.current || [];
           if (!cur.includes(key)) { const next = [...cur, key]; cloudKeysRef.current = next; setCloudKeys(next); }
         }
-      } catch (e) {
+      } catch (e: any) {
         console.warn('[MySQL] Không lưu được trang', page, e);
+        // v11.18: hết dung lượng (413) / lưu quá dày (429): báo một lần cho tài liệu này; 409 xử lý bằng sự kiện xung đột
+        const st = Number(e?.status) || 0;
+        if ((st === 413 || st === 429) && cloudSaveErrorNoticeRef.current !== `${docId}/${st}`) {
+          cloudSaveErrorNoticeRef.current = `${docId}/${st}`;
+          showToast(String(e?.message || 'Không lưu được bản dịch lên tài khoản.'), 'error');
+        }
       }
       return;
     }
@@ -1399,6 +1405,18 @@ export default function App() {
     window.addEventListener('meditran:cloud-limit', onLimit);
     return () => window.removeEventListener('meditran:cloud-limit', onLimit);
   }, []);
+  // v11.18: trang đã được lưu từ máy khác → không ghi đè, báo người dùng tải lại (mỗi tài liệu báo một lần)
+  const conflictNoticeRef = useRef<string>('');
+  useEffect(() => {
+    const onConflict = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (conflictNoticeRef.current === `${d.ownerId}/${d.docId}`) return;
+      conflictNoticeRef.current = `${d.ownerId}/${d.docId}`;
+      showToast(String(d.message || 'Có trang đã được lưu từ máy khác. Tải lại tài liệu để xem bản mới nhất.'), 'info');
+    };
+    window.addEventListener('meditran:page-conflict', onConflict);
+    return () => window.removeEventListener('meditran:page-conflict', onConflict);
+  }, []);
   const levelCaps = capsFor(effectiveUserLevel);
   // Số luồng không vượt mức của cấp (Level 1: 2 luồng cố định; Level 2+: tuỳ chỉnh tới trần của cấp)
   useEffect(() => {
@@ -2102,6 +2120,7 @@ export default function App() {
       });
 
       setAllUsers(prev => prev.map(u => u.uid === targetUid ? { ...u, level, levelExpiresAt } : u));
+      void clearUserPermissionCache(targetUid); // v11.18: API hosting áp dụng Level mới ngay
       showToast(`Đã cập nhật Level ${level} cho tài khoản (${durationDays ? durationDays + ' ngày' : 'Vĩnh viễn'})`, 'success');
     } catch (error: any) {
       console.error("Error updating user level:", error);
@@ -2314,6 +2333,19 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
+      // v11.18: còn bản dịch chưa tải lên → thử gửi nốt trước khi đăng xuất (tối đa ~10 giây)
+      if (isMysqlStore()) {
+        try {
+          if ((await listOutbox()).some(i => !i.permanent)) await Promise.race([retryOutbox(false), new Promise(r => setTimeout(r, 10_000))]);
+          const left = (await listOutbox()).length;
+          if (left > 0 && !window.confirm(`Còn ${left} bản dịch chưa tải lên được tài khoản. Đăng xuất bây giờ thì các bản này chỉ còn trên máy này. Vẫn đăng xuất?`)) return;
+        } catch { /* */ }
+      }
+      // v11.18: máy dùng chung → xoá bản dịch, PDF, tóm tắt lưu tạm để người sau không xem được
+      const wipe = window.confirm('Xoá bản dịch và tài liệu lưu tạm trên máy này?\n\nChọn OK nếu đây là máy dùng chung (bệnh viện, phòng máy). Chọn Huỷ nếu là máy riêng của bạn để lần sau mở nhanh hơn.');
+      if (wipe) {
+        await clearAllLocalDocumentData();
+      }
       await signOut(auth);
       localStorage.removeItem('mediTrans_selectedKeyId');
       clearGoogleOAuthToken();
@@ -2786,6 +2818,7 @@ export default function App() {
         updatedAt: serverTimestamp()
       });
       
+      void clearUserPermissionCache(uid); // v11.18: chặn/mở có hiệu lực ngay trên API hosting
       showToast(currentBlocked ? `Đã khôi phục tài khoản ${email}` : `Đã chặn tài khoản ${email}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
@@ -2807,6 +2840,7 @@ export default function App() {
         updatedAt: serverTimestamp()
       }, { merge: true });
       
+      void clearUserPermissionCache(uid);
       showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' ? 'Quản trị viên (Level 5)' : newRole === 'deputy' ? 'Quản trị phụ (Level 4)' : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
@@ -2947,6 +2981,7 @@ export default function App() {
 
     try {
       showToast("Đang chuẩn bị tệp Word chuyên nghiệp...", "info");
+      const { exportTranslationsToWord } = await import('./utils/wordExporter');
       await exportTranslationsToWord({
         currentFileName,
         availablePages,
@@ -3190,6 +3225,7 @@ export default function App() {
         ? `Trang ${summaryRange.from}`
         : `Từ trang ${summaryRange.from} đến trang ${summaryRange.to}`;
 
+      const { exportSummaryToWord } = await import('./utils/wordExporter');
       await exportSummaryToWord({
         currentFileName,
         summaryText,
@@ -5032,7 +5068,7 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
+      <main className="h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden p-10">
           <div className="flex flex-col items-center mb-10">
             <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
@@ -5074,14 +5110,14 @@ export default function App() {
           </div>
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
-            <p className="text-[10px] text-slate-400 leading-snug mb-3">Bản dịch do AI tạo ra (Google Gemini hoặc hệ thống AI bạn cấu hình), chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bạn tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên.</p>
-            <p className="text-[10px] mb-3"><a href="/" className="text-indigo-500 hover:underline font-semibold">Trang chủ</a><span className="text-slate-300 mx-1.5">·</span><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Điều khoản sử dụng</a><span className="text-slate-300 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-500 hover:underline font-semibold">Chính sách riêng tư</a></p>
-            <p className="text-[10px] text-slate-300 font-semibold">
+            <p className="text-[11px] text-slate-600 leading-snug mb-3">Bản dịch do AI tạo ra (Google Gemini hoặc hệ thống AI bạn cấu hình), chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bạn tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên.</p>
+            <p className="text-[11px] mb-3"><a href="/" className="text-indigo-700 hover:underline font-semibold">Trang chủ</a><span aria-hidden="true" className="text-slate-500 mx-1.5">·</span><a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline font-semibold">Điều khoản sử dụng</a><span aria-hidden="true" className="text-slate-500 mx-1.5">·</span><a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline font-semibold">Chính sách riêng tư</a></p>
+            <p className="text-[11px] text-slate-600 font-semibold">
               © {new Date().getFullYear()} MedTran
             </p>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -6098,6 +6134,7 @@ export default function App() {
               <div ref={setTextScrollEl} className={cn("flex-1 bg-white", translationPanelMode === 'layout' ? "p-0 overflow-hidden flex flex-col min-h-0" : cn("overflow-auto p-6 md:p-12", PINCH_TOUCH_CLASS))}>
                 {layoutPanelMounted && pdfDoc && (
                   <div className={translationPanelMode === 'layout' ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+                    <React.Suspense fallback={<div className="flex-1 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải khung dịch giữ định dạng…</div>}>
                     <LayoutTranslatePanel
                       key={layoutDocKey}
                       pdfDoc={pdfDoc}
@@ -6123,6 +6160,7 @@ export default function App() {
                         ? { ownerId: fileOwnerId, fileId, canWrite: user.uid === fileOwnerId || userRole === 'admin', ...(effectiveUserLevel < 2 ? { reserve: (pg: number) => reserveCloudSlot(fileId, pg) } : {}) }
                         : null}
                     />
+                    </React.Suspense>
                   </div>
                 )}
                 {translationPanelMode !== 'layout' && (
@@ -6158,9 +6196,7 @@ export default function App() {
                               <p className="text-xs font-semibold text-slate-500 animate-pulse">Đang khởi tạo tóm tắt...</p>
                             </div>
                           )}
-                          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, rehypeSafeHtml]}>
-                            {prepareMedicalContent(summaryText)}
-                          </ReactMarkdown>
+                          <LazyMarkdown>{prepareMedicalContent(summaryText)}</LazyMarkdown>
                           {isSummarizing && summaryText && (
                             <div className="mt-4 flex items-center gap-2 text-indigo-600 font-semibold text-xs animate-pulse">
                               <Loader2 className="w-4 h-4 animate-spin" />

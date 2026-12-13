@@ -190,3 +190,30 @@ CREATE TABLE IF NOT EXISTS mt_error_log (
   KEY idx_last (last_at),
   KEY idx_kind (kind, last_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ================= v11.18: hạn mức dùng key AI hệ thống (thay bộ đếm aiUsage trên Firestore) =================
+-- Vercel gọi trước/sau mỗi lần gọi AI bằng key hệ thống (khoá giao dịch → nhiều yêu cầu song song không vượt ngưỡng).
+CREATE TABLE IF NOT EXISTS mt_ai_usage (
+  uid           VARCHAR(128) NOT NULL,
+  minute_start  BIGINT       NOT NULL DEFAULT 0,
+  minute_count  INT UNSIGNED NOT NULL DEFAULT 0,
+  inflight      INT          NOT NULL DEFAULT 0,
+  inflight_at   BIGINT       NOT NULL DEFAULT 0,
+  day           CHAR(10)     NOT NULL DEFAULT '',
+  day_requests  INT UNSIGNED NOT NULL DEFAULT 0,
+  day_tokens    BIGINT       NOT NULL DEFAULT 0,
+  day_input     BIGINT       NOT NULL DEFAULT 0,
+  day_output    BIGINT       NOT NULL DEFAULT 0,
+  month         CHAR(7)      NOT NULL DEFAULT '',
+  month_tokens  BIGINT       NOT NULL DEFAULT 0,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+-- v11.18: dung lượng đã dùng mỗi tài khoản (bản dịch + tóm tắt), cập nhật dần mỗi lần lưu; mất dòng → tự tính lại
+CREATE TABLE IF NOT EXISTS mt_storage (
+  uid         VARCHAR(128) NOT NULL,
+  bytes       BIGINT       NOT NULL DEFAULT 0,
+  computed_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

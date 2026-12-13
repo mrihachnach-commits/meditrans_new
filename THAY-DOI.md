@@ -1,3 +1,41 @@
+# v11.18 — Sửa các mục rà soát 3, 5, 7, 8, 11, 13–19, 22 (13/12/2026)
+
+**Hạn mức Firestore (mục 3)**
+- `firestore.rules`: công tắc `legacyWritesOpen()` = false — trình duyệt không còn tạo/sửa các nhánh đã chuyển sang MySQL (tài liệu, thư mục, bản dịch, tóm tắt, cài đặt, suất Level 1, bộ đếm ngày); vẫn đọc/xoá dữ liệu cũ. Kiểm thử rules cập nhật theo.
+- Firebase App Check (tuỳ chọn, biến `VITE_APPCHECK_RECAPTCHA_KEY`); API hosting chuyển tiếp mã App Check khi đọc Firestore. Hướng dẫn: `HUONG-DAN-FIRESTORE-HAN-MUC.md` (kèm gói Blaze + cảnh báo ngân sách).
+
+**Hạn mức key AI hệ thống trên MySQL (mục 8)** — bảng `mt_ai_usage`, `hosting-api/lib/aiquota.php` (khoá giao dịch: 8 yêu cầu song song, giới hạn 3 → cấp đúng 3). Mỗi lần gọi AI không còn tốn lượt ghi Firestore. Hosting lỗi → dùng Firestore; cả hai lỗi → 503 (không gọi AI).
+
+**Dung lượng & tần suất ghi (mục 7)** — `lib/limits.php`: dung lượng lưu mỗi tài khoản theo Level (mặc định L1 50 MB, L2 500 MB, L3 2 GB; cấu hình `storage_quota_mb`), tối đa 120 lần lưu/phút/tài khoản (`writes_per_minute`); quản trị viên không bị giới hạn. Vượt → thông báo rõ, bản dịch vẫn còn trên máy.
+
+**Máy dùng chung (mục 5)** — hàng đợi "chưa tải lên" gắn với tài khoản, chỉ gửi lại khi đúng tài khoản đăng nhập. Đăng xuất: thử gửi nốt bản chưa tải lên, hỏi có xoá bản dịch/tài liệu lưu tạm trên máy này không.
+
+**Xung đột giữa các máy (mục 13)** — mỗi trang có phiên bản; lưu bằng phiên bản cũ (máy khác đã lưu sau đó) → máy chủ từ chối 409 và báo "tải lại tài liệu", không ghi đè im lặng.
+
+**Đổi Level / khoá tài khoản có hiệu lực ngay (mục 14)** — Quản trị viên đổi Level, vai trò, chặn/mở → xoá bộ đệm quyền của tài khoản đó trên hosting.
+
+**Khoá máy chủ & cấu hình (mục 15, 17)** — tách `server_secret` (bài viết, kiểm tra, hạn mức AI; biến `TRANSLATION_API_SERVER_SECRET`) khỏi `purge_secret` (xoá dữ liệu); tự nhận cấu hình đặt ngoài thư mục web (`../medtran-config.php` hoặc biến `MEDTRAN_CONFIG`); mẫu cấu hình bỏ localhost; Kiểm tra hệ thống cảnh báo localhost, khoá chưa tách, cấu hình trong thư mục web.
+
+**CSP chặt (mục 16)** — bỏ `'unsafe-inline'` cho script trên mọi trang MedTran; chỉ cho phép đúng các đoạn nội tuyến theo mã băm. Trang đăng nhập Firebase (`/__/…`) giữ CSP cũ. `scripts/check-csp.mjs` chạy sau mỗi build: có đoạn nội tuyến chưa khai báo → dừng build.
+
+**Tải nhanh hơn (mục 11)** — /app/ tải lần đầu từ 3,1 MB xuống 2,1 MB JavaScript: thư viện Markdown, xuất Word (docx), pdf-lib, khung Dịch giữ định dạng chỉ tải khi dùng tới.
+
+**Khả năng truy cập (mục 18, 19)** — màn đăng nhập: đủ độ tương phản WCAG AA, có vùng `main`; bảng trang Nâng cấp có tiêu đề cột "Tính năng".
+
+**Build khi hosting sập (mục 22)** — mỗi lần build ghi bản sao dữ liệu đã công khai (`/bai-viet/_du-lieu-trang.json`); lần sau hosting không phản hồi thì dùng bản sao của web đang chạy để vẫn deploy được mà không mất bài.
+
+**Kiểm thử** — `npm test` 11 ca (thêm 4 ca hạn mức qua MySQL); `tests/hosting-api/run.sh` thêm `t4.php` 27 ca (hạn mức AI, song song, dung lượng, xung đột phiên bản, tần suất ghi, bộ đệm quyền, App Check).
+
+# v11.17 — Sửa chốt chặn hạn mức key hệ thống, thêm kiểm thử tự động (13/12/2026)
+
+- **Lỗi nghiêm trọng đã sửa:** khi không ghi được hạn mức (Firestore lỗi / hết lượt ghi trong ngày), `acquireQuota` trả 503 để từ chối nhưng `isDenied()` chỉ coi 429 là từ chối → `api/ai/chat.ts` vẫn gọi AI bằng key hệ thống, không giới hạn. Nay mọi phản hồi có mã trạng thái (429, 503) đều là từ chối.
+- **Huỷ giữa chừng:** người dùng đóng trang / bấm dừng trước khi AI trả lời xong → trước đây chỉ trừ phần đầu vào ước tính; nay tính đủ phần đã đặt chỗ (đầu vào + max_tokens), vì nhà cung cấp vẫn tính tiền phần đã sinh (`usageOnAbort`).
+- **Kiểm thử tự động:**
+  - `npm test` — 7 ca cho chốt chặn hạn mức (503 khi Firestore lỗi, tranh chấp, đồng thời, hạn mức tháng, huỷ giữa chừng).
+  - `tests/hosting-api/run.sh` — 3 bộ kiểm thử API PHP (bản dịch, tài liệu/chia sẻ/phân quyền, nhật ký lỗi/Kiểm tra hệ thống) trên database thử riêng.
+- Bộ nhận diện mới (logo, màu xanh y khoa, biểu tượng web/app, ảnh chia sẻ) giữ nguyên từ bản anh gửi; `theme-color` thống nhất #2642a8 trên mọi trang.
+- Thư viện: KHÔNG chạy `npm audit fix --force` (sẽ nâng pdfjs-dist/firebase-admin bản lớn, dễ hỏng). Lỗ hổng PDF độc của pdf.js 3.x đã được chặn bằng `isEvalSupported: false`.
+
 # v11.16.1 — Trang Giới thiệu dùng giao diện chung của site (13/12/2026)
 
 - `/gioi-thieu.html` trước là tệp HTML riêng (kiểu chữ, màu, đầu/chân trang khác). Nay dựng từ `content/gioi-thieu.html` bằng khung chung (đầu trang, đường dẫn, chân trang, đa thiết bị), giữ nguyên địa chỉ, có schema AboutPage + BreadcrumbList.

@@ -15,12 +15,16 @@
  * Firestore lỗi / hết hạn mức Firestore: KHÔNG chặn người dùng, chuyển sang bộ đếm trong bộ nhớ của instance (như v10.3)
  * và ghi cảnh báo vào log.
  *
+ * v11.18: khi đã bật API MySQL (hosting), bộ đếm nằm ở bảng mt_ai_usage (hosting-api/lib/aiquota.php) → mỗi lần gọi AI
+ * không còn tốn lượt ghi Firestore. Hosting không phản hồi → dùng Firestore như trước; cả hai lỗi → từ chối 503 (fail-closed).
+ *
  * Biến môi trường (tuỳ chọn):
  *   SYSTEM_AI_RATE_PER_MIN       (mặc định 120)      yêu cầu / phút / người
  *   SYSTEM_AI_MAX_CONCURRENT     (mặc định 6)        yêu cầu đồng thời / người
  *   SYSTEM_AI_DAILY_TOKENS       (mặc định 5000000)  token / ngày / người (0 = không giới hạn). Admin chính không bị giới hạn ngày.
  */
 import { FieldValue } from "firebase-admin/firestore";
+import { callTranslationServer } from "./_translationApi.js";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_PER_MIN = Number(process.env.SYSTEM_AI_RATE_PER_MIN || 120);
@@ -33,7 +37,7 @@ export const AI_MAX_CONCURRENT = MAX_CONCURRENT;
 export interface QuotaTicket {
   uid: string;
   reserved: number;
-  mode: "firestore" | "memory";
+  mode: "firestore" | "memory" | "mysql";
 }
 export interface QuotaDenied {
   status: 429 | 503;
@@ -92,12 +96,36 @@ function deny(reason: QuotaDenied["reason"], retryAfter: number, extra = ""): Qu
 /**
  * Xin phép gửi một yêu cầu AI. Trả ticket (nhớ gọi releaseQuota khi xong, kể cả khi lỗi) hoặc lý do từ chối.
  */
+/** v11.18: xin hạn mức trên MySQL. null = hosting chưa cấu hình / không phản hồi → dùng Firestore. */
+async function acquireMysql(uid: string, estTotal: number, opts: { unlimitedDaily?: boolean; maxConcurrent?: number; ratePerMin?: number; monthlyLimit?: number }):
+  Promise<QuotaTicket | QuotaDenied | null> {
+  const r = await callTranslationServer("site.aiAcquire", {
+    uid, est: estTotal,
+    maxConcurrent: Math.max(1, opts.maxConcurrent ?? MAX_CONCURRENT),
+    ratePerMin: Math.max(1, opts.ratePerMin ?? RATE_PER_MIN),
+    dailyLimit: opts.unlimitedDaily ? 0 : Math.max(0, DAILY_TOKENS),
+    monthlyLimit: Math.max(0, Number(opts.monthlyLimit) || 0),
+  }, 8000);
+  if (!r.configured) return null;
+  if (!r.ok || !r.data) {
+    console.warn(`[aiQuota] MySQL không dùng được (HTTP ${r.status} ${r.error || r.data?.error || ""}) → dùng Firestore.`);
+    return null;
+  }
+  if (r.data.ok === true) return { uid, reserved: estTotal, mode: "mysql" };
+  const reason = r.data.deny as QuotaDenied["reason"];
+  const extra = (reason === "daily" || reason === "monthly") && r.data.limit
+    ? ` (${Math.round(Number(r.data.used || 0) / 1000)}k/${Math.round(Number(r.data.limit) / 1000)}k token)` : "";
+  return deny(["rate", "concurrency", "daily", "monthly"].includes(reason) ? reason : "busy", Number(r.data.retryAfter) || 1, extra);
+}
+
 export async function acquireQuota(
   db: any,
   uid: string,
   estTotal: number,
   opts: { unlimitedDaily?: boolean; maxConcurrent?: number; ratePerMin?: number; monthlyLimit?: number } = {}
 ): Promise<QuotaTicket | QuotaDenied> {
+  const viaMysql = await acquireMysql(uid, estTotal, opts);
+  if (viaMysql) return viaMysql;
   const now = Date.now();
   const today = vnDay(now);
   const thisMonth = vnMonth(now);
@@ -175,6 +203,14 @@ export async function acquireQuota(
 export async function releaseQuota(db: any, ticket: QuotaTicket, usage: { input: number; output: number } | null, estInput: number): Promise<void> {
   if (ticket.mode === "memory") { memRelease(ticket.uid); return; }
   const used = usage ? usage.input + usage.output : estInput;
+  if (ticket.mode === "mysql") {
+    const r = await callTranslationServer("site.aiRelease", {
+      uid: ticket.uid, reserved: ticket.reserved, used, input: usage ? usage.input : estInput, output: usage ? usage.output : 0,
+    }, 8000);
+    // Không trả được slot: tự hết sau 3 phút (inflight treo được bỏ qua); token đặt chỗ giữ nguyên (tính dư, an toàn)
+    if (!r.ok) console.warn("[aiQuota] MySQL: không cập nhật được lượng dùng:", r.status, r.error || "");
+    return;
+  }
   const update: any = {
     inflight: FieldValue.increment(-1),
     dayTokens: FieldValue.increment(used - ticket.reserved),
@@ -189,8 +225,23 @@ export async function releaseQuota(db: any, ticket: QuotaTicket, usage: { input:
   }
 }
 
+/**
+ * v11.17: MỌI phản hồi có mã trạng thái đều là từ chối — 429 (vượt hạn mức) VÀ 503 (không kiểm tra được hạn mức,
+ * fail-closed). Trước đây chỉ coi 429 là từ chối → khi Firestore lỗi / hết lượt ghi, acquireQuota trả 503 nhưng
+ * api/ai/chat.ts vẫn gọi AI bằng key hệ thống, không giới hạn.
+ */
 export function isDenied(x: QuotaTicket | QuotaDenied): x is QuotaDenied {
-  return (x as QuotaDenied).status === 429;
+  return typeof (x as QuotaDenied)?.status === "number";
+}
+
+/**
+ * v11.17: lượng token tính vào hạn mức khi người dùng huỷ giữa chừng (đóng trang, mất mạng, bấm dừng).
+ * Nhà cung cấp AI thường vẫn sinh hết câu trả lời và vẫn tính tiền dù trình duyệt đã ngắt → giữ NGUYÊN phần đã đặt chỗ
+ * (đầu vào ước tính + max_tokens đầu ra), không lấy con số đếm được trên phần đã nhận (thường nhỏ hơn thực tế).
+ */
+export function usageOnAbort(est: { input: number; total: number }, partial?: { input: number; output: number } | null): { input: number; output: number } {
+  const reservedOutput = Math.max(0, est.total - est.input);
+  return { input: Math.max(est.input, partial?.input || 0), output: Math.max(reservedOutput, partial?.output || 0) };
 }
 
 /** Đọc usage từ phản hồi OpenAI-compatible (không stream). */

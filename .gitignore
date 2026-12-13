@@ -12,3 +12,5 @@ hosting-api/config.php
 hosting-api/cache/*
 !hosting-api/cache/.htaccess
 !hosting-api/cache/.gitkeep
+
+tests/hosting-api/.run/

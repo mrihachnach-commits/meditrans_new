@@ -8,7 +8,7 @@
  * số trang đã dùng mỗi ngày; v11.15: tài liệu, thư mục, chia sẻ, cài đặt (src/services/docStore.ts). Giữ ở Firebase: đăng nhập, hồ sơ/Level, key.
  * API kiểm tra token Firebase và quyền (chủ tài liệu / được chia sẻ / quản trị viên) — xem hosting-api/index.php.
  */
-import { auth } from '../firebase';
+import { auth, getAppCheckTokenSafe } from '../firebase';
 import type { LayoutPair } from './layoutTranslationService';
 
 export const TRANSLATION_API_URL: string = String((import.meta as any).env?.VITE_TRANSLATION_API_URL || '').trim();
@@ -47,9 +47,10 @@ export async function call<T = any>(action: string, payload: Record<string, unkn
   if (!user) throw new TranslationApiError(401, 'Chưa đăng nhập.');
   const send = async (force: boolean) => {
     const token = await user.getIdToken(force);
+    const appCheckToken = await getAppCheckTokenSafe();
     return fetch(TRANSLATION_API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}) },
       body: JSON.stringify({ action, ...payload }),
     });
   };
@@ -78,6 +79,14 @@ export interface DocTranslations {
 // Trang dịch thường và bản dịch giữ định dạng cùng tải một lần cho mỗi tài liệu (gộp yêu cầu trong 10 giây)
 const inflight = new Map<string, { at: number; p: Promise<DocTranslations> }>();
 
+/**
+ * v11.18: phiên bản (thời điểm lưu, giây) của từng trang đã biết trên máy này — gửi kèm khi lưu để máy chủ từ chối (409)
+ * nếu trang đã được lưu từ máy khác sau đó, thay vì ghi đè im lặng.
+ */
+const versions = new Map<string, number>();
+const vKey = (ownerId: string, docId: string, kind: 'text' | 'layout', page: number) => `${ownerId}/${docId}/${kind}/${page}`;
+export const PAGE_CONFLICT_EVENT = 'meditran:page-conflict';
+
 export function loadDocTranslations(ownerId: string, docId: string, fresh = false): Promise<DocTranslations> {
   const key = `${ownerId}/${docId}`;
   const hit = inflight.get(key);
@@ -96,6 +105,11 @@ export function loadDocTranslations(ownerId: string, docId: string, fresh = fals
         if (page > 0 && pairs.length) layout[page] = pairs;
       } catch { /* trang hỏng → bỏ qua */ }
     }
+    for (const [k, v] of Object.entries(j.versions || {})) {
+      const [kind, n] = k.split('/');
+      const page = parseInt(n, 10);
+      if ((kind === 'text' || kind === 'layout') && page > 0 && Number.isFinite(Number(v))) versions.set(vKey(ownerId, docId, kind, page), Number(v));
+    }
     return { pages, layout, summaries: Array.isArray(j.summaries) ? j.summaries : [] };
   });
   inflight.set(key, { at: Date.now(), p });
@@ -105,19 +119,34 @@ export function loadDocTranslations(ownerId: string, docId: string, fresh = fals
 
 const forget = (ownerId: string, docId: string) => inflight.delete(`${ownerId}/${docId}`);
 
+/** 409 = trang đã được lưu từ máy khác → báo giao diện (không đưa vào hàng đợi gửi lại) */
+async function withConflict<T>(p: Promise<T>, ownerId: string, docId: string, page: number): Promise<T> {
+  try { return await p; }
+  catch (e: any) {
+    if (Number(e?.status) === 409) {
+      try { window.dispatchEvent(new CustomEvent(PAGE_CONFLICT_EVENT, { detail: { ownerId, docId, page, message: e?.message } })); } catch { /* */ }
+    }
+    throw e;
+  }
+}
+
 /** Kết quả lưu: 'saved' | 'limit' (Level 1 hết 5 trang lưu online) */
 export async function savePageRemote(ownerId: string, docId: string, page: number, content: string, opts?: { noQueue?: boolean }): Promise<'saved' | 'limit'> {
-  const j = await queueOnFailure(() => call<any>('savePage', { ownerId, docId, page, content }),
+  const vk = vKey(ownerId, docId, 'text', page);
+  const j = await queueOnFailure(() => withConflict(call<any>('savePage', { ownerId, docId, page, content, ...(versions.has(vk) ? { baseVersion: versions.get(vk) } : {}) }), ownerId, docId, page),
     () => ({ key: `page/${ownerId}/${docId}/${page}`, kind: 'page', ownerId, docId, page, content, lastError: '' }), opts);
   forget(ownerId, docId);
+  if (Number.isFinite(Number(j.version))) versions.set(vk, Number(j.version));
   return j.saved ? 'saved' : 'limit';
 }
 
 export async function saveLayoutRemote(ownerId: string, docId: string, page: number, pairs: LayoutPair[], opts?: { noQueue?: boolean }): Promise<'saved' | 'limit'> {
   const content = JSON.stringify(pairs);
-  const j = await queueOnFailure(() => call<any>('saveLayout', { ownerId, docId, page, content }),
+  const vk = vKey(ownerId, docId, 'layout', page);
+  const j = await queueOnFailure(() => withConflict(call<any>('saveLayout', { ownerId, docId, page, content, ...(versions.has(vk) ? { baseVersion: versions.get(vk) } : {}) }), ownerId, docId, page),
     () => ({ key: `layout/${ownerId}/${docId}/${page}`, kind: 'layout', ownerId, docId, page, content, lastError: '' }), opts);
   forget(ownerId, docId);
+  if (Number.isFinite(Number(j.version))) versions.set(vk, Number(j.version));
   return j.saved ? 'saved' : 'limit';
 }
 
@@ -145,3 +174,9 @@ export async function deleteDocRemote(ownerId: string, docId: string): Promise<v
 export interface DailyCounts { normal: number; layout: number; summary: number }
 export const usageGetRemote = (day: string) => call<DailyCounts>('usageGet', { day });
 export const usageSetRemote = (day: string, c: DailyCounts) => call<DailyCounts>('usageSet', { day, ...c });
+
+/** v11.18: quản trị viên đổi Level / vai trò / khoá tài khoản → xoá bộ đệm quyền (5 phút) của tài khoản đó trên hosting. */
+export async function clearUserPermissionCache(uid: string): Promise<void> {
+  if (!isMysqlStore()) return;
+  try { await call('clearUserCache', { uid }); } catch (e) { console.warn('[MySQL] Không xoá được bộ đệm quyền:', e); }
+}

@@ -335,3 +335,23 @@ export async function getSummaryCache(docKey: string): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * v11.18: xoá mọi dữ liệu tài liệu/bản dịch lưu tạm trên trình duyệt này (đăng xuất ở máy dùng chung):
+ * bộ đệm PDF + bản dịch + tóm tắt (IndexedDB MediTransCacheDB) và hàng đợi "chưa tải lên" (MedTranOutbox).
+ */
+export async function clearAllLocalDocumentData(): Promise<void> {
+  const drop = (name: string) => new Promise<void>((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    } catch { resolve(); }
+  });
+  try { const open = dbPromise; dbPromise = null; (await open)?.close(); } catch { /* */ }
+  await drop(DB_NAME);
+  await drop('MedTranOutbox');
+  try {
+    for (const k of Object.keys(localStorage)) if (/^(mediTrans_|meditran_)(trans|cache|summary|layout|doc)/i.test(k)) localStorage.removeItem(k);
+    sessionStorage.clear();
+  } catch { /* */ }
+}

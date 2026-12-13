@@ -11,7 +11,6 @@ import { dropFuzzySpill } from './spillRepair';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { OPS } from 'pdfjs-dist';
 import { recordGlyphs, codedTextHook, findHiddenItems, type GlyphCall } from './hiddenText';
-import { PDFDocument } from 'pdf-lib';
 import {
   analyzeColumns,
   detectDropCaps,
@@ -2368,6 +2367,8 @@ export async function deleteLayoutPages(docKey: string, pages: number[]): Promis
 /* ------------------------------------------------------------------ */
 
 export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> {
+  // v11.18: pdf-lib chỉ tải khi xuất PDF (không nằm trong gói tải ban đầu)
+  const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   pdf.setProducer('MedTran');
   pdf.setCreator('MedTran - Dịch giữ định dạng');
