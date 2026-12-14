@@ -1,13 +1,25 @@
 {
   "functions": {
     "api/ai/chat.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
     },
     "api/ai/gemini.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
     },
     "api/admin/*.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/site.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/drive/download.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/ai/status.ts": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "headers": [

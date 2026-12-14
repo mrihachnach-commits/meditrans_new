@@ -88,9 +88,17 @@ async function start() {
     // "/bai-viet/" → public/bai-viet/index.html. Không có bước này Vite dev trả trang chủ cho mọi thư mục.
     app.use(express.static(path.join(process.cwd(), "public"), { index: "index.html", redirect: true }));
     // v11.20: "/app" (không có / cuối) → "/app/" như bản production, tránh trả nhầm trang giới thiệu
-    app.get("/app", (req, res) => res.redirect(301, "/app/" + (req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "")));
+    // v12.0.1: so khớp CHÍNH XÁC "/app" — app.get("/app") của Express khớp cả "/app/" nên trước đây chuyển hướng vòng lặp
+    // (bản xem trước AI Studio báo "chuyển hướng quá nhiều lần")
+    app.use((req, res, next) => {
+      const q = req.originalUrl.indexOf("?");
+      const p = q >= 0 ? req.originalUrl.slice(0, q) : req.originalUrl;
+      if (p !== "/app") return next();
+      res.redirect(301, "/app/" + (q >= 0 ? req.originalUrl.slice(q) : ""));
+    });
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      // v12.0.1: bản xem trước AI Studio chạy dưới tên miền *.run.app — cho phép mọi tên miền (chỉ ở chế độ phát triển)
+      server: { middlewareMode: true, allowedHosts: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
