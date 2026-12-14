@@ -6950,7 +6950,8 @@ export default function App() {
                 <RefreshCcw className={cn("w-4 h-4", isTranslating && "animate-spin")} />
               </button>
 
-              <button 
+              <button
+                aria-label="Tự dịch khi lật trang" title="Tự dịch khi lật trang"
                 onClick={toggleAutoTranslate}
                 className={cn(
                   "p-2 rounded-full transition relative",

@@ -522,27 +522,17 @@ html,body{overflow-x:hidden}
 .facts b{font:500 26px/1.15 var(--serif);color:var(--ink-blue);font-variant-numeric:tabular-nums}
 .facts span{font-size:14px;color:var(--ink-2);line-height:1.45}
 
-/* Dùng MedTran cho việc gì */
-.who{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px}
-.who-card{position:relative;background:var(--white);border:1px solid var(--line);border-radius:var(--r-card);padding:24px;display:flex;flex-direction:column}
-.who-card:first-child{grid-row:span 1}
-.who-k{font:500 12px/1 var(--mono);text-transform:none;color:var(--ink-3)}
-.who-card h3{font-size:19px;margin:12px 0 8px}
-.who-card p{margin:0 0 16px;color:var(--ink-2);font-size:15px}
-.who-card a{margin-top:auto;font-weight:500;text-decoration:none}
-.who-card a:hover{text-decoration:underline}
-.w-indigo{border-top:4px solid var(--accent)}.w-indigo .who-k{color:var(--accent)}
-.w-teal{border-top:4px solid var(--teal)}.w-teal .who-k{color:var(--teal)}
-.w-amber{border-top:4px solid #d97706}.w-amber .who-k{color:var(--amber)}
-
-/* Điện thoại */
-.split-shots{display:grid;grid-template-columns:1fr 1.25fr;gap:56px;align-items:center}
-.split-shots .sec-lead{margin-bottom:28px}
-.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:end}
+/* Trên điện thoại (trong mục Cách dùng) */
+.mobile-how{margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;background:var(--white);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:var(--r-card);padding:24px 28px}
+.mobile-how h3{font-size:19px;margin:0 0 4px}
+.mobile-how>div>p{margin:0 0 12px;color:var(--ink-2)}
+.mobile-how ol{margin:0 0 16px;padding-left:20px;color:var(--ink-2)}
+.mobile-how ol li{margin:6px 0}
+.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:end}
 .phones figure{margin:0}
-.phones img{width:100%;border-radius:22px;border:6px solid var(--ink-blue);box-shadow:0 18px 40px -18px rgba(22,40,107,.45);background:#fff}
-.phones figure:nth-child(2){transform:translateY(-24px)}
-.phones figcaption{margin-top:10px;text-align:center;font-size:13px;color:var(--ink-3)}
+.phones img{width:100%;border-radius:18px;border:5px solid var(--ink-blue);box-shadow:0 14px 32px -16px rgba(22,40,107,.45);background:#fff}
+.phones figure:nth-child(2){transform:translateY(-16px)}
+.phones figcaption{margin-top:8px;text-align:center;font-size:13px;color:var(--ink-3)}
 
 /* Hỏi đáp: khối kêu gọi cuối */
 .faq-more{margin-top:32px;padding:20px 24px;border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:var(--r-card);background:var(--white);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
@@ -572,14 +562,13 @@ html,body{overflow-x:hidden}
   .hero .cta{animation:mt-rise .5s var(--ease) .16s both}
   .hero .viz{animation:mt-rise .6s var(--ease) .22s both}
   @supports (animation-timeline:view()){
-    .feat,.mode,.who-card,.lv,.phones figure,.post-card{animation:mt-rise linear both;animation-timeline:view();animation-range:entry 0% entry 40%}
+    .feat,.mode,.lv,.phones figure{animation:mt-rise linear both;animation-timeline:view();animation-range:entry 0% entry 40%}
   }
 }
 
 @media (max-width:960px){
   .facts ul{grid-template-columns:1fr 1fr}
-  .who{grid-template-columns:1fr}
-  .split-shots{grid-template-columns:1fr;gap:40px}
+  .mobile-how{grid-template-columns:1fr;gap:28px}
   .foot-rich .wrap{grid-template-columns:1fr 1fr}
   .foot-brand{grid-column:1/-1}
 }
@@ -587,7 +576,8 @@ html,body{overflow-x:hidden}
   .facts ul{padding:20px 0;gap:16px}
   .facts b{font-size:21px}
   .phones{gap:10px}
-  .phones img{border-width:4px;border-radius:16px}
+  .phones img{border-width:4px;border-radius:14px}
+  .mobile-how{padding:20px 16px}
   .phones figure:nth-child(2){transform:none}
   .faq-more .cta{width:100%}
 }

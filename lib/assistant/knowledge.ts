@@ -104,8 +104,14 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 
 [Thông báo, điện thoại]
 - Biểu tượng **chuông**: thông báo từ MedTran (ưu đãi, chạy thử, tính năng mới).
-- Trên điện thoại: thanh dưới có 3 chế độ xem **PDF**, **Đôi**, **Dịch**, nút dịch toàn bộ, lật trang; biểu tượng **người** mở bảng
-  Tài khoản (hạn mức, Thông báo, Cài đặt, API Key, Google Drive, Hướng dẫn sử dụng, Đăng xuất).
+- Trên điện thoại (Chrome/Safari, không cần cài ứng dụng; chi tiết có ảnh: /huong-dan/#13-dung-tren-dien-thoai):
+  · Thêm key: bấm **ảnh đại diện** góc phải trên → **Quản lý API Key** → **Thêm Key mới** → dán key AIza… → **Dịch thử 1 đoạn** → lưu.
+  · Mở PDF ở màn Quản lý tài liệu: nút **trang giấy** = mở PDF trong máy (không tải lên); nút **mũi tên lên** xanh = tải lên đám mây; nút **ổ đĩa** = Google Drive.
+  · Thanh dưới cùng: **PDF / Đôi / Dịch** (chế độ xem), **‹ 1/3 ›** lật trang, **✦** Dịch toàn bộ, **↻** dịch (lại) trang đang xem, **文A** tự dịch khi lật trang.
+  · Dịch giữ định dạng: chọn chế độ **Dịch** ở thanh dưới → thẻ **Giữ định dạng** ở thanh trên → **Dịch trang này** (hoặc ✦ → Dịch toàn bộ giữ định dạng)
+    → vuốt thanh trên cùng sang trái, bấm nút xanh lá **PDF (số trang)** để tải PDF.
+  · Khi đang mở tài liệu, biểu tượng **người** ở góc trái trên mở bảng Tài khoản (hạn mức, Thông báo, Cài đặt, API Key, Google Drive,
+    Hướng dẫn sử dụng, Hỏi MedTran, Góp ý, Đăng xuất).
 
 [Bảo mật, quyền riêng tư]
 - Tài liệu, bản dịch, tóm tắt chỉ chủ tài khoản và người được chủ động chia sẻ xem được; quản trị viên chỉ truy cập khi cần hỗ trợ

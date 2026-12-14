@@ -3,7 +3,7 @@ title: Hướng dẫn sử dụng MedTran
 description: Hướng dẫn chi tiết từng tính năng MedTran cho tài khoản Level 1 và Level 2, có ảnh chụp màn hình thật: thêm key Gemini, tải PDF, dịch song song, dịch giữ định dạng, tóm tắt, thuật ngữ, xuất Word và PDF.
 ---
 
-MedTran dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt. Trang này đi qua từng tính năng theo đúng thứ tự bạn sẽ dùng, kèm ảnh chụp màn hình thật của ứng dụng. Nội dung viết cho tài khoản **Level 1 (miễn phí)** và **Level 2 (Gói Cơ bản)**.
+MedTran dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt. Trang này đi qua từng tính năng theo đúng thứ tự bạn sẽ dùng, kèm ảnh chụp màn hình thật của ứng dụng. Nội dung viết cho tài khoản **Level 1 (miễn phí)** và **Level 2 (Gói Cơ bản)**. Dùng điện thoại? Xem ngay [mục 13. Dùng trên điện thoại](#13-dung-tren-dien-thoai).
 
 
 ## Level 1 và Level 2 khác nhau thế nào
@@ -157,13 +157,54 @@ Biểu tượng **chuông** trên thanh trên cùng hiện số thông báo chư
 
 ## 13. Dùng trên điện thoại
 
-MedTran chạy ngay trên trình duyệt điện thoại, không cần cài ứng dụng. Thanh dưới cùng có ba chế độ xem: **PDF** (chỉ trang gốc), **Đôi** (gốc phía trên, bản dịch phía dưới) và **Dịch** (chỉ bản dịch), cùng nút dịch toàn bộ và lật trang.
+MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), không cần cài ứng dụng. Các bước giống trên máy tính, chỉ khác vị trí nút. Nên xoay dọc màn hình và dùng Wi-Fi khi dịch tài liệu dài.
 
-![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp "Tài liệu") ![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp "Dịch toàn bộ") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp "Chế độ Dịch")
+### Đăng nhập và thêm key
 
-Biểu tượng **người** mở bảng Tài khoản: hạn mức hôm nay, Thông báo, Cài đặt, API Key, Google Drive và **Đăng xuất**. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.
+1. Mở [www.medtran.top/app/](/app/), bấm **Đăng nhập với Google (Gmail)**.
+2. Bấm **ảnh đại diện** ở góc phải trên → **Quản lý API Key**.
+3. Bấm **Thêm Key mới**, dán key Gemini bắt đầu bằng `AIza…`, bấm **Dịch thử 1 đoạn** rồi lưu.
 
-![Chế độ Đôi: trang gốc và bản dịch](/huong-dan/anh/26-dt-song-song.webp "Chế độ Đôi") ![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp "Tài khoản")
+![Màn hình đăng nhập MedTran trên điện thoại](/huong-dan/anh/28-dt-dang-nhap.webp "Đăng nhập") ![Bảng tài khoản trên điện thoại với mục Quản lý API Key](/huong-dan/anh/29-dt-menu-tai-khoan.webp "Ảnh đại diện → Quản lý API Key") ![Hộp Quản lý API Keys trên điện thoại](/huong-dan/anh/30-dt-them-key.webp "Thêm Key mới")
+
+> **Mẹo:** lấy key ngay trên điện thoại tại Google AI Studio, bấm giữ để sao chép rồi dán vào MedTran. Xem bài [Lấy API key Google Gemini miễn phí](/bai-viet/lay-api-key-google-gemini-mien-phi/).
+
+### Mở tài liệu PDF
+
+Ở màn hình **Quản lý tài liệu**, hàng nút phía trên có:
+
+- Nút **tài liệu** (trang giấy): mở PDF có sẵn trong điện thoại, không tải lên máy chủ.
+- Nút **mũi tên lên** màu xanh: tải PDF lên đám mây để mở lại trên máy khác (Level 1 lưu thử 5 trang).
+- Nút **ổ đĩa**: mở PDF từ Google Drive.
+
+![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp "Hàng nút: Drive, thư mục, mở tệp, tải lên") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp "PDF vừa mở")
+
+### Dịch thường trên điện thoại
+
+Thanh dưới cùng là nơi điều khiển chính:
+
+- **PDF / Đôi / Dịch**: xem chỉ trang gốc, gốc phía trên và bản dịch phía dưới, hoặc chỉ bản dịch.
+- **‹ 1/3 ›**: lật trang.
+- **✦** (ngôi sao): **Dịch toàn bộ**, chọn **Dịch toàn bộ (Cơ bản)** cho cả tệp.
+- **↻** (mũi tên tròn): dịch (hoặc dịch lại) trang đang xem.
+- **文A**: bật **tự dịch khi lật trang**.
+
+![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp "✦ Dịch toàn bộ") ![Chế độ Đôi trên điện thoại](/huong-dan/anh/26-dt-song-song.webp "Chế độ Đôi") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp "Chế độ Dịch")
+
+### Dịch giữ định dạng và tải PDF trên điện thoại
+
+1. Ở thanh dưới, chọn chế độ **Dịch**.
+2. Trên thanh trên cùng, bấm thẻ **Giữ định dạng**.
+3. Bấm **Dịch trang này** (hoặc **✦ → Dịch toàn bộ giữ định dạng** cho cả tệp).
+4. Vuốt thanh trên cùng sang trái, bấm nút xanh lá **PDF (số trang)** để tải bản dịch giữ bố cục về máy.
+
+![Thẻ Giữ định dạng trên điện thoại với nút Dịch trang này](/huong-dan/anh/31-dt-giu-dinh-dang.webp "Thẻ Giữ định dạng") ![Trang dịch giữ định dạng trên điện thoại](/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp "Trang đã dịch, giữ bố cục") ![Nút tải PDF bản dịch trên điện thoại](/huong-dan/anh/33-dt-xuat-pdf.webp "Vuốt thanh trên, bấm PDF")
+
+### Tài khoản và đăng xuất
+
+Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang mở tài liệu) để xem hạn mức hôm nay, Thông báo, Cài đặt, API Key, Google Drive, **Hỏi MedTran**, **Góp ý** và **Đăng xuất**. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.
+
+![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp "Tài khoản")
 
 ## 14. Nâng cấp lên Level 2
 
