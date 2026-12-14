@@ -50,17 +50,45 @@ async function queueOnFailure<T>(fn: () => Promise<T>, item: () => Parameters<ty
   }
 }
 
+/**
+ * v12.0.4: một số hosting / tường lửa chặn yêu cầu "kiểm tra trước" (OPTIONS) mà trình duyệt gửi khi có header
+ * Authorization → trình duyệt chỉ báo "Failed to fetch". Gặp lỗi mạng thì thử lại bằng yêu cầu đơn giản
+ * (text/plain, mã đăng nhập nằm trong nội dung) — không cần OPTIONS; thành công thì dùng cách này cho cả phiên.
+ */
+let simpleMode = (() => { try { return sessionStorage.getItem('medtran_api_simple') === '1'; } catch { return false; } })();
+
+async function sendRequest(body: Record<string, unknown>, token: string, appCheckToken: string | null, simple: boolean): Promise<Response> {
+  if (simple) {
+    return fetch(TRANSLATION_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ ...body, _auth: token, ...(appCheckToken ? { _ac: appCheckToken } : {}) }),
+    });
+  }
+  return fetch(TRANSLATION_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function call<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new TranslationApiError(401, 'Chưa đăng nhập.');
   const send = async (force: boolean) => {
     const token = await user.getIdToken(force);
     const appCheckToken = await getAppCheckTokenSafe();
-    return fetch(TRANSLATION_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}) },
-      body: JSON.stringify({ action, ...payload }),
-    });
+    const body = { action, ...payload };
+    if (simpleMode) return sendRequest(body, token, appCheckToken, true);
+    try {
+      return await sendRequest(body, token, appCheckToken, false);
+    } catch (e) {
+      const r = await sendRequest(body, token, appCheckToken, true); // lỗi mạng → thử cách không cần OPTIONS
+      simpleMode = true;
+      try { sessionStorage.setItem('medtran_api_simple', '1'); } catch { /* */ }
+      console.warn('[MySQL] Yêu cầu có header Authorization bị chặn; chuyển sang yêu cầu đơn giản.', e);
+      return r;
+    }
   };
   let r: Response;
   try {
@@ -195,3 +223,38 @@ setOutboxSender({
   saveLayout: (o, d, p, pairs) => saveLayoutRemote(o, d, p, pairs, { noQueue: true }),
   saveSummary: (o, d, c, t, r) => saveSummaryRemote(o, d, c, t, r, { noQueue: true }),
 });
+
+/** v12.0.4: dò từng bước kết nối từ trình duyệt này tới máy chủ lưu bản dịch (Quản trị → Kiểm tra hệ thống) */
+export type ConnStep = { label: string; ok: boolean; detail: string };
+export async function browserConnectionTest(): Promise<{ origin: string; url: string; steps: ConnStep[] }> {
+  const steps: ConnStep[] = [];
+  const origin = (() => { try { return window.location.origin; } catch { return ''; } })();
+  const url = TRANSLATION_API_URL;
+  const run = async (label: string, fn: () => Promise<string>) => {
+    const t0 = performance.now();
+    try { const d = await fn(); steps.push({ label, ok: true, detail: `${d} · ${Math.round(performance.now() - t0)} ms` }); return true; }
+    catch (e: any) { steps.push({ label, ok: false, detail: String(e?.message || e) }); return false; }
+  };
+  if (!/^https:\/\//.test(url)) {
+    steps.push({ label: 'Địa chỉ máy chủ', ok: false, detail: url ? `Không phải https: ${url} (trình duyệt chặn khi trang chạy https)` : 'Chưa cấu hình VITE_TRANSLATION_API_URL' });
+    return { origin, url, steps };
+  }
+  const readJson = async (r: Response) => {
+    const txt = await r.text();
+    try { const j = JSON.parse(txt); return `HTTP ${r.status} ${JSON.stringify(j).slice(0, 120)}`; }
+    catch { return `HTTP ${r.status}, không phải JSON (có thể là trang chặn của tường lửa): ${txt.replace(/\s+/g, ' ').slice(0, 120)}`; }
+  };
+  await run('1. Gọi thử (GET, có kiểm tra nguồn gọi)', async () => readJson(await fetch(url, { cache: 'no-store' })));
+  await run('2. Gửi JSON (trình duyệt gửi OPTIONS trước)', async () => readJson(await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'health' }) })));
+  await run('3. Gửi dạng đơn giản (không OPTIONS)', async () => readJson(await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ action: 'health' }) })));
+  const user = auth.currentUser;
+  let token = '';
+  await run('4. Lấy mã đăng nhập Firebase', async () => { if (!user) throw new Error('Chưa đăng nhập'); token = await user.getIdToken(); return `dài ${token.length} ký tự`; });
+  const ac = await getAppCheckTokenSafe();
+  steps.push({ label: '5. Mã App Check', ok: true, detail: ac ? 'có' : 'không có (chưa bật App Check — bình thường)' });
+  if (token) {
+    await run('6. Gọi có đăng nhập (header Authorization)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, false)));
+    await run('7. Gọi có đăng nhập (dạng đơn giản)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, true)));
+  }
+  return { origin, url, steps };
+}

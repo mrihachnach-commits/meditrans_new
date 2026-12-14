@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Database, Flame, UploadCloud, Trash2, Wrench, ExternalLink } from 'lucide-react';
+import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Database, Flame, UploadCloud, Trash2, Wrench, ExternalLink, Globe } from 'lucide-react';
 import { listOutbox, retryOutbox, clearPermanent, removeOutbox, OUTBOX_EVENT, OutboxItem } from '../../services/syncOutbox';
-import { isMysqlStore } from '../../services/translationStore';
+import { isMysqlStore, browserConnectionTest, type ConnStep } from '../../services/translationStore';
 import { askConfirm } from '../ConfirmDialog';
 
 /**
@@ -56,6 +56,13 @@ export const SystemHealthPanel: React.FC<{
   const [busy, setBusy] = useState('');
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  // v12.0.4: dò kết nối từ CHÍNH trình duyệt này tới máy chủ lưu bản dịch
+  const [conn, setConn] = useState<{ origin: string; url: string; steps: ConnStep[] } | null>(null);
+  const [connBusy, setConnBusy] = useState(false);
+  const runConnTest = async () => {
+    setConnBusy(true);
+    try { setConn(await browserConnectionTest()); } finally { setConnBusy(false); }
+  };
 
   const api = useCallback(async (method: 'GET' | 'POST', body?: any) => {
     const token = await getIdToken();
@@ -203,6 +210,25 @@ export const SystemHealthPanel: React.FC<{
                 ))}
               </div>
             </>}
+          </Card>
+
+          <Card title="Kết nối từ trình duyệt này tới máy chủ lưu bản dịch" icon={<Globe className="w-4 h-4" />}
+            right={<button type="button" onClick={runConnTest} disabled={connBusy}
+              className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50">
+              {connBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}Thử kết nối</button>}>
+            {!conn ? (
+              <p className="text-xs text-slate-500">Kiểm tra phía trên chạy từ máy chủ Vercel. Nút này thử từ chính trình duyệt đang mở, từng bước, để biết bước nào bị chặn khi trình duyệt báo "Không kết nối được máy chủ lưu bản dịch".</p>
+            ) : (
+              <div className="space-y-2">
+                <div className="text-xs text-slate-500 break-all">Trang: <span className="font-mono text-slate-700">{conn.origin}</span> → Máy chủ: <span className="font-mono text-slate-700">{conn.url || '(trống)'}</span></div>
+                {conn.steps.map(st => (
+                  <div key={st.label} className="flex items-start gap-2 text-xs">
+                    {st.ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <XCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+                    <div className="min-w-0"><div className="font-medium text-slate-800">{st.label}</div><div className="text-slate-500 break-all">{st.detail}</div></div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card title="Chưa tải lên (trình duyệt này)" icon={<UploadCloud className="w-4 h-4" />}
