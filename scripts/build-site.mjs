@@ -24,6 +24,7 @@
  *   ---
  */
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
@@ -34,6 +35,13 @@ const CONTENT = path.join(ROOT, "content");
 const SRC = path.join(CONTENT, "bai-viet");
 // v11.20: tự host — dựng lại thẳng vào thư mục web đang chạy (SITE_PUB=dist, SITE_INDEX=dist/index.html)
 const PUB = process.env.SITE_PUB ? path.resolve(process.env.SITE_PUB) : path.join(ROOT, "public");
+// v12.1.1: thêm ?v=<mã băm> vào site.css / site.js — trình duyệt và Vercel giữ bản cũ tới 7 ngày, đổi CSS phải có địa chỉ mới
+const assetVer = (f) => { try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(PUB, f))).digest("hex").slice(0, 10); } catch { return "0"; } };
+const CSS_V = assetVer("site.css");
+const JS_V = assetVer("site.js");
+const versionAssets = (html) => html
+  .replace(/\/site\.css(\?v=[0-9a-f]+)?"/g, `/site.css?v=${CSS_V}"`)
+  .replace(/\/site\.js(\?v=[0-9a-f]+)?"/g, `/site.js?v=${JS_V}"`);
 const OUT = path.join(PUB, "bai-viet");
 const TODAY = new Date().toISOString().slice(0, 10);
 const CONTACT_EMAIL = "lienhe@medtran.top";
@@ -276,7 +284,7 @@ for (const x of dbPages) {
 // ---------- Khung trang ----------
 const FONTS = `<link rel="preload" href="/fonts/inter-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/fonts/medtran-fonts.css" />
-<link rel="stylesheet" href="/site.css" />`;
+<link rel="stylesheet" href="/site.css?v=${CSS_V}" />`;
 
 const NAV = [
   ["/#tinh-nang", "Tính năng"],
@@ -361,7 +369,7 @@ const FOOT = (scripts = "") => `<footer>
 ${scripts}</body>
 </html>
 `;
-const SITE_JS = `<script src="/site.js" defer></script>\n`;
+const SITE_JS = `<script src="/site.js?v=${JS_V}" defer></script>\n`;
 
 const ORG = { "@type": "Organization", "@id": `${SITE}/#org`, name: "MedTran", url: `${SITE}/`, logo: `${SITE}/icon-512.png`, email: CONTACT_EMAIL };
 const crumbsLd = (items) => ({
@@ -849,5 +857,9 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><cha
   const src = fs.readFileSync(idx, "utf8");
   const cards = posts.slice(0, 3).map((p) => `<a class="post-card" href="/bai-viet/${p.slug}/"><time datetime="${p.date}">${fmtDate(p.date)}</time><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p></a>`).join("");
   const next = src.replace(/<!--LATEST:start-->[\s\S]*?<!--LATEST:end-->/, `<!--LATEST:start--><div class="posts">${cards}</div><!--LATEST:end-->`);
-  if (next !== src) fs.writeFileSync(idx, next);
+  const versioned = versionAssets(next);
+  if (versioned !== src) fs.writeFileSync(idx, versioned);
+  // trang 404 tĩnh cũng dùng site.css
+  const f404 = path.join(PUB, "404.html");
+  if (fs.existsSync(f404)) { const t = fs.readFileSync(f404, "utf8"); const v = versionAssets(t); if (v !== t) fs.writeFileSync(f404, v); }
 }
