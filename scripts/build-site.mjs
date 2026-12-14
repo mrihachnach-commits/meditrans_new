@@ -235,10 +235,8 @@ for (const x of dbPages) {
 }
 
 // ---------- Khung trang ----------
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap" /></noscript>
+const FONTS = `<link rel="preload" href="/fonts/inter-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/fonts/medtran-fonts.css" />
 <link rel="stylesheet" href="/site.css" />`;
 
 const NAV = [
@@ -288,7 +286,7 @@ ${jsonLd(ld)}
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/favicon.svg" alt="" width="32" height="32" /><span class="wm">Med<span class="wm2">Tran</span></span></a>
+    <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/logo-mark.svg" alt="" width="32" height="32" /><span class="wm">Med<b>Tran</b></span></a>
     <nav class="nav" aria-label="Điều hướng chính">
 ${NAV.map(([href, name]) => `      <a href="${href}"${href !== "/#tinh-nang" && path_.startsWith(href) ? ' aria-current="page"' : ""}>${name}</a>`).join("\n")}
     </nav>
@@ -601,7 +599,7 @@ for (const [id, pg] of pages) {
         <span class="pay-qr-caption" data-qr-caption${initQr ? "" : " hidden"}>Quét QR · ${fmtVnd(initPricing.level2.m1)}</span>
       </div>
     </div>
-    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Level 1–3: bản dịch giữ định dạng có nền mờ MedTran; <strong>Level 4 Chuyên gia</strong> không có nền mờ.</p>
+    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Level 1–3: bản dịch giữ định dạng có dấu bản quyền MedTran; <strong>Level 4 Chuyên gia</strong> không có dấu bản quyền.</p>
   </section>` : "";
   const form = isContact ? `
   <form class="form contact-form" data-form="contact" novalidate>

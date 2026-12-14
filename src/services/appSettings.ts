@@ -28,10 +28,57 @@ export interface BankTransferConfig {
   qrImageUrl: string;
 }
 
+/** v11.21: giai đoạn ra mắt — chạy thử (demo) và khuyến mãi; Quản trị bật/tắt trong mục "Ra mắt & thông báo" */
+export interface DemoModeConfig {
+  enabled: boolean;
+  /** ngày kết thúc dạng YYYY-MM-DD (hết ngày theo giờ Việt Nam); trống = đến khi tắt */
+  endsAt: string;
+  /** email nhận yêu cầu nâng cấp trong thời gian chạy thử (chưa nhận chuyển khoản) */
+  contactEmail: string;
+  /** ưu đãi cho mỗi tài khoản đăng nhập trong thời gian chạy thử: Level giftLevel trong giftDays ngày (nhận một lần) */
+  giftLevel: number;
+  giftDays: number;
+}
+
+export interface PromoConfig {
+  enabled: boolean;
+  /** phần trăm giảm cho mọi gói (Level 2–4, Lưu trữ) */
+  percent: number;
+  endsAt: string;
+  /** tên chương trình hiển thị, ví dụ "Ưu đãi ra mắt" */
+  label: string;
+}
+
+export interface LaunchConfig {
+  demo: DemoModeConfig;
+  promo: PromoConfig;
+}
+
+export type AnnouncementKind = 'info' | 'promo' | 'warning' | 'success';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  kind: AnnouncementKind;
+  /** đang hiển thị trong ứng dụng */
+  active: boolean;
+  /** ghim lên đầu danh sách */
+  pinned: boolean;
+  /** tự bật cửa sổ thông báo khi người dùng chưa đọc */
+  popup: boolean;
+  /** YYYY-MM-DD, trống = không hết hạn */
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppSettingsConfig {
   level1Limits: Level1LimitsConfig;
   pricing: AppPricingConfig;
   bankTransfer: BankTransferConfig;
+  launch: LaunchConfig;
+  announcements: Announcement[];
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -77,7 +124,114 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
     transferNote: 'MEDTRAN [Email tài khoản]',
     qrImageUrl: '',
   },
+  launch: {
+    demo: { enabled: false, endsAt: '', contactEmail: '', giftLevel: 2, giftDays: 7 },
+    promo: { enabled: false, percent: 20, endsAt: '', label: 'Ưu đãi ra mắt' },
+  },
+  announcements: [],
 };
+
+export const MAX_ANNOUNCEMENTS = 20;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const cleanDate = (v: unknown): string => (typeof v === 'string' && DATE_RE.test(v.trim()) ? v.trim() : '');
+const cleanBody = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max) : '';
+
+/** hết ngày YYYY-MM-DD theo giờ Việt Nam (UTC+7) */
+export function endOfDayVN(date: string): number {
+  if (!DATE_RE.test(date)) return Number.POSITIVE_INFINITY;
+  const t = Date.parse(`${date}T23:59:59.999+07:00`);
+  return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+}
+
+export function formatDateVN(date: string): string {
+  if (!DATE_RE.test(date)) return '';
+  const [y, m, d] = date.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function isDemoActive(cfg: AppSettingsConfig, now = Date.now()): boolean {
+  const d = cfg.launch?.demo;
+  return !!d?.enabled && now <= endOfDayVN(d.endsAt);
+}
+
+export function isPromoActive(cfg: AppSettingsConfig, now = Date.now()): boolean {
+  const p = cfg.launch?.promo;
+  return !!p?.enabled && p.percent > 0 && now <= endOfDayVN(p.endsAt);
+}
+
+/** giá sau khuyến mãi, làm tròn tới 1.000đ */
+export function discounted(vnd: number, percent: number): number {
+  if (!(percent > 0)) return vnd;
+  return Math.max(0, Math.round((vnd * (100 - percent)) / 100 / 1000) * 1000);
+}
+
+/** bảng giá đang áp dụng (đã trừ khuyến mãi nếu đang chạy) */
+export function effectivePricing(cfg: AppSettingsConfig, now = Date.now()): AppPricingConfig {
+  if (!isPromoActive(cfg, now)) return cfg.pricing;
+  const pct = cfg.launch.promo.percent;
+  const t = (x: TierPricingConfig): TierPricingConfig => ({ m1: discounted(x.m1, pct), m3: discounted(x.m3, pct), y1: discounted(x.y1, pct) });
+  return { level2: t(cfg.pricing.level2), level3: t(cfg.pricing.level3), level4: t(cfg.pricing.level4), storage: t(cfg.pricing.storage) };
+}
+
+/** thông báo đang hiển thị: bật, chưa hết hạn; ghim trước, mới trước */
+export function activeAnnouncements(cfg: AppSettingsConfig, now = Date.now()): Announcement[] {
+  return (cfg.announcements || [])
+    .filter(a => a.active && now <= endOfDayVN(a.expiresAt))
+    .sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
+}
+
+/** khoá "đã đọc" của một thông báo: đổi nội dung thì coi như thông báo mới */
+export const announcementSeenKey = (a: Announcement) => `${a.id}@${a.updatedAt || a.createdAt}`;
+
+function normalizeLaunch(raw: any): LaunchConfig {
+  const d = raw?.demo || {};
+  const p = raw?.promo || {};
+  const def = DEFAULT_APP_SETTINGS.launch;
+  const email = cleanStr(d.contactEmail, 254).toLowerCase();
+  return {
+    demo: {
+      enabled: d.enabled === true,
+      endsAt: cleanDate(d.endsAt),
+      contactEmail: /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(email) ? email : '',
+      giftLevel: clampInt(d.giftLevel, 2, 4, def.demo.giftLevel),
+      giftDays: clampInt(d.giftDays, 0, 365, def.demo.giftDays),
+    },
+    promo: {
+      enabled: p.enabled === true,
+      percent: clampInt(p.percent, 0, 90, def.promo.percent),
+      endsAt: cleanDate(p.endsAt),
+      label: cleanStr(p.label, 60, def.promo.label) || def.promo.label,
+    },
+  };
+}
+
+function normalizeAnnouncements(raw: any): Announcement[] {
+  if (!Array.isArray(raw)) return [];
+  const kinds: AnnouncementKind[] = ['info', 'promo', 'warning', 'success'];
+  const out: Announcement[] = [];
+  const seen = new Set<string>();
+  for (const a of raw) {
+    const id = cleanStr(a?.id, 40).replace(/[^A-Za-z0-9_-]/g, '');
+    const title = cleanStr(a?.title, 120);
+    if (!id || !title || seen.has(id)) continue;
+    seen.add(id);
+    const createdAt = cleanStr(a?.createdAt, 40) || new Date(0).toISOString();
+    out.push({
+      id, title,
+      body: cleanBody(a?.body, 2000),
+      kind: kinds.includes(a?.kind) ? a.kind : 'info',
+      active: a?.active !== false,
+      pinned: a?.pinned === true,
+      popup: a?.popup !== false,
+      expiresAt: cleanDate(a?.expiresAt),
+      createdAt,
+      updatedAt: cleanStr(a?.updatedAt, 40) || createdAt,
+    });
+    if (out.length >= MAX_ANNOUNCEMENTS) break;
+  }
+  return out;
+}
 
 export const APP_SETTINGS_STORAGE_KEY = 'medtran_app_settings_v1';
 export const APP_SETTINGS_UPDATED_EVENT = 'meditran:app-settings-updated';
@@ -167,6 +321,8 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
       transferNote: cleanStr(bt.transferNote, 120, dBt.transferNote) || dBt.transferNote,
       qrImageUrl: cleanQrUrl(bt.qrImageUrl),
     },
+    launch: normalizeLaunch(raw?.launch),
+    announcements: normalizeAnnouncements(raw?.announcements),
     ...(typeof raw?.updatedAt === 'string' ? { updatedAt: raw.updatedAt } : {}),
     ...(typeof raw?.updatedBy === 'string' ? { updatedBy: raw.updatedBy } : {}),
   };

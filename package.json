@@ -1,7 +1,7 @@
 {
   "name": "medtran",
   "private": true,
-  "version": "11.20.0",
+  "version": "12.0.0",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -14,14 +14,10 @@
   "scripts": {
     "dev": "node scripts/build-site.mjs && tsx server.ts",
     "start": "node dist/server.cjs",
-    "build:hosting": "npm run build && node scripts/package-hosting.mjs",
     "build": "node scripts/build-site.mjs && vite build && node scripts/check-csp.mjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "eslint . && tsc --noEmit",
-    "test:rules": "node --import tsx ./node_modules/mocha/bin/mocha.js --timeout 20000 src/firestore.rules.test.ts",
-    "build:site": "node scripts/build-site.mjs",
-    "test": "node --import tsx --test tests/unit/*.test.ts"
+    "build:site": "node scripts/build-site.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

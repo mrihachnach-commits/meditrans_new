@@ -28,8 +28,12 @@ export function subscribeAppSettings(onUpdate?: (cfg: AppSettingsConfig) => void
 }
 
 export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string): Promise<AppSettingsConfig> {
+  // v11.21: giữ phần "Ra mắt & thông báo" mới nhất (đồng bộ trực tiếp) để hai màn hình quản trị không ghi đè lẫn nhau
+  const live = getAppSettings();
   const normalized = normalizeAppSettings({
     ...cfg,
+    launch: live.launch,
+    announcements: live.announcements,
     updatedAt: new Date().toISOString(),
     updatedBy: updatedBy || cfg.updatedBy || '',
   });
@@ -55,4 +59,26 @@ export function useAppSettings(): AppSettingsConfig {
     return () => window.removeEventListener(APP_SETTINGS_UPDATED_EVENT, onEvt);
   }, []);
   return settings;
+}
+
+/** v11.21: lưu riêng phần chạy thử / khuyến mãi / thông báo; giữ nguyên bảng giá, giới hạn, chuyển khoản hiện có */
+export async function saveLaunchSettings(
+  part: { launch?: AppSettingsConfig['launch']; announcements?: AppSettingsConfig['announcements'] },
+  updatedBy?: string,
+): Promise<AppSettingsConfig> {
+  const live = getAppSettings();
+  const normalized = normalizeAppSettings({
+    ...live,
+    ...(part.launch ? { launch: part.launch } : {}),
+    ...(part.announcements ? { announcements: part.announcements } : {}),
+    updatedAt: new Date().toISOString(),
+    updatedBy: updatedBy || live.updatedBy || '',
+  });
+  try {
+    await setDoc(doc(db, 'appConfig', 'settings'), normalized, { merge: true });
+    return setAppSettingsCache(normalized);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'appConfig/settings');
+    throw err;
+  }
 }

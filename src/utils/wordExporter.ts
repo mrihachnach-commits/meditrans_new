@@ -45,7 +45,7 @@ function parseFormattedTextRuns(
 ): TextRun[] {
   const defaultFont = baseOptions.font || "Times New Roman";
   const defaultSize = baseOptions.size || 24; // 12pt (half-points)
-  const defaultColor = baseOptions.color || "1E293B";
+  const defaultColor = baseOptions.color || "172033";
 
   const cleaned = cleanLatex(text);
   if (!cleaned.includes('*') && !cleaned.includes('`') && !cleaned.includes('_')) {
@@ -148,7 +148,7 @@ function buildDocxTable(tableLines: string[]): Table | null {
       const runs = parseFormattedTextRuns(cellText, {
         font: "Times New Roman",
         size: isHeader ? 22 : 20,
-        color: isHeader ? "FFFFFF" : "1E293B",
+        color: isHeader ? "FFFFFF" : "172033",
         bold: isHeader
       });
 
@@ -163,7 +163,7 @@ function buildDocxTable(tableLines: string[]): Table | null {
         shading: {
           fill: isHeader 
             ? "1E40AF" 
-            : (rowIndex % 2 === 0 ? "F8FAFC" : "FFFFFF")
+            : (rowIndex % 2 === 0 ? "F5F8FC" : "FFFFFF")
         },
         margins: {
           top: 100,
@@ -172,10 +172,10 @@ function buildDocxTable(tableLines: string[]): Table | null {
           right: 140
         },
         borders: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-          left: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
-          right: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+          top: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" },
+          bottom: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" },
+          left: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" },
+          right: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" },
         }
       });
     });
@@ -204,11 +204,11 @@ function createDocumentHeaderBlock(docTitle: string, subtitleBadge: string, page
     spacing: { before: 100, after: 100 },
     children: [
       new TextRun({
-        text: subtitleBadge || "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDTRAN",
+        text: subtitleBadge || "Bản dịch y khoa · MedTran",
         font: "Times New Roman",
         size: 18,
         bold: true,
-        color: "2563EB"
+        color: "2642A8"
       })
     ]
   }));
@@ -224,7 +224,7 @@ function createDocumentHeaderBlock(docTitle: string, subtitleBadge: string, page
         font: "Times New Roman",
         size: 36, // 18pt
         bold: true,
-        color: "0F172A"
+        color: "172033"
       })
     ]
   }));
@@ -237,47 +237,47 @@ function createDocumentHeaderBlock(docTitle: string, subtitleBadge: string, page
   elements.push(new Paragraph({
     spacing: { before: 0, after: 200 },
     border: {
-      bottom: { style: BorderStyle.SINGLE, size: 12, color: "2563EB" }
+      bottom: { style: BorderStyle.SINGLE, size: 12, color: "2642A8" }
     },
     children: [
       new TextRun({
-        text: `📄 Tệp gốc: `,
+        text: `Tệp gốc: `,
         font: "Times New Roman",
         size: 20,
         bold: true,
-        color: "475569"
+        color: "4D5970"
       }),
       new TextRun({
         text: `${docTitle}    |    `,
         font: "Times New Roman",
         size: 20,
-        color: "334155"
+        color: "3A4459"
       }),
       new TextRun({
-        text: `📑 Phạm vi: `,
+        text: `Phạm vi: `,
         font: "Times New Roman",
         size: 20,
         bold: true,
-        color: "475569"
+        color: "4D5970"
       }),
       new TextRun({
         text: `${pageRangeText}    |    `,
         font: "Times New Roman",
         size: 20,
-        color: "334155"
+        color: "3A4459"
       }),
       new TextRun({
-        text: `🕒 Ngày tạo: `,
+        text: `Ngày tạo: `,
         font: "Times New Roman",
         size: 20,
         bold: true,
-        color: "475569"
+        color: "4D5970"
       }),
       new TextRun({
         text: `${nowStr}`,
         font: "Times New Roman",
         size: 20,
-        color: "334155"
+        color: "3A4459"
       })
     ]
   }));
@@ -304,7 +304,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
   const allElements: (Paragraph | Table)[] = [];
 
   // Add Document Title / Header Block
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN DỊCH Y KHOA CHUYÊN NGHIỆP — MEDTRAN", pageRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "Bản dịch y khoa · MedTran", pageRangeText));
 
   // Process each page content
   for (let i = 0; i < availablePages.length; i++) {
@@ -318,13 +318,13 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         alignment: AlignmentType.LEFT,
         spacing: { before: 300, after: 160 },
         border: {
-          bottom: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" }
+          bottom: { style: BorderStyle.SINGLE, size: 6, color: "C5D0DE" }
         },
         children: [
           new TextRun({
             text: `--- TRANG ${pageNum} ---`,
             bold: true,
-            color: "2563EB",
+            color: "2642A8",
             size: 22,
             font: "Times New Roman"
           })
@@ -377,7 +377,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         allElements.push(new Paragraph({
           spacing: { before: 120, after: 120 },
           border: {
-            left: { style: BorderStyle.SINGLE, size: 18, color: "2563EB" }
+            left: { style: BorderStyle.SINGLE, size: 18, color: "2642A8" }
           },
           indent: { left: 360 },
           children: runs
@@ -388,14 +388,14 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
       // Headings
       let headingLevelVal: (typeof HeadingLevel)[keyof typeof HeadingLevel] | undefined;
       let headingSize = 24;
-      let headingColor = "1E293B";
+      let headingColor = "172033";
       let cleanHeadingText = trimmed;
 
       if (trimmed.startsWith('#### ')) {
         cleanHeadingText = trimmed.replace('#### ', '');
         headingLevelVal = HeadingLevel.HEADING_4;
         headingSize = 26; // 13pt
-        headingColor = "334155";
+        headingColor = "3A4459";
       } else if (trimmed.startsWith('### ')) {
         cleanHeadingText = trimmed.replace('### ', '');
         headingLevelVal = HeadingLevel.HEADING_3;
@@ -410,7 +410,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         cleanHeadingText = trimmed.replace('# ', '');
         headingLevelVal = HeadingLevel.HEADING_1;
         headingSize = 36; // 18pt
-        headingColor = "0F172A";
+        headingColor = "172033";
       }
 
       if (headingLevelVal !== undefined) {
@@ -443,7 +443,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         const runs = parseFormattedTextRuns(listText, {
           font: "Times New Roman",
           size: 24,
-          color: "1E293B"
+          color: "172033"
         });
 
         allElements.push(new Paragraph({
@@ -459,7 +459,7 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
       const runs = parseFormattedTextRuns(trimmed, {
         font: "Times New Roman",
         size: 24, // 12pt
-        color: "1E293B"
+        color: "172033"
       });
 
       allElements.push(new Paragraph({
@@ -479,14 +479,14 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         alignment: AlignmentType.RIGHT,
         spacing: { after: 100 },
         border: {
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" }
+          bottom: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" }
         },
         children: [
           new TextRun({
             text: `MedTran  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
-            color: "64748B",
+            color: "66738A",
             italics: true
           })
         ]
@@ -500,32 +500,32 @@ export async function exportTranslationsToWord(options: ExportWordOptions): Prom
         alignment: AlignmentType.CENTER,
         spacing: { before: 100 },
         border: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" }
+          top: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" }
         },
         children: [
           new TextRun({
             text: "Trang ",
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             children: [PageNumber.CURRENT],
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             text: " / ",
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             children: [PageNumber.TOTAL_PAGES],
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           })
         ]
       })
@@ -571,7 +571,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
   const docTitle = currentFileName || "Tai_Lieu_Y_Khoa.pdf";
   const allElements: (Paragraph | Table)[] = [];
 
-  allElements.push(...createDocumentHeaderBlock(docTitle, "BẢN TÓM TẮT Y KHOA — MEDTRAN", summaryRangeText));
+  allElements.push(...createDocumentHeaderBlock(docTitle, "Bản tóm tắt y khoa · MedTran", summaryRangeText));
 
   const preparedContent = prepareMedicalContent(summaryText);
   const lines = preparedContent.split('\n');
@@ -605,7 +605,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
 
     let headingLevelVal: (typeof HeadingLevel)[keyof typeof HeadingLevel] | undefined;
     let headingSize = 24;
-    let headingColor = "1E293B";
+    let headingColor = "172033";
     let cleanHeadingText = trimmed;
 
     if (trimmed.startsWith('### ')) {
@@ -622,7 +622,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
       cleanHeadingText = trimmed.replace('# ', '');
       headingLevelVal = HeadingLevel.HEADING_1;
       headingSize = 36;
-      headingColor = "0F172A";
+      headingColor = "172033";
     }
 
     if (headingLevelVal !== undefined) {
@@ -646,7 +646,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
       const runs = parseFormattedTextRuns(trimmed.replace(/^[-*]\s+/, ''), {
         font: "Times New Roman",
         size: 24,
-        color: "1E293B"
+        color: "172033"
       });
 
       allElements.push(new Paragraph({
@@ -660,7 +660,7 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
     const runs = parseFormattedTextRuns(trimmed, {
       font: "Times New Roman",
       size: 24,
-      color: "1E293B"
+      color: "172033"
     });
 
     allElements.push(new Paragraph({
@@ -678,14 +678,14 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
         alignment: AlignmentType.RIGHT,
         spacing: { after: 100 },
         border: {
-          bottom: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" }
+          bottom: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" }
         },
         children: [
           new TextRun({
             text: `MedTran Tóm Tắt  |  ${titleWithoutExt}`,
             font: "Times New Roman",
             size: 18,
-            color: "64748B",
+            color: "66738A",
             italics: true
           })
         ]
@@ -699,32 +699,32 @@ export async function exportSummaryToWord(options: ExportSummaryWordOptions): Pr
         alignment: AlignmentType.CENTER,
         spacing: { before: 100 },
         border: {
-          top: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" }
+          top: { style: BorderStyle.SINGLE, size: 4, color: "C5D0DE" }
         },
         children: [
           new TextRun({
             text: "Trang ",
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             children: [PageNumber.CURRENT],
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             text: " / ",
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           }),
           new TextRun({
             children: [PageNumber.TOTAL_PAGES],
             font: "Times New Roman",
             size: 18,
-            color: "64748B"
+            color: "66738A"
           })
         ]
       })

@@ -94,7 +94,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   canConfigureProxy = true, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
 }) => {
   const dailyQuota = useDailyUsage(userId, effectiveUserLevel);
-  // v11.20: nền mờ bản quyền cho Level 1–3; Level 4 Chuyên gia trở lên không có
+  // v11.20: dấu bản quyền bản quyền cho Level 1–3; Level 4 Chuyên gia trở lên không có
   const watermarkOn = effectiveUserLevel < 4;
   setLayoutWatermark(watermarkOn);
   useEffect(() => { setLayoutWatermark(watermarkOn); }, [watermarkOn]);
@@ -787,7 +787,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       if (pages.length > 60) showToast(`Đang ghép ${pages.length} trang thành 1 file PDF, vui lòng chờ…`, 'info');
       const blob = await exportLayoutPdf(pages);
       saveAs(blob, `MedTran_${baseName}_ban-dich-giu-dinh-dang.pdf`);
-      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang${watermarkOn ? ' (có nền mờ MedTran; Level 4 Chuyên gia xuất bản không nền mờ)' : ''}.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
+      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang${watermarkOn ? ' (có dấu bản quyền MedTran; Level 4 Chuyên gia xuất bản không dấu bản quyền)' : ''}.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
     } catch (e: any) {
       showToast(`Lỗi xuất PDF: ${e?.message || e}`, 'error');
     } finally {
@@ -929,7 +929,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       )}
       <button onClick={handleExport} disabled={exporting || translatedCount === 0}
         className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm`}
-        title={(rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch') + (watermarkOn ? ' · có nền mờ MedTran (Level 1–3; Level 4 Chuyên gia không có nền mờ)' : '')}>
+        title={(rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch') + (watermarkOn ? ' · có dấu bản quyền MedTran (Level 1–3; Level 4 Chuyên gia không có dấu bản quyền)' : '')}>
         {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
         <span>{exporting && exportProgress ? `Đang xuất ${exportProgress.done}/${exportProgress.total}` : `PDF (${translatedCount})`}</span>
       </button>

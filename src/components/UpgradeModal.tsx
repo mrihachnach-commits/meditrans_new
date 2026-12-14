@@ -11,10 +11,13 @@ import {
   QrCode,
   Copy,
   Info,
+  Mail,
+  Gift,
+  Tag,
 } from 'lucide-react';
 import { UserProfile, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration } from '../types';
 import { levelName } from '../services/levels';
-import { buildBankQrUrl } from '../services/appSettings';
+import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDateVN } from '../services/appSettings';
 import { useAppSettings } from '../services/appSettingsSync';
 
 interface UpgradeModalProps {
@@ -42,19 +45,19 @@ const PKGS: {
 }[] = [
   {
     id: 'level2', level: 'Level 2', title: 'Gói Cơ bản · 1 key', icon: Key,
-    features: ['Không giới hạn lượt dịch và tóm tắt mỗi ngày', '1 key Google Gemini miễn phí, 3 luồng', 'Bản dịch giữ định dạng có nền mờ MedTran'],
+    features: ['Không giới hạn lượt dịch và tóm tắt mỗi ngày', '1 key Google Gemini miễn phí, 3 luồng', 'Bản dịch giữ định dạng có dấu bản quyền MedTran'],
     note: 'Sản lượng thực tế phụ thuộc hạn mức token miễn phí Google cấp cho key.',
     ring: 'border-violet-500 ring-2 ring-violet-500/20', chip: 'bg-violet-100 text-violet-700', dot: 'bg-violet-500', price: 'text-violet-700',
   },
   {
     id: 'level3', level: 'Level 3', title: 'Gói Nâng cao · nhiều key', icon: Sparkles,
-    features: ['Không giới hạn lượt dịch, thêm nhiều key Gemini cùng lúc', 'Tự đổi key khi hết lượt, tới 6 luồng song song', 'Bản dịch giữ định dạng có nền mờ MedTran'],
+    features: ['Không giới hạn lượt dịch, thêm nhiều key Gemini cùng lúc', 'Tự đổi key khi hết lượt, tới 6 luồng song song', 'Bản dịch giữ định dạng có dấu bản quyền MedTran'],
     note: 'Chỉ dùng key Google Gemini miễn phí.',
     ring: 'border-sky-500 ring-2 ring-sky-500/20', chip: 'bg-sky-100 text-sky-700', dot: 'bg-sky-500', price: 'text-sky-700',
   },
   {
     id: 'level4', level: 'Level 4', title: 'Gói Chuyên gia', icon: Building2,
-    features: ['Bản dịch giữ định dạng KHÔNG có nền mờ', 'Nhiều hệ thống AI (OpenRouter, OpenAI, DeepSeek…), Proxy Engine, key hệ thống MedTran, tới 64 luồng'],
+    features: ['Bản dịch giữ định dạng KHÔNG có dấu bản quyền', 'Nhiều hệ thống AI (OpenRouter, OpenAI, DeepSeek…), Proxy Engine, key hệ thống MedTran, tới 64 luồng'],
     ring: 'border-orange-500 ring-2 ring-orange-500/20', chip: 'bg-orange-100 text-orange-700', dot: 'bg-orange-500', price: 'text-orange-700',
   },
   {
@@ -83,7 +86,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
   const periodInfo = PERIODS.find(p => p.id === period)!;
   const pkgInfo = PKGS.find(p => p.id === pkg)!;
-  const amount = settings.pricing[pkg][period];
+  // v11.21: giá đang áp dụng (đã trừ khuyến mãi ra mắt nếu Quản trị bật); giá gốc để gạch ngang
+  const demo = isDemoActive(settings);
+  const promo = isPromoActive(settings);
+  const prices = effectivePricing(settings);
+  const listPrice = (p: Pkg) => settings.pricing[p][period];
+  const amount = prices[pkg][period];
   const monthly = (p: Pkg) => settings.pricing[p].m1;
   const saving = (p: Pkg) => {
     const full = monthly(p) * periodInfo.months;
@@ -162,6 +170,13 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* Bước 1: chọn gói */}
             <div className="p-5 sm:p-6 space-y-4">
+              {promo && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-xs text-orange-900">
+                  <Tag className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+                  <span><strong>{settings.launch.promo.label}: giảm {settings.launch.promo.percent}% mọi gói</strong>
+                    {settings.launch.promo.endsAt ? ` đến hết ${formatDateVN(settings.launch.promo.endsAt)}` : ''}. Giá bên dưới đã trừ ưu đãi.</span>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold text-slate-900">1. Chọn gói và thời hạn</h3>
                 <div className="inline-flex bg-slate-100 rounded-xl p-1" role="radiogroup" aria-label="Thời hạn">
@@ -198,7 +213,10 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                         <span className="text-sm font-semibold text-slate-900">{p.title}</span>
                       </div>
                       <div>
-                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(settings.pricing[p.id][period])}</span>
+                        {promo && listPrice(p.id) > prices[p.id][period] && (
+                          <span className="mr-1.5 text-xs text-slate-400 line-through tabular-nums">{formatVnd(listPrice(p.id))}</span>
+                        )}
+                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(prices[p.id][period])}</span>
                         <span className="text-xs text-slate-500"> / {periodInfo.label}</span>
                         {off > 0 && <span className="ml-1.5 text-[11px] font-medium text-emerald-700">tiết kiệm {off}%</span>}
                       </div>
@@ -217,11 +235,48 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               </div>
 
               <p className="text-[11px] text-slate-500">
-                Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ. Level 1–3: bản dịch giữ định dạng có nền mờ MedTran để bảo vệ bản quyền; Level 4 Chuyên gia không có nền mờ.
+                Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ. Level 1–3: bản dịch giữ định dạng có dấu bản quyền MedTran để bảo vệ bản quyền; Level 4 Chuyên gia không có dấu bản quyền.
               </p>
             </div>
 
             {/* Bước 2: chuyển khoản */}
+            {demo ? (
+            <div ref={transferRef} className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-4 scroll-mt-2">
+              <h3 className="text-sm font-semibold text-slate-900">2. Liên hệ nâng cấp</h3>
+              <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                <p className="text-[13px] leading-relaxed text-slate-700">
+                  <strong className="text-slate-900">MedTran đang chạy thử{settings.launch.demo.endsAt ? ` đến hết ${formatDateVN(settings.launch.demo.endsAt)}` : ''}.</strong>{' '}
+                  Trong thời gian này chưa nhận chuyển khoản. Cần nâng cấp, vui lòng gửi email kèm email tài khoản và gói muốn dùng.
+                </p>
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                  <span className={`w-2 h-2 rounded-full ${pkgInfo.dot}`} aria-hidden="true" />
+                  {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label} · <span className="tabular-nums">{formatVnd(amount)}</span>
+                </div>
+                {settings.launch.demo.contactEmail ? (
+                  <>
+                    <Row label="Email nhận yêu cầu" value={settings.launch.demo.contactEmail} copyText={settings.launch.demo.contactEmail} field="mail" />
+                    <a href={`mailto:${settings.launch.demo.contactEmail}?subject=${encodeURIComponent(`Nâng cấp MedTran ${pkgInfo.level} ${periodInfo.label}`)}&body=${encodeURIComponent(`Email tài khoản: ${userProfile?.email || ''}\nGói: ${pkgInfo.level} · ${pkgInfo.title}\nThời hạn: ${periodInfo.label}\n`)}`}
+                      className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
+                      <Mail className="w-4 h-4" />Gửi email yêu cầu nâng cấp
+                    </a>
+                  </>
+                ) : (
+                  <a href="/lien-he/" className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
+                    <Mail className="w-4 h-4" />Gửi yêu cầu qua trang Liên hệ
+                  </a>
+                )}
+              </div>
+              {settings.launch.demo.giftDays > 0 && (
+                <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-600">
+                  <Gift className="w-3.5 h-3.5 text-orange-500 shrink-0 mt-0.5" />
+                  <span>Mỗi tài khoản đăng nhập trong thời gian chạy thử được tặng Level {settings.launch.demo.giftLevel} trong {settings.launch.demo.giftDays} ngày (nhận một lần). Ưu đãi đã nhận vẫn giữ tới hết hạn khi chạy thử kết thúc.</span>
+                </div>
+              )}
+              <a href="/nang-cap/" className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors">
+                So sánh chi tiết các gói <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+            ) : (
             <div ref={transferRef} className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-4 scroll-mt-2">
               <h3 className="text-sm font-semibold text-slate-900">2. Chuyển khoản</h3>
 
@@ -278,6 +333,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 </a>
               </div>
             </div>
+            )}
           </div>
         </div>
         {/* Điện thoại: phần chuyển khoản nằm dưới các gói → nút ghim để đi tới */}
@@ -285,7 +341,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="min-w-0 text-xs text-slate-600 truncate">{pkgInfo.title} · {periodInfo.label}</div>
           <button type="button" onClick={() => transferRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="shrink-0 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold tabular-nums transition-colors">
-            Chuyển khoản {formatVnd(amount)}
+            {demo ? 'Liên hệ nâng cấp' : `Chuyển khoản ${formatVnd(amount)}`}
           </button>
         </div>
       </div>

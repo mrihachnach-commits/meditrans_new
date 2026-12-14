@@ -6,8 +6,9 @@ import { FactoryResetPanel } from './admin/FactoryResetPanel';
 import { SiteContentManager } from './admin/SiteContentManager';
 import { SystemHealthPanel } from './admin/SystemHealthPanel';
 import { SystemConfigManager } from './admin/SystemConfigManager';
+import { LaunchManager } from './admin/LaunchManager';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -53,7 +54,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const isFull = staffLevel >= 5;
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'pricing' | 'site' | 'system';
+  type Group = 'users' | 'pricing' | 'launch' | 'site' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>('users');
   const [sysTab, setSysTab] = useState<SysTab>('health');
@@ -61,6 +62,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const groups: Array<{ id: Group; label: string; hint: string; icon: React.ElementType; show: boolean }> = [
     { id: 'users', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
     { id: 'pricing', label: 'Gói & bảng giá', hint: 'Giới hạn Level 1, giá, chuyển khoản', icon: Sliders, show: isFull },
+    { id: 'launch', label: 'Ra mắt & thông báo', hint: 'Chạy thử, khuyến mãi, thông báo', icon: Megaphone, show: isFull },
     { id: 'site', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
     { id: 'system', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
   ];
@@ -141,6 +143,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
             {current === 'pricing' && (
               <SystemConfigManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
+            )}
+            {current === 'launch' && (
+              <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
             )}
             {current === 'site' && (
               <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />

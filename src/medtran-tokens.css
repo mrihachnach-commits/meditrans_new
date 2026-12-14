@@ -1,0 +1,88 @@
+/* MedTran — token nhận diện v3.0 (12/2026)
+   Nguồn chuẩn: cẩm nang MedTran-huong-dan-nhan-dien-v3.pdf.
+   Giữ nguyên toàn bộ biến --mt-* của v2; v3 thêm màu chức năng, trạng thái, chữ, khoảng cách, bo góc, đổ bóng. */
+:root{
+  /* 1. Màu thương hiệu (giữ từ v1–v2) */
+  --mt-cobalt:#2642a8;      /* màu chính: nửa "bản gốc", nút, liên kết */
+  --mt-sky:#1a9ad6;         /* nửa "bản dịch" của logo; "Tran" trên nền tối; chữ chỉ từ 24px trên nền trắng (3,2:1) */
+  --mt-navy:#16286b;        /* nền tối, chân trang, khối hero */
+  --mt-sky-light:#6cc4ee;   /* nhấn chữ, nút trên nền tối; không dùng trong logo */
+  --mt-ink:#172033;         /* chữ chính */
+  --mt-ink-soft:#4d5970;    /* chữ phụ */
+  --mt-ink-muted:#66738a;   /* chú thích, nhãn nhỏ (≥ 4,5:1 trên nền) */
+  --mt-paper:#f5f8fc;       /* nền trang */
+  --mt-paper-2:#eaf0f8;     /* nền khối xen kẽ */
+  --mt-white:#ffffff;       /* thẻ, trang tài liệu */
+  --mt-line:rgba(23,32,51,.09);
+  --mt-line-strong:rgba(23,32,51,.15);
+  --mt-on-navy:#f0f5fc;
+  --mt-on-navy-soft:#c9d0ea;
+
+  /* 2. Thang màu (Tailwind slate/indigo/sky của ứng dụng đã ánh xạ về các giá trị này) */
+  --mt-slate-50:#f5f8fc; --mt-slate-100:#ecf1f8; --mt-slate-200:#dde5ef; --mt-slate-300:#c5d0de;
+  --mt-slate-400:#93a0b4; --mt-slate-500:#66738a; --mt-slate-600:#4d5970; --mt-slate-700:#3a4459;
+  --mt-slate-800:#232b3d; --mt-slate-900:#172033; --mt-slate-950:#0e1524;
+  --mt-indigo-50:#eef3ff; --mt-indigo-100:#dde6fe; --mt-indigo-200:#c3d2fb; --mt-indigo-300:#9bb4f5;
+  --mt-indigo-400:#6d8eec; --mt-indigo-500:#4a6de0; --mt-indigo-600:#2f52cc; --mt-indigo-700:#2642a8;
+  --mt-indigo-800:#233a87; --mt-indigo-900:#22336b; --mt-indigo-950:#151f42;
+  --mt-sky-50:#eef8fd; --mt-sky-100:#d9effa; --mt-sky-200:#b3dff5; --mt-sky-300:#7fcbee;
+  --mt-sky-400:#45b3e4; --mt-sky-500:#1a9ad6; --mt-sky-600:#127aad; --mt-sky-700:#106590;
+  --mt-sky-800:#125474; --mt-sky-900:#134661;
+
+  /* 3. Màu chức năng: mỗi chế độ làm việc một màu (mới chính thức hoá ở v3) */
+  --mt-fn-translate:#2642a8;  --mt-fn-translate-soft:#eaeefa;  /* Dịch thường */
+  --mt-fn-layout:#0f766e;     --mt-fn-layout-soft:#e4f3f0;     /* Giữ định dạng */
+  --mt-fn-summary:#a14a07;    --mt-fn-summary-soft:#fbefd9;    /* Tóm tắt */
+  --mt-fn-term:#9d1aa8;       --mt-fn-term-soft:#f8e9f9;       /* Thuật ngữ */
+
+  /* 4. Màu chú giải trong bản dịch */
+  --mt-mark-term:var(--mt-fn-term);    --mt-mark-term-bg:var(--mt-fn-term-soft);     /* thuật ngữ đã chuẩn hoá */
+  --mt-mark-number:var(--mt-fn-summary);--mt-mark-number-bg:var(--mt-fn-summary-soft);/* số liệu, đơn vị */
+  --mt-mark-checked:var(--mt-fn-layout);--mt-mark-checked-bg:var(--mt-fn-layout-soft);/* đã đối chiếu với bản gốc */
+
+  /* 5. Màu trạng thái */
+  --mt-success:#0f766e; --mt-success-soft:#e4f3f0;
+  --mt-warning:#a14a07; --mt-warning-soft:#fbefd9;   /* chấm/vạch trang trí có thể dùng #d97706, không dùng cho chữ */
+  --mt-danger:#b42318;  --mt-danger-soft:#fdecea;
+  --mt-info:#127aad;    --mt-info-soft:#eef8fd;
+
+  /* 6. Chữ */
+  --mt-font-sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mt-font-display:"Inter Display","Inter",system-ui,sans-serif;
+  --mt-font-article:"Newsreader","Iowan Old Style",Georgia,serif;
+  --mt-font-reading:"Tinos","Times New Roman",Georgia,serif;
+  --mt-font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  /* cỡ / dòng / độ đậm */
+  --mt-text-display:600 48px/56px var(--mt-font-display);
+  --mt-text-h1:600 36px/44px var(--mt-font-display);
+  --mt-text-h2:600 28px/36px var(--mt-font-sans);
+  --mt-text-h3:600 20px/28px var(--mt-font-sans);
+  --mt-text-article-title:500 40px/48px var(--mt-font-article);
+  --mt-text-lead:400 18px/30px var(--mt-font-sans);
+  --mt-text-body:400 16px/26px var(--mt-font-sans);
+  --mt-text-body-sm:400 14px/22px var(--mt-font-sans);
+  --mt-text-label:500 13px/18px var(--mt-font-sans);
+  --mt-text-caption:500 12px/16px var(--mt-font-sans);
+  --mt-text-reading:400 17px/28px var(--mt-font-reading);
+  --mt-text-mono:400 13px/20px var(--mt-font-mono);
+
+  /* 7. Khoảng cách (bước 4px) */
+  --mt-space-1:4px; --mt-space-2:8px; --mt-space-3:12px; --mt-space-4:16px; --mt-space-5:24px;
+  --mt-space-6:32px; --mt-space-7:48px; --mt-space-8:64px; --mt-space-9:96px;
+
+  /* 8. Bo góc */
+  --mt-radius-sm:8px;     /* ô nhập, nút nhỏ, nhãn */
+  --mt-radius-md:12px;    /* nút, thẻ nhỏ */
+  --mt-radius-lg:16px;    /* thẻ */
+  --mt-radius-xl:20px;    /* hộp thoại, bảng lớn */
+  --mt-radius-full:999px; /* chip, ảnh đại diện */
+
+  /* 9. Đổ bóng (chỉ cho thẻ và lớp nổi, không cho logo) */
+  --mt-shadow-sm:0 1px 2px rgba(23,32,51,.06);
+  --mt-shadow-md:0 4px 12px -2px rgba(23,32,51,.10);
+  --mt-shadow-lg:0 24px 60px -20px rgba(23,32,51,.25);
+
+  /* 10. Chuyển động */
+  --mt-ease:cubic-bezier(.22,1,.36,1);
+  --mt-duration:160ms;
+}

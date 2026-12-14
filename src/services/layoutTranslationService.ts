@@ -37,6 +37,8 @@ import {
   type BlockAlign,
   type RGB,
 } from './layoutEngine';
+import footerMarkSvg from '../assets/brand/chan-trang-ban-dich.svg?raw';
+import centerMarkSvg from '../assets/brand/dau-chim-giua-trang.svg?raw';
 
 export interface LayoutBlockTranslator {
   translateLayoutBlocks(
@@ -302,7 +304,7 @@ export interface LayoutPageResult {
   ocr?: boolean;
   pageNumber: number;
   blob: Blob;           // ảnh JPEG trang đã dịch
-  /** v11.20: ảnh đã có nền mờ bản quyền (Level 1–3) */
+  /** v11.20: ảnh đã có dấu bản quyền bản quyền (Level 1–3) */
   watermarked?: boolean;
   widthPt: number;      // khổ trang gốc (point) để xuất PDF đúng kích thước
   heightPt: number;
@@ -851,30 +853,60 @@ function ocrTranslation(ocr: OcrBlock[], b: LayoutBlock): string | undefined {
 const OCR_FIGURES_KEY = 'meditrans_layout_ocr_figures';
 /** Có dịch chữ nằm trong hình / chữ xoay dọc không (chậm, tốn token). Mặc định: không. */
 /* ------------------------------------------------------------------ */
-/* v11.20: nền mờ bảo vệ bản quyền (Level 1–3; Level 4 Chuyên gia trở lên không có)  */
+/* v11.20: dấu bản quyền bảo vệ bản quyền (Level 1–3; Level 4 Chuyên gia trở lên không có)  */
 /* ------------------------------------------------------------------ */
 let layoutWatermark = true;
-/** Bật/tắt nền mờ "MedTran" vẽ chìm vào ảnh trang giữ định dạng (hiển thị và PDF xuất ra). Mặc định bật. */
+/** Bật/tắt dấu bản quyền MedTran (dấu chìm giữa trang + dòng chân trang) vẽ vào ảnh trang giữ định dạng. Mặc định bật. */
 export function setLayoutWatermark(on: boolean) { layoutWatermark = !!on; }
 export function getLayoutWatermark(): boolean { return layoutWatermark; }
 
-/** Vẽ chữ chìm chéo lặp lại khắp trang: đủ nhạt để đọc bản dịch, khó cắt bỏ vì nằm trong ảnh */
-function drawWatermark(ctx: CanvasRenderingContext2D, W: number, H: number) {
-  const size = Math.max(12, Math.round(W / 34)); // v11.20: nhỏ, mảnh, thưa — không làm mỏi mắt
-  const text = 'MedTran.top';
+/* v12 · nhận diện v3.1 (cẩm nang trang 19): dấu bản quyền trên bản dịch giữ định dạng của Level 1–3.
+ *  - Dấu chìm giữa trang: logo dọc đúng màu, độ đục 7%, rộng ≈ 45% bề ngang trang, không xoay; nằm dưới chữ.
+ *  - Chân trang (bắt buộc): biểu tượng + "Bản dịch tạo bằng MedTran · www.medtran.top · Chỉ dùng cho mục đích cá nhân",
+ *    chữ ≈ 7,5 pt màu mực nhạt, căn giữa, cách mép dưới 6 mm, mọi trang.
+ * Tệp SVG lấy nguyên từ bộ nhận diện (04-ung-dung/dau-ban-quyen, chữ đã chuyển thành nét nên không cần phông). */
+
+type MarkImages = { footer: HTMLImageElement; center: HTMLImageElement };
+let markImages: Promise<MarkImages | null> | null = null;
+const svgToImage = (svg: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const img = new Image();
+  img.onload = () => resolve(img);
+  img.onerror = () => reject(new Error('Không tải được dấu bản quyền'));
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+});
+function loadMarkImages(): Promise<MarkImages | null> {
+  if (!markImages) {
+    markImages = Promise.all([svgToImage(footerMarkSvg), svgToImage(centerMarkSvg)])
+      .then(([footer, center]) => ({ footer, center }))
+      .catch(() => { markImages = null; return null; });
+  }
+  return markImages;
+}
+
+const MM_TO_PT = 72 / 25.4;
+
+/** ptScale = số điểm ảnh canvas cho 1 point của trang gốc */
+async function drawWatermark(ctx: CanvasRenderingContext2D, W: number, H: number, ptScale: number) {
+  const marks = await loadMarkImages();
+  const k = Number.isFinite(ptScale) && ptScale > 0 ? ptScale : W / 595;
   ctx.save();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(38, 66, 168, 0.06)';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `300 ${size}px Inter, Tinos, Arial, sans-serif`;
-  ctx.translate(W / 2, H / 2);
-  ctx.rotate(-Math.PI / 6);
-  const stepX = size * 16, stepY = size * 11;
-  const R = Math.hypot(W, H);
-  for (let y = -R, row = 0; y <= R; y += stepY, row++) {
-    const off = row % 2 ? stepX / 2 : 0;
-    for (let x = -R + off; x <= R; x += stepX) ctx.fillText(text, x, y);
+  // "darken": chữ và hình đậm hơn dấu nên giữ nguyên → dấu nằm dưới chữ, không che số liệu
+  ctx.globalCompositeOperation = 'darken';
+  if (marks) {
+    const cw = W * 0.45;
+    const ch = cw * (360 / 300);
+    ctx.drawImage(marks.center, (W - cw) / 2, (H - ch) / 2, cw, ch);
+    const fw = Math.min(W * 0.86, 354 * 0.9 * k); // chữ chân trang ≈ 7,5 pt
+    const fh = fw * (14 / 354);
+    ctx.drawImage(marks.footer, (W - fw) / 2, H - 6 * MM_TO_PT * k - fh, fw, fh);
+  } else {
+    // dự phòng (trình duyệt không vẽ được SVG): dòng chân trang bằng chữ
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#4d5970';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `500 ${Math.max(9, Math.round(7.5 * k))}px Inter, Arial, sans-serif`;
+    ctx.fillText('Bản dịch tạo bằng MedTran · www.medtran.top · Chỉ dùng cho mục đích cá nhân', W / 2, H - 6 * MM_TO_PT * k);
   }
   ctx.restore();
 }
@@ -1072,7 +1104,7 @@ async function finishPage(
           color: rgbToHex(b.baseStyle?.color), placed: placedById.get(b.id), editable: !b.rotate && !b.formula,
         })),
       };
-      if (layoutWatermark) drawWatermark(ctx, W, H); // v11.20: nền mờ bản quyền (Level 1–3)
+      if (layoutWatermark) await drawWatermark(ctx, W, H, W / widthPt); // v12: dấu bản quyền theo nhận diện v3.1 (Level 1–3)
       await yieldToUI();
       const blob: Blob = await new Promise((resolve, reject) =>
         canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Không tạo được ảnh trang'))), 'image/jpeg', JPEG_QUALITY),
@@ -2400,8 +2432,8 @@ export async function deleteLayoutPages(docKey: string, pages: number[]): Promis
 /* ------------------------------------------------------------------ */
 
 /**
- * v11.20: ảnh trang dùng để XUẤT (PDF, JPG). Đang bật nền mờ mà ảnh (đệm cũ, dựng khi còn Level 4) chưa có
- * → vẽ nền mờ vào bản sao rồi mới xuất; tài khoản hạ cấp không xuất được bản sạch từ đệm cũ.
+ * v11.20: ảnh trang dùng để XUẤT (PDF, JPG). Đang bật dấu bản quyền mà ảnh (đệm cũ, dựng khi còn Level 4) chưa có
+ * → vẽ dấu bản quyền vào bản sao rồi mới xuất; tài khoản hạ cấp không xuất được bản sạch từ đệm cũ.
  */
 export async function exportPageBlob(p: LayoutPageResult): Promise<Blob> {
   if (!layoutWatermark || p.watermarked) return p.blob;
@@ -2412,7 +2444,7 @@ export async function exportPageBlob(p: LayoutPageResult): Promise<Blob> {
     const ctx = c.getContext('2d')!;
     ctx.drawImage(bmp, 0, 0);
     bmp.close?.();
-    drawWatermark(ctx, c.width, c.height);
+    await drawWatermark(ctx, c.width, c.height, c.width / p.widthPt);
     return await new Promise<Blob>((resolve, reject) => c.toBlob(b => (b ? resolve(b) : reject(new Error('Không tạo được ảnh trang'))), 'image/jpeg', JPEG_QUALITY));
   } catch {
     return p.blob;

@@ -3,7 +3,7 @@
  * Đọc users/{uid}/history (chỉ Quản trị đọc được; không ai sửa/xoá được mục đã ghi).
  */
 import React from 'react';
-import { X, Loader2, UserPlus, Sparkles, HardDrive, Lock, ShieldCheck, KeyRound, Clock } from 'lucide-react';
+import { X, Loader2, UserPlus, Sparkles, HardDrive, Lock, ShieldCheck, KeyRound, Clock, Gift } from 'lucide-react';
 import { db, collection, getDocs, query, orderBy } from '../../firebase';
 import { UserProfile } from '../../types';
 
@@ -25,6 +25,7 @@ const ICON: Record<string, { icon: React.ElementType; cls: string }> = {
   block: { icon: Lock, cls: 'bg-rose-50 text-rose-600' },
   role: { icon: ShieldCheck, cls: 'bg-amber-50 text-amber-600' },
   password: { icon: KeyRound, cls: 'bg-slate-100 text-slate-600' },
+  launch: { icon: Gift, cls: 'bg-orange-50 text-orange-600' }, // v11.21: ưu đãi chạy thử do hệ thống tự cấp
 };
 
 export const UserHistoryModal: React.FC<{ user: UserProfile; onClose: () => void }> = ({ user, onClose }) => {

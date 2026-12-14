@@ -1,13 +1,15 @@
 import { createHash } from "node:crypto";
 import { getSiteStore, type SiteStore } from "./_siteStore.js";
 import { getAdminApp, getAdminFirestore, firebaseConfig } from "../lib/firebaseAdmin.js";
-import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl } from "../src/services/appSettings.js";
+import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, activeAnnouncements } from "../src/services/appSettings.js";
+import { launchGiftHandler } from "../lib/launchGift.js";
 
 /**
  * API công khai của trang web (không cần đăng nhập):
  *   GET  /api/site?config=1                 → cấu hình công khai (giới hạn Level 1, bảng giá L2/L3/Lưu trữ, thông tin chuyển khoản QR; KHÔNG trả giá Level 4)
  *   GET  /api/site?comments=<slug>          → { comments: [{ id, name, content, reply, createdAt }] } (chỉ bình luận đã duyệt)
  *   POST /api/site { type: 'comment', slug, name, content, website, t }   → bình luận mới ở trạng thái CHỜ DUYỆT
+ *   POST /api/site { type: 'launchGift' } (+ Bearer token) → v11.21: nhận ưu đãi chạy thử (lib/launchGift.ts)
  *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ
  *
  * Chống spam: ô bẫy `website` phải trống; biểu mẫu phải mở ≥ 3 giây (`t` = thời điểm mở); tối đa 2 liên kết;
@@ -49,16 +51,21 @@ async function readPublicSiteConfig() {
     console.warn("[api/site?config=1] Firestore fallback to default:", e?.message || e);
   }
   const cfg = normalizeAppSettings(raw || DEFAULT_APP_SETTINGS);
+  // v11.21: `pricing` là giá đang áp dụng (đã trừ khuyến mãi nếu có); `listPricing` là giá gốc để gạch ngang
+  const demo = isDemoActive(cfg);
+  const promo = isPromoActive(cfg);
   return {
     source,
     level1Limits: cfg.level1Limits,
-    pricing: {
-      level2: cfg.pricing.level2,
-      level3: cfg.pricing.level3,
-      level4: cfg.pricing.level4, // v11.20: = 2 × Level 3
-      storage: cfg.pricing.storage,
+    pricing: effectivePricing(cfg),
+    listPricing: cfg.pricing,
+    launch: {
+      demo: demo ? { active: true, endsAt: cfg.launch.demo.endsAt, contactEmail: cfg.launch.demo.contactEmail, giftLevel: cfg.launch.demo.giftLevel, giftDays: cfg.launch.demo.giftDays } : { active: false },
+      promo: promo ? { active: true, percent: cfg.launch.promo.percent, endsAt: cfg.launch.promo.endsAt, label: cfg.launch.promo.label } : { active: false },
     },
-    bankTransfer: {
+    announcements: activeAnnouncements(cfg).slice(0, 5).map(a => ({ id: a.id, title: a.title, body: a.body, kind: a.kind, updatedAt: a.updatedAt })),
+    // chạy thử: chưa nhận chuyển khoản → không công bố số tài khoản / QR
+    bankTransfer: demo ? null : {
       ...cfg.bankTransfer,
       computedQrUrl: buildBankQrUrl(cfg.bankTransfer),
     },
@@ -72,6 +79,10 @@ export default async function handler(req: any, res: any) {
     const data = await readPublicSiteConfig();
     res.setHeader?.("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
     return res.status(200).json(data);
+  }
+
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "launchGift") {
+    return launchGiftHandler(req, res);
   }
 
   let store: SiteStore;

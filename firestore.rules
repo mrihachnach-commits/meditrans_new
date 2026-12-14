@@ -294,7 +294,19 @@ service cloud.firestore {
              isValidTierPricing(data.pricing.level3) &&
              isValidTierPricing(data.pricing.level4) &&
              isValidTierPricing(data.pricing.storage) &&
-             (!('bankTransfer' in data) || isValidBankTransfer(data.bankTransfer));
+             (!('bankTransfer' in data) || isValidBankTransfer(data.bankTransfer)) &&
+             // v11.21: giai đoạn ra mắt (chạy thử / khuyến mãi) và thông báo trong ứng dụng
+             (!('launch' in data) || isValidLaunch(data.launch)) &&
+             (!('announcements' in data) || (data.announcements is list && data.announcements.size() <= 20));
+    }
+
+    function isValidLaunch(l) {
+      return l is map &&
+             (!('demo' in l) || (l.demo is map && l.demo.get('enabled', false) is bool &&
+               l.demo.get('giftLevel', 2) is number && l.demo.get('giftLevel', 2) >= 2 && l.demo.get('giftLevel', 2) <= 4 &&
+               l.demo.get('giftDays', 7) is number && l.demo.get('giftDays', 7) >= 0 && l.demo.get('giftDays', 7) <= 365)) &&
+             (!('promo' in l) || (l.promo is map && l.promo.get('enabled', false) is bool &&
+               l.promo.get('percent', 0) is number && l.promo.get('percent', 0) >= 0 && l.promo.get('percent', 0) <= 90));
     }
 
     function isValidDailyUsage(data) {

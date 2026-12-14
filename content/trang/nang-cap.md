@@ -1,6 +1,6 @@
 ---
 title: Nâng cấp tài khoản MedTran & Lưu trữ bản dịch
-description: Chuyển khoản QR nâng cấp Level 2, Level 3, Level 4 Chuyên gia (không nền mờ) và gói Lưu trữ bản dịch online.
+description: Chuyển khoản QR nâng cấp Level 2, Level 3, Level 4 Chuyên gia (không dấu bản quyền) và gói Lưu trữ bản dịch online.
 ---
 
 ## So sánh nhanh các cấp (Level 1–4)
@@ -12,11 +12,11 @@ description: Chuyển khoản QR nâng cấp Level 2, Level 3, Level 4 Chuyên g
 | Key Gemini Free | 1 key | 1 key (như Level 1) | Nhiều key, tự đảo &amp; thêm hàng loạt | Nhiều key |
 | Đa hệ thống AI &amp; Proxy | Không | Không | Không | Có + Kho Key MedTran |
 | Số luồng xử lý | 3 luồng | 3 luồng | Tối đa 6 luồng | Tối đa 64 luồng |
-| Bản dịch giữ định dạng | Có nền mờ MedTran | Có nền mờ MedTran | Có nền mờ MedTran | **Không nền mờ** |
+| Bản dịch giữ định dạng | Có dấu bản quyền MedTran | Có dấu bản quyền MedTran | Có dấu bản quyền MedTran | **Không dấu bản quyền** |
 
-> **Lưu ý Level 2 &amp; Level 3:** MedTran không giới hạn lượt dịch/ngày, nhưng sản lượng thực tế **phụ thuộc hạn mức token miễn phí do Google cấp cho Key Gemini của bạn**. **Level 4 Chuyên gia** là cấp duy nhất xuất bản dịch giữ định dạng không có nền mờ. (Level 5–6 là tài khoản Quản trị nội bộ.)
+> **Lưu ý Level 2 &amp; Level 3:** MedTran không giới hạn lượt dịch/ngày, nhưng sản lượng thực tế **phụ thuộc hạn mức token miễn phí do Google cấp cho Key Gemini của bạn**. **Level 4 Chuyên gia** là cấp duy nhất xuất bản dịch giữ định dạng không có dấu bản quyền. (Level 5–6 là tài khoản Quản trị nội bộ.)
 
-> **Nền mờ bản quyền:** bản dịch giữ định dạng (xem trên web và PDF xuất ra) của Level 1, 2, 3 có chữ chìm "MedTran.top" để bảo vệ bản quyền tài liệu gốc. Bản dịch ở mọi Level chỉ dùng cho học tập, nghiên cứu cá nhân; **nghiêm cấm in ấn, bán hoặc phát hành bản dịch** khi chưa được chủ sở hữu bản quyền tài liệu gốc cho phép.
+> **Dấu bản quyền:** bản dịch giữ định dạng (xem trên web và PDF xuất ra) của Level 1, 2, 3 có dấu chìm logo MedTran giữa trang (rất nhạt, nằm dưới chữ) và dòng chân trang “Bản dịch tạo bằng MedTran · www.medtran.top · Chỉ dùng cho mục đích cá nhân” để bảo vệ bản quyền tài liệu gốc. Bản dịch ở mọi Level chỉ dùng cho học tập, nghiên cứu cá nhân; **nghiêm cấm in ấn, bán hoặc phát hành bản dịch** khi chưa được chủ sở hữu bản quyền tài liệu gốc cho phép.
 
 ## Gói Lưu trữ bản dịch online (tách riêng)
 

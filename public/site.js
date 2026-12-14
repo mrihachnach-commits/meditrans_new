@@ -47,6 +47,29 @@
       },
       pkg: "level2",
       period: "m1",
+      listPricing: null,
+      launch: null,
+    };
+    var fmtDate = function (d) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
+    // v11.21: chạy thử (chưa nhận chuyển khoản) và khuyến mãi ra mắt — do Quản trị bật trong ứng dụng
+    var renderLaunch = function () {
+      var L = cfgState.launch || {};
+      var host = qrBox.parentNode;
+      Array.prototype.forEach.call(document.querySelectorAll(".launch-note"), function (n) { n.remove(); });
+      var add = function (cls, html) { var d = el("div", "launch-note" + (cls ? " " + cls : "")); d.innerHTML = html; host.insertBefore(d, qrBox); };
+      var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+      if (L.promo && L.promo.active) {
+        add("promo", "<strong>" + esc(L.promo.label || "Ưu đãi ra mắt") + ": giảm " + Number(L.promo.percent) + "% mọi gói</strong>" +
+          (L.promo.endsAt ? " đến hết " + fmtDate(L.promo.endsAt) : "") + ". Giá bên dưới đã trừ ưu đãi.");
+      }
+      if (L.demo && L.demo.active) {
+        var mail = L.demo.contactEmail ? '<a href="mailto:' + esc(L.demo.contactEmail) + '?subject=' + encodeURIComponent("Nâng cấp tài khoản MedTran") + '">' + esc(L.demo.contactEmail) + "</a>" : '<a href="/lien-he/">trang Liên hệ</a>';
+        add("", "<strong>MedTran đang chạy thử" + (L.demo.endsAt ? " đến hết " + fmtDate(L.demo.endsAt) : "") + ".</strong> Trong thời gian này chưa nhận chuyển khoản; cần nâng cấp vui lòng gửi email tới " + mail + "." +
+          (L.demo.giftDays > 0 ? " Mỗi tài khoản đăng nhập trong thời gian chạy thử được tặng Level " + Number(L.demo.giftLevel) + " trong " + Number(L.demo.giftDays) + " ngày." : ""));
+        qrBox.hidden = true;
+      } else {
+        qrBox.hidden = false;
+      }
     };
     var fmtVnd = function (n) { return Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN") + "đ"; };
     var buildQrUrl = function (bt, amount, memo) {
@@ -85,7 +108,13 @@
       var capEl = qrBox.querySelector("[data-qr-caption]");
 
       if (bankEl) bankEl.textContent = bt.bankName || bt.bankId || "—";
-      if (amtEl) amtEl.textContent = fmtVnd(amount);
+      if (amtEl) {
+        var lp = cfgState.listPricing && cfgState.listPricing[cfgState.pkg];
+        var orig = lp ? Number(lp[cfgState.period] || 0) : 0;
+        amtEl.innerHTML = "";
+        if (orig > amount) amtEl.appendChild(el("s", null, fmtVnd(orig)));
+        amtEl.appendChild(document.createTextNode(fmtVnd(amount)));
+      }
       if (stkEl) stkEl.textContent = bt.accountNumber || "Đang cập nhật";
       if (copyStkBtn) {
         copyStkBtn.hidden = !bt.accountNumber;
@@ -142,6 +171,8 @@
       if (j && j.source === "firestore") {
         if (j.pricing) cfgState.pricing = j.pricing;
         if (j.bankTransfer) cfgState.bankTransfer = j.bankTransfer;
+        cfgState.listPricing = j.listPricing || null;
+        cfgState.launch = j.launch || null;
         applied = true;
       } else {
         try {
@@ -159,6 +190,7 @@
         }
       }
       renderQrBox();
+      renderLaunch();
     }).catch(function () {
       try {
         var cached = localStorage.getItem("medtran_app_settings_v1");

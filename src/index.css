@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* v12: token nhận diện MedTran v3.1 (biến --mt-*: màu, màu chức năng, chữ, khoảng cách, bo góc, đổ bóng) */
+@import "./medtran-tokens.css";
 @plugin "@tailwindcss/typography";
 
 @theme {
@@ -48,6 +50,36 @@
   --color-brand-cobalt: #2642a8;
   --color-brand-sky: #1a9ad6;
   --color-brand-navy: #16286b;
+  --color-brand-sky-light: #6cc4ee;
+  --color-brand-ink: #172033;
+  --color-brand-paper: #f5f8fc;
+
+  /* v12 · nhận diện v3.1 — màu chức năng: mỗi chế độ làm việc một màu (chỉ dùng cho nội dung, không cho khung) */
+  --color-fn-translate: #2642a8;
+  --color-fn-translate-soft: #eaeefa;
+  --color-fn-layout: #0f766e;
+  --color-fn-layout-soft: #e4f3f0;
+  --color-fn-summary: #a14a07;
+  --color-fn-summary-soft: #fbefd9;
+  --color-fn-term: #9d1aa8;
+  --color-fn-term-soft: #f8e9f9;
+
+  /* trạng thái */
+  --color-ok: #0f766e;
+  --color-ok-soft: #e4f3f0;
+  --color-warn: #a14a07;
+  --color-warn-soft: #fbefd9;
+  --color-danger: #b42318;
+  --color-danger-soft: #fdecea;
+  --color-info: #127aad;
+  --color-info-soft: #eef8fd;
+
+  /* đổ bóng chỉ cho thẻ và lớp nổi (không cho logo) */
+  --shadow-sm: 0 1px 2px rgba(23, 32, 51, 0.06);
+  --shadow-md: 0 4px 12px -2px rgba(23, 32, 51, 0.10);
+  --shadow-lg: 0 24px 60px -20px rgba(23, 32, 51, 0.25);
+  --shadow-xl: 0 24px 60px -20px rgba(23, 32, 51, 0.25);
+  --shadow-2xl: 0 24px 60px -20px rgba(23, 32, 51, 0.25);
 
   /* Một đường cong chuyển động cho mọi thứ */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

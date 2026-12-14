@@ -10,6 +10,9 @@ export interface UserProfile {
   cloudStorageExpiresAt?: any; // Timestamp, ISO string or null (null = permanent)
   isBlocked?: boolean;
   createdAt?: any;
+  /** v11.21: thời điểm nhận ưu đãi chạy thử (máy chủ ghi; mỗi tài khoản một lần) */
+  launchGiftAt?: any;
+  launchGiftLevel?: number;
 }
 
 export interface ProxyEngineConfig {

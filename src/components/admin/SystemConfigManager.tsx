@@ -192,7 +192,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
     {
       key: 'level4',
       title: 'Level 4 · Gói Chuyên gia',
-      subtitle: 'Đa hệ thống AI · Proxy Engine · Bản dịch giữ định dạng không nền mờ',
+      subtitle: 'Đa hệ thống AI · Proxy Engine · Bản dịch giữ định dạng không dấu bản quyền',
       badge: 'L4',
       badgeCls: 'bg-orange-100 text-orange-700',
     },

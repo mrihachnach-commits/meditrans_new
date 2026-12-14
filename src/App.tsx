@@ -10,6 +10,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
+import { AnnouncementBell, AnnouncementModal, useAnnouncements } from './components/AnnouncementCenter';
+import { isDemoActive, announcementSeenKey, effectivePricing } from './services/appSettings';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
@@ -112,6 +114,7 @@ import {
   Type as FontIcon,
   LogIn,
   LogOut,
+  Bell,
   Plus,
   Minus,
   Key,
@@ -1389,6 +1392,47 @@ export default function App() {
     if (!user?.uid) return;
     return subscribeAppSettings();
   }, [user?.uid]);
+
+  // v11.21: thông báo của Quản trị — chuông có số chưa đọc; thông báo mới (bật "tự hiện") mở cửa sổ một lần mỗi phiên
+  const announcements = useAnnouncements(appSettings);
+  const [showAnnouncements, setShowAnnouncements] = useState(false);
+  const annAutoShownRef = useRef(false);
+  useEffect(() => {
+    if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current) return;
+    if (announcements.unread.some(a => a.popup)) {
+      annAutoShownRef.current = true;
+      setShowAnnouncements(true);
+    }
+  }, [user?.uid, isUserProfileLoaded, announcements.unread]);
+  const unreadAnnouncementKeys = useMemo(() => new Set(announcements.unread.map(announcementSeenKey)), [announcements.unread]);
+  const closeAnnouncements = () => { announcements.markAllSeen(); setShowAnnouncements(false); };
+
+  // v11.21: đang chạy thử → máy chủ tặng Level ưu đãi (một lần mỗi tài khoản); người dùng không phải làm gì
+  const launchGiftTriedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user?.uid || !isUserProfileLoaded || !currentUserProfile || isStaff) return;
+    if (!isDemoActive(appSettings) || appSettings.launch.demo.giftDays <= 0) return;
+    if (currentUserProfile.launchGiftAt || launchGiftTriedRef.current === user.uid) return;
+    launchGiftTriedRef.current = user.uid;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const r = await fetch('/api/site', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ type: 'launchGift' }),
+        });
+        const j = await r.json().catch(() => null);
+        if (j?.granted) {
+          showToast(`Chào mừng bạn dùng thử MedTran: tài khoản được tặng Level ${j.level} trong ${j.days} ngày (đến ${new Date(j.until).toLocaleDateString('vi-VN')}).`, 'success');
+        } else if (j?.reason === 'noprofile') {
+          launchGiftTriedRef.current = null; // hồ sơ vừa tạo, thử lại ở lần cập nhật sau
+        }
+      } catch (e) {
+        console.warn('[launchGift] Không nhận được ưu đãi chạy thử:', e);
+      }
+    })();
+  }, [user, isUserProfileLoaded, currentUserProfile, isStaff, appSettings]);
   const hasCloudStorage = useMemo(
     () => hasCloudStorageAccess(currentUserProfile, effectiveUserLevel),
     [currentUserProfile, effectiveUserLevel]
@@ -5070,10 +5114,10 @@ export default function App() {
             <h1 className="text-3xl font-display font-semibold tracking-tight text-center"><span className="text-[#172033]">Med</span><span className="text-[#2642a8]">Tran</span></h1>
             <p className="text-slate-500 text-sm mt-2 text-center">Dịch tài liệu y khoa Anh – Việt, giữ nguyên bố cục trang</p>
             <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 text-[12px]">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Giữ định dạng</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Tóm tắt</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />Thuật ngữ</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-fn-translate-soft text-fn-translate"><span className="w-1.5 h-1.5 rounded-full bg-fn-translate" />Dịch thường</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-fn-layout-soft text-fn-layout"><span className="w-1.5 h-1.5 rounded-full bg-fn-layout" />Giữ định dạng</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-fn-summary-soft text-fn-summary"><span className="w-1.5 h-1.5 rounded-full bg-fn-summary" />Tóm tắt</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-fn-term-soft text-fn-term"><span className="w-1.5 h-1.5 rounded-full bg-fn-term" />Thuật ngữ</span>
             </div>
           </div>
 
@@ -5141,6 +5185,7 @@ export default function App() {
               </div>
             )}
             <div className="mt-3 flex flex-col">
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{announcements.unreadCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{announcements.unreadCount}</span>}</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Settings className="w-4 h-4 text-slate-400" />Cài đặt hệ thống</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowApiSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Key className="w-4 h-4 text-slate-400" />Quản lý API Key</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowDrivePickerModal(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
@@ -5149,6 +5194,9 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {showAnnouncements && user && (
+        <AnnouncementModal settings={appSettings} list={announcements.list} unreadKeys={unreadAnnouncementKeys} onClose={closeAnnouncements} />
       )}
       {/* Key Check Notification */}
       <AnimatePresence>
@@ -5321,6 +5369,7 @@ export default function App() {
           {isAuthReady && (
             user ? (
               <div className="flex items-center gap-2 pl-1 shrink-0 relative">
+                <AnnouncementBell count={announcements.unreadCount} onClick={() => setShowAnnouncements(true)} />
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
                   <span className="text-[10px] font-semibold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
                   <span className="text-[8px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
@@ -5826,7 +5875,7 @@ export default function App() {
                         onClick={() => setTranslationPanelMode('translation')}
                         className={cn(
                           "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
-                          translationPanelMode === 'translation' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
+                          translationPanelMode === 'translation' ? "bg-white shadow-sm text-fn-translate" : "text-slate-500 hover:text-slate-700"
                         )}
                       >
                         <Languages className="w-3 h-3" />
@@ -5836,7 +5885,7 @@ export default function App() {
                         onClick={() => setTranslationPanelMode('summary')}
                         className={cn(
                           "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
-                          translationPanelMode === 'summary' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
+                          translationPanelMode === 'summary' ? "bg-white shadow-sm text-fn-summary" : "text-slate-500 hover:text-slate-700"
                         )}
                       >
                         <ScrollText className="w-3 h-3" />
@@ -5846,7 +5895,7 @@ export default function App() {
                         onClick={() => setTranslationPanelMode('layout')}
                         className={cn(
                           "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
-                          translationPanelMode === 'layout' ? "bg-white shadow-sm text-indigo-600" : "text-slate-400 hover:text-slate-600"
+                          translationPanelMode === 'layout' ? "bg-white shadow-sm text-fn-layout" : "text-slate-500 hover:text-slate-700"
                         )}
                         title="Dịch giữ nguyên bố cục trang gốc, xuất PDF dạng ảnh"
                       >
@@ -7590,7 +7639,7 @@ export default function App() {
                     <p className="text-[11px] text-slate-600 leading-snug">
                       {hasCloudStorage
                         ? 'Tài khoản đã kích hoạt gói Lưu trữ bản dịch. Toàn bộ bản dịch, trang giữ định dạng và tóm tắt được đồng bộ vào tài khoản để mở lại trên mọi thiết bị.'
-                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${appSettings.pricing.storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
+                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${effectivePricing(appSettings).storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
                     </p>
                     <button
                       type="button"
