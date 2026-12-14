@@ -1,4 +1,4 @@
-import { getAppSettings } from './appSettings';
+import { getAppSettings } from './appSettings.js';
 
 /**
  * Hệ thống 6 cấp bậc (nguồn sự thật duy nhất cho web + máy chủ + rules tham chiếu).

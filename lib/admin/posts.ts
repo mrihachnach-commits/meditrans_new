@@ -5,7 +5,7 @@ import { getSiteStore, importToMysql, readFirestoreSiteData } from "../../api/_s
 import { spawn } from "child_process";
 import fsNode from "fs";
 import pathNode from "path";
-import { appRoot } from "../loadEnv";
+import { appRoot } from "../loadEnv.js";
 
 /** v11.20: chạy scripts/build-site.mjs ghi thẳng vào dist/ (bài viết, trang, sơ đồ trang) — tối đa 2 phút */
 let rebuilding: Promise<{ ok: boolean; log: string }> | null = null;
