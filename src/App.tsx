@@ -114,6 +114,8 @@ import {
   Type as FontIcon,
   LogIn,
   LogOut,
+  MessageCircleQuestion,
+  MessageSquarePlus,
   Bell,
   Plus,
   Minus,
@@ -1394,6 +1396,34 @@ export default function App() {
   }, [user?.uid]);
 
   // v11.21: thông báo của Quản trị — chuông có số chưa đọc; thông báo mới (bật "tự hiện") mở cửa sổ một lần mỗi phiên
+  // v12.2: trợ lý MedTran (public/medtran-assistant.js) — nút nổi ở màn hình tài liệu; khi đang đọc tài liệu thì ẩn nút nổi,
+  // mở bằng nút trên thanh menu (máy tính) hoặc bảng Tài khoản (điện thoại)
+  const [assistantOn, setAssistantOn] = useState(false);
+  const [feedbackOn, setFeedbackOn] = useState(false);
+  useEffect(() => {
+    const w = window as any;
+    const onReady = (e: any) => { setAssistantOn(!!e?.detail?.enabled); setFeedbackOn(!!e?.detail?.feedback); };
+    window.addEventListener('medtran-assistant-ready', onReady);
+    if (!document.getElementById('medtran-assistant-js')) {
+      const sc = document.createElement('script');
+      sc.id = 'medtran-assistant-js';
+      sc.src = '/medtran-assistant.js?v=12.3.0';
+      sc.defer = true;
+      sc.dataset.where = 'app';
+      sc.dataset.launcher = '0';
+      document.body.appendChild(sc);
+    } else {
+      if (w.MedTranAssistant?.isEnabled?.()) setAssistantOn(true);
+      if (w.MedTranAssistant?.isFeedbackEnabled?.()) setFeedbackOn(true);
+    }
+    return () => window.removeEventListener('medtran-assistant-ready', onReady);
+  }, []);
+  useEffect(() => {
+    const w = window as any;
+    w.MedTranAssistant?.setTokenProvider?.(async () => auth.currentUser ? auth.currentUser.getIdToken() : null);
+    w.MedTranAssistant?.setLauncherVisible?.(assistantOn && !file);
+  }, [assistantOn, file, user?.uid]);
+
   const announcements = useAnnouncements(appSettings);
   const [showAnnouncements, setShowAnnouncements] = useState(false);
   const annAutoShownRef = useRef(false);
@@ -5186,7 +5216,9 @@ export default function App() {
             )}
             <div className="mt-3 flex flex-col">
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{announcements.unreadCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{announcements.unreadCount}</span>}</button>
+              {assistantOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.open(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageCircleQuestion className="w-4 h-4 text-slate-400" />Hỏi MedTran (trợ lý)</button>}
               <a href="/huong-dan/" target="_blank" rel="noopener" onClick={() => setShowMobileAccount(false)} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><BookOpen className="w-4 h-4 text-slate-400" />Hướng dẫn sử dụng</a>
+              {feedbackOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.openFeedback(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageSquarePlus className="w-4 h-4 text-slate-400" />Góp ý cho MedTran</button>}
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Settings className="w-4 h-4 text-slate-400" />Cài đặt hệ thống</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowApiSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Key className="w-4 h-4 text-slate-400" />Quản lý API Key</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowDrivePickerModal(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
@@ -5325,6 +5357,16 @@ export default function App() {
           >
             <Settings className="w-4 h-4" />
           </button>
+
+          {file && assistantOn && (
+            <button aria-label="Hỏi MedTran: trợ lý hướng dẫn sử dụng"
+              onClick={() => (window as any).MedTranAssistant?.open()}
+              className="hidden sm:inline-flex p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
+              title="Hỏi MedTran (trợ lý hướng dẫn sử dụng)"
+            >
+              <MessageCircleQuestion className="w-4 h-4" />
+            </button>
+          )}
 
           <button aria-label="Quản lý API Keys" 
             onClick={() => setShowApiSettings(true)}
@@ -5476,6 +5518,16 @@ export default function App() {
                       <BookOpen className="w-3.5 h-3.5 text-slate-400" />
                       Hướng dẫn sử dụng
                     </a>
+                    {feedbackOn && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowUserDropdown(false); (window as any).MedTranAssistant?.openFeedback(); }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-semibold"
+                      >
+                        <MessageSquarePlus className="w-3.5 h-3.5 text-slate-400" />
+                        Góp ý cho MedTran
+                      </button>
+                    )}
 
                     <button
                       type="button"

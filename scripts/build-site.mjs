@@ -39,9 +39,11 @@ const PUB = process.env.SITE_PUB ? path.resolve(process.env.SITE_PUB) : path.joi
 const assetVer = (f) => { try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(PUB, f))).digest("hex").slice(0, 10); } catch { return "0"; } };
 const CSS_V = assetVer("site.css");
 const JS_V = assetVer("site.js");
+const AS_V = assetVer("medtran-assistant.js");
 const versionAssets = (html) => html
   .replace(/\/site\.css(\?v=[0-9a-f]+)?"/g, `/site.css?v=${CSS_V}"`)
-  .replace(/\/site\.js(\?v=[0-9a-f]+)?"/g, `/site.js?v=${JS_V}"`);
+  .replace(/\/site\.js(\?v=[0-9a-f]+)?"/g, `/site.js?v=${JS_V}"`)
+  .replace(/\/medtran-assistant\.js(\?v=[0-9a-f]+)?"/g, `/medtran-assistant.js?v=${AS_V}"`);
 const OUT = path.join(PUB, "bai-viet");
 const TODAY = new Date().toISOString().slice(0, 10);
 const CONTACT_EMAIL = "lienhe@medtran.top";
@@ -363,10 +365,12 @@ const FOOT = (scripts = "") => `<footer>
       <a href="/so-do-trang.html">Sơ đồ trang</a>
       <a href="/privacy.html">Chính sách riêng tư</a>
       <a href="/terms.html">Điều khoản sử dụng</a>
+      <button type="button" class="foot-fb" data-medtran-feedback hidden>Góp ý</button>
     </nav>
   </div>
 </footer>
-${scripts}</body>
+${scripts}<script src="/medtran-assistant.js?v=${AS_V}" defer data-where="landing"></script>
+</body>
 </html>
 `;
 const SITE_JS = `<script src="/site.js?v=${JS_V}" defer></script>\n`;

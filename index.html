@@ -74,6 +74,8 @@
       "@type": "FAQPage",
       "@id": "https://www.medtran.top/#faq",
       "mainEntity": [
+        { "@type": "Question", "name": "Key Google Gemini là gì, có mất tiền không?", "acceptedAnswer": { "@type": "Answer", "text": "Key là mã để MedTran gọi AI Gemini của Google thay bạn. Bạn tạo key miễn phí trong Google AI Studio bằng tài khoản Google rồi dán vào MedTran; Google cấp hạn mức miễn phí mỗi ngày." } },
+        { "@type": "Question", "name": "Có cần cài phần mềm không?", "acceptedAnswer": { "@type": "Answer", "text": "Không. MedTran chạy trong trình duyệt trên máy tính, máy tính bảng và điện thoại. Bạn chỉ cần đăng nhập bằng tài khoản Google." } },
         { "@type": "Question", "name": "MedTran dịch được loại tài liệu nào?", "acceptedAnswer": { "@type": "Answer", "text": "MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn." } },
         { "@type": "Question", "name": "Dịch giữ định dạng khác gì dịch thường?", "acceptedAnswer": { "@type": "Answer", "text": "Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word." } },
         { "@type": "Question", "name": "Có mất phí không?", "acceptedAnswer": { "@type": "Answer", "text": "Level 1 dùng thử miễn phí với key Google Gemini của bạn (mặc định dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang/ngày, 3 luồng, lưu thử 5 trang online). Level 2 (từ 29.000đ/tháng) bỏ giới hạn lượt/ngày của MedTran với 1 key Gemini; Level 3 (từ 59.000đ/tháng) dùng nhiều key Gemini; Level 4 Chuyên gia liên hệ riêng; Lưu trữ bản dịch là gói nâng cấp riêng (từ 49.000đ/tháng). Xem www.medtran.top/nang-cap/." } },
@@ -86,7 +88,7 @@
 }
 </script>
 
-<link rel="stylesheet" href="/site.css?v=d479ca1d93" />
+<link rel="stylesheet" href="/site.css?v=cdd379687f" />
 </head>
 <body>
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
@@ -95,20 +97,20 @@
   <div class="wrap">
     <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/logo-mark.svg" alt="" width="32" height="32" /><span class="wm">Med<b>Tran</b></span></a>
     <nav class="nav" aria-label="Điều hướng chính">
+      <a href="#cach-hoat-dong">Cách dùng</a>
       <a href="#tinh-nang">Tính năng</a>
-      <a href="#cach-hoat-dong">Cách hoạt động</a>
+      <a href="#cap-tai-khoan">Bảng giá</a>
       <a href="/huong-dan/">Hướng dẫn</a>
       <a href="/bai-viet/">Bài viết</a>
-      <a href="/nang-cap/">Nâng cấp</a>
       <a href="/lien-he/">Liên hệ</a>
     </nav>
     <a class="btn btn-primary" href="/app/">Mở ứng dụng</a>
     <details class="mnav">
       <summary aria-label="Mở menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path class="i-open" d="M4 7h16M4 12h16M4 17h16"/><path class="i-close" d="M6 6l12 12M18 6 6 18"/></svg></summary>
       <nav aria-label="Menu trên điện thoại" onclick="if(event.target.closest('a'))this.parentNode.open=false">
+        <a href="#cach-hoat-dong">Cách dùng</a>
         <a href="#tinh-nang">Tính năng</a>
-        <a href="#cach-hoat-dong">Cách hoạt động</a>
-        <a href="#cap-tai-khoan">Cấp tài khoản</a>
+        <a href="#cap-tai-khoan">Bảng giá</a>
         <a href="/huong-dan/">Hướng dẫn sử dụng</a>
         <a href="/bai-viet/">Bài viết</a>
         <a href="/app/" class="mnav-app">Mở ứng dụng</a>
@@ -127,10 +129,11 @@
         <h1 id="h-hero">Dịch tài liệu y khoa PDF Anh–Việt, <span class="hl">giữ nguyên bố cục trang</span></h1>
         <p class="lead">MedTran dịch bài báo, hướng dẫn điều trị và sách chuyên khảo sang tiếng Việt ngay trong trình duyệt. Thuật ngữ được chuẩn hoá, số liệu được đối chiếu với bản gốc, bảng và chú thích nằm đúng chỗ.</p>
         <div class="cta">
-          <a class="btn btn-primary" href="/app/">Dùng thử miễn phí</a>
+          <a class="btn btn-primary btn-lg" href="/app/">Dùng thử miễn phí<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-quiet" href="/huong-dan/">Xem hướng dẫn</a>
         </div>
         <p class="note">Đăng nhập bằng tài khoản Google, không cần cài đặt. Level 1 miễn phí với key Google Gemini của bạn. <a href="/app/">Vào thẳng ứng dụng →</a></p>
+        <p class="note ask-note" data-medtran-ask="" hidden><button type="button" class="link-btn" data-medtran-ask="">Chưa rõ cách dùng? Hỏi trợ lý MedTran</button></p>
       </div>
 
       <figure class="viz" aria-label="Ví dụ: trang gốc tiếng Anh và trang dịch tiếng Việt đặt cạnh nhau">
@@ -161,6 +164,49 @@
           </div>
         </div>
       </figure>
+    </div>
+  </section>
+
+  <section class="facts" aria-label="MedTran tóm tắt">
+    <div class="wrap">
+      <ul>
+        <li><b>0đ</b><span>Level 1 miễn phí, không cần thẻ thanh toán</span></li>
+        <li><b>100 trang</b><span>dịch thường mỗi ngày với Level 1</span></li>
+        <li><b>0 cài đặt</b><span>chạy trên máy tính, máy tính bảng, điện thoại</span></li>
+        <li><b>4 chế độ</b><span>dịch thường, giữ định dạng, tóm tắt, thuật ngữ</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="cach-hoat-dong" class="sec-alt" aria-labelledby="h-how">
+    <div class="wrap">
+      <h2 id="h-how">Cách dùng</h2>
+      <p class="sec-lead">Đăng nhập bằng Google, dán key Gemini miễn phí, mở tệp PDF. Sau đó chọn một trong hai cách dịch.</p>
+      <div class="modes">
+        <article class="mode">
+          <a class="mode-shot" href="/huong-dan/#5-dich-tung-trang-hoac-dich-toan-bo"><img src="/huong-dan/anh/09-ban-dich-song-song.webp" alt="Dịch thường: trang gốc và bản dịch đặt song song" width="1200" height="750" loading="lazy" decoding="async" /></a>
+          <h3>Dịch thường</h3>
+          <p>Nhanh, dễ đọc. Bản dịch hiện cạnh trang gốc, bảng biểu được dựng lại thành bảng.</p>
+          <ol>
+            <li>Bấm <b>Dịch (文A)</b> để mở bảng dịch, thẻ <b>Dịch</b></li>
+            <li>Chọn <b>Dịch trang này</b> hoặc <b>Dịch toàn bộ</b></li>
+            <li>Đọc song song với trang gốc, bấm <b>Tải Word</b> nếu cần</li>
+          </ol>
+          <a class="mode-more" href="/huong-dan/#5-dich-tung-trang-hoac-dich-toan-bo">Xem chi tiết dịch thường →</a>
+        </article>
+        <article class="mode">
+          <a class="mode-shot" href="/huong-dan/#7-dich-giu-dinh-dang-va-xuat-pdf"><img src="/huong-dan/anh/10-giu-dinh-dang.webp" alt="Dịch giữ định dạng: bản dịch nằm đúng vị trí trên trang gốc" width="1200" height="750" loading="lazy" decoding="async" /></a>
+          <h3>Dịch giữ định dạng</h3>
+          <p>Chữ Việt nằm đúng vị trí chữ Anh: tiêu đề, cột, bảng, hình giữ nguyên.</p>
+          <ol>
+            <li>Trong bảng dịch, mở thẻ <b>Giữ định dạng</b></li>
+            <li>Bấm <b>Dịch tr.N</b> hoặc <b>Dịch toàn bộ giữ định dạng</b></li>
+            <li>Bấm <b>xuất PDF</b> để tải bản dịch giống hệt bố cục gốc</li>
+          </ol>
+          <a class="mode-more" href="/huong-dan/#7-dich-giu-dinh-dang-va-xuat-pdf">Xem chi tiết giữ định dạng →</a>
+        </article>
+      </div>
+      <div class="cta cta-center"><a class="btn btn-primary" href="/app/">Bắt đầu: đăng nhập bằng Google</a><a class="btn btn-quiet" href="/huong-dan/">Hướng dẫn đầy đủ có ảnh</a><button type="button" class="btn btn-quiet" data-medtran-ask="Dịch giữ định dạng khác gì dịch thường?" hidden>Hỏi MedTran</button></div>
     </div>
   </section>
 
@@ -197,29 +243,45 @@
     </div>
   </section>
 
-  <section id="anh-ung-dung" aria-labelledby="h-shots">
+  <section id="danh-cho-ai" class="sec-alt" aria-labelledby="h-who">
     <div class="wrap">
-      <h2 id="h-shots">Ứng dụng thật, không phải ảnh minh hoạ</h2>
-      <p class="sec-lead">Ảnh chụp trực tiếp từ MedTran khi dịch một bài tổng quan về siêu âm nhân giáp.</p>
-      <div class="app-shots">
-        <figure><a href="/huong-dan/#6-doc-ban-dich-song-song"><img src="/huong-dan/anh/09-ban-dich-song-song.webp" alt="Trang gốc tiếng Anh và bản dịch tiếng Việt đặt song song trong MedTran" width="1200" height="750" loading="lazy" decoding="async" /></a><figcaption>Đọc song song trang gốc và bản dịch</figcaption></figure>
-        <figure><a href="/huong-dan/#7-dich-giu-dinh-dang-va-xuat-pdf"><img src="/huong-dan/anh/10-giu-dinh-dang.webp" alt="Bản dịch giữ nguyên bố cục trang gốc" width="1200" height="750" loading="lazy" decoding="async" /></a><figcaption>Giữ nguyên bố cục, xuất PDF</figcaption></figure>
-        <figure><a href="/huong-dan/#8-tom-tat-tai-lieu"><img src="/huong-dan/anh/11b-tom-tat.webp" alt="Bản tóm tắt tiếng Việt của tài liệu" width="1200" height="750" loading="lazy" decoding="async" /></a><figcaption>Tóm tắt cả tài liệu</figcaption></figure>
+      <h2 id="h-who">Dùng MedTran cho việc gì</h2>
+      <p class="sec-lead">Ba cách dùng thường gặp. Bắt đầu với Level 1 miễn phí, đủ cho phần lớn nhu cầu cá nhân.</p>
+      <div class="who">
+        <article class="who-card w-indigo">
+          <span class="who-k">Lâm sàng</span>
+          <h3>Đọc hướng dẫn điều trị mới</h3>
+          <p>Dịch giữ định dạng để bảng khuyến cáo, ngưỡng chỉ định và chú thích nằm đúng chỗ, xuất PDF mang đi giao ban.</p>
+          <a href="/app/">Thử với một hướng dẫn →</a>
+        </article>
+        <article class="who-card w-teal">
+          <span class="who-k">Học tập</span>
+          <h3>Học sách và giáo trình tiếng Anh</h3>
+          <p>Dịch thường để đọc song song từng trang, tóm tắt chương trước khi học, tra thuật ngữ ngay trong bản dịch.</p>
+          <a href="/app/">Thử với một chương sách →</a>
+        </article>
+        <article class="who-card w-amber">
+          <span class="who-k">Nghiên cứu</span>
+          <h3>Lọc bài báo nhanh hơn</h3>
+          <p>Tóm tắt cả bài để quyết định có đọc kỹ không, dịch phần phương pháp và kết quả, giữ thuật ngữ nhất quán giữa các bài.</p>
+          <a href="/app/">Thử với một bài báo →</a>
+        </article>
       </div>
-      <div class="cta cta-center"><a class="btn btn-primary" href="/app/">Dùng thử miễn phí</a><a class="btn btn-quiet" href="/huong-dan/">Xem hướng dẫn từng bước</a></div>
     </div>
   </section>
 
-  <section id="cach-hoat-dong" class="sec-alt" aria-labelledby="h-how">
-    <div class="wrap">
-      <h2 id="h-how">Cách hoạt động</h2>
-      <p class="sec-lead">Không cần cài đặt. Mở trên máy tính, máy tính bảng hoặc điện thoại.</p>
-      <ol class="steps">
-        <li><h3>Đăng nhập và thêm key</h3><p>Đăng nhập bằng Google, dán key Google Gemini miễn phí theo hướng dẫn có sẵn trong ứng dụng.</p></li>
-        <li><h3>Mở tệp PDF</h3><p>Chọn tệp từ máy hoặc từ Google Drive. Tài liệu được chia sẻ cho bạn mở bằng hộp chọn tệp của Google.</p></li>
-        <li><h3>Dịch, kiểm tra, xuất</h3><p>Dịch từng trang hoặc cả tài liệu, xem cảnh báo số liệu, sửa thuật ngữ rồi xuất PDF hoặc Word.</p></li>
-      </ol>
-      <div class="cta cta-center"><a class="btn btn-primary" href="/app/">Bắt đầu: đăng nhập bằng Google</a><a class="btn btn-quiet" href="/huong-dan/">Hướng dẫn chi tiết có ảnh</a></div>
+  <section id="anh-ung-dung" aria-labelledby="h-shots">
+    <div class="wrap split-shots">
+      <div>
+        <h2 id="h-shots">Mở là dịch, cả trên điện thoại</h2>
+        <p class="sec-lead">Không cần cài ứng dụng. Trên điện thoại có ba chế độ xem: chỉ trang gốc, gốc và bản dịch, hoặc chỉ bản dịch. Ảnh chụp trực tiếp từ MedTran khi dịch một bài tổng quan về siêu âm nhân giáp.</p>
+        <div class="cta"><a class="btn btn-primary" href="/app/">Mở MedTran trên máy này</a><a class="btn btn-quiet" href="/huong-dan/#13-dung-tren-dien-thoai">Dùng trên điện thoại</a></div>
+      </div>
+      <div class="phones">
+        <figure><img src="/huong-dan/anh/24-dt-dich-toan-bo.webp" alt="Bảng Dịch toàn bộ tài liệu trên điện thoại, có hạn mức Level 1 còn lại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Dịch toàn bộ</figcaption></figure>
+        <figure><img src="/huong-dan/anh/26-dt-song-song.webp" alt="Chế độ Đôi trên điện thoại: trang gốc phía trên, bản dịch phía dưới" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Gốc và bản dịch</figcaption></figure>
+        <figure><img src="/huong-dan/anh/25-dt-ban-dich.webp" alt="Bản dịch tiếng Việt toàn màn hình trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Chỉ bản dịch</figcaption></figure>
+      </div>
     </div>
   </section>
 
@@ -302,20 +364,6 @@
     </div>
   </section>
 
-  <section id="hoi-dap" class="faq" aria-labelledby="h-faq">
-    <div class="wrap">
-      <h2 id="h-faq">Hỏi đáp</h2>
-      <p class="sec-lead">Những câu hỏi thường gặp trước khi bắt đầu.</p>
-      <details><summary>MedTran dịch được loại tài liệu nào?</summary><p>MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn.</p></details>
-      <details><summary>Dịch giữ định dạng khác gì dịch thường?</summary><p>Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word.</p></details>
-      <details><summary>Có mất phí không?</summary><p>Level 1 dùng thử miễn phí với key Google Gemini miễn phí của chính bạn (mặc định dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang/ngày, 3 luồng). Level 2 (1 key không giới hạn từ MedTran, phụ thuộc token free của Google), Level 3 (nhiều key Gemini), Level 4 Chuyên gia (bản dịch giữ định dạng không dấu bản quyền) và gói Lưu trữ bản dịch (từ 49.000đ/tháng) được tách riêng; xem <a href="/nang-cap/">trang Nâng cấp</a>.</p></details>
-      <details><summary>Tài liệu của tôi có an toàn không?</summary><p>Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên.</p></details>
-      <details><summary>Có thể dùng bản dịch AI trong lâm sàng không?</summary><p>Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị.</p></details>
-      <details><summary>Tôi có được dịch sách và bài báo có bản quyền không?</summary><p>MedTran là công cụ dịch; người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Bản dịch (kể cả bản dịch giữ nguyên định dạng) chỉ dùng cho học tập, nghiên cứu cá nhân trong phạm vi pháp luật cho phép. Nghiêm cấm in ấn, bán, phát hành hoặc kinh doanh bản dịch dưới mọi hình thức khi chưa được chủ sở hữu bản quyền tài liệu gốc cho phép. Bản dịch giữ định dạng của Level 1–3 có dấu bản quyền MedTran để bảo vệ bản quyền.</p></details>
-      <p class="faq-more">Còn thắc mắc? Xem <a href="/huong-dan/">hướng dẫn sử dụng có ảnh</a> hoặc <a href="/app/">mở ứng dụng</a> và thử ngay với Level 1 miễn phí.</p>
-    </div>
-  </section>
-
   <section id="bai-viet-moi" class="sec-alt" aria-labelledby="h-posts">
     <div class="wrap">
       <h2 id="h-posts">Bài viết mới</h2>
@@ -325,32 +373,52 @@
     </div>
   </section>
 
+  <section id="hoi-dap" class="faq" aria-labelledby="h-faq">
+    <div class="wrap">
+      <h2 id="h-faq">Hỏi đáp</h2>
+      <p class="sec-lead">Những câu hỏi thường gặp trước khi bắt đầu.</p>
+      <details><summary>Key Google Gemini là gì, có mất tiền không?</summary><p>Key là mã để MedTran gọi AI Gemini của Google thay bạn. Bạn tạo key miễn phí trong Google AI Studio bằng tài khoản Google rồi dán vào MedTran; Google cấp hạn mức miễn phí mỗi ngày. Xem <a href="/bai-viet/lay-api-key-google-gemini-mien-phi/">cách lấy key</a>.</p></details>
+      <details><summary>Có cần cài phần mềm không?</summary><p>Không. MedTran chạy trong trình duyệt trên máy tính, máy tính bảng và điện thoại. Bạn chỉ cần đăng nhập bằng tài khoản Google.</p></details>
+      <details><summary>MedTran dịch được loại tài liệu nào?</summary><p>MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn.</p></details>
+      <details><summary>Dịch giữ định dạng khác gì dịch thường?</summary><p>Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word.</p></details>
+      <details><summary>Có mất phí không?</summary><p>Level 1 dùng thử miễn phí với key Google Gemini miễn phí của chính bạn (mặc định dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang/ngày, 3 luồng). Level 2 (1 key không giới hạn từ MedTran, phụ thuộc token free của Google), Level 3 (nhiều key Gemini), Level 4 Chuyên gia (bản dịch giữ định dạng không dấu bản quyền) và gói Lưu trữ bản dịch (từ 49.000đ/tháng) được tách riêng; xem <a href="/nang-cap/">trang Nâng cấp</a>.</p></details>
+      <details><summary>Tài liệu của tôi có an toàn không?</summary><p>Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên.</p></details>
+      <details><summary>Có thể dùng bản dịch AI trong lâm sàng không?</summary><p>Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị.</p></details>
+      <details><summary>Tôi có được dịch sách và bài báo có bản quyền không?</summary><p>MedTran là công cụ dịch; người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Bản dịch (kể cả bản dịch giữ nguyên định dạng) chỉ dùng cho học tập, nghiên cứu cá nhân trong phạm vi pháp luật cho phép. Nghiêm cấm in ấn, bán, phát hành hoặc kinh doanh bản dịch dưới mọi hình thức khi chưa được chủ sở hữu bản quyền tài liệu gốc cho phép. Bản dịch giữ định dạng của Level 1–3 có dấu bản quyền MedTran để bảo vệ bản quyền.</p></details>
+      <div class="faq-more">
+        <p>Còn thắc mắc? Xem <a href="/huong-dan/">hướng dẫn sử dụng có ảnh</a> hoặc hỏi trực tiếp trợ lý MedTran.</p>
+        <div class="cta"><a class="btn btn-primary" href="/app/">Thử ngay với Level 1</a><button type="button" class="btn btn-quiet" data-medtran-ask="" hidden>Hỏi MedTran</button><button type="button" class="btn btn-quiet" data-medtran-feedback hidden>Góp ý</button></div>
+      </div>
+    </div>
+  </section>
+
   <section class="final final-ink" aria-labelledby="h-final">
     <div class="wrap">
-      <h2 id="h-final">Đọc tài liệu chuyên môn bằng tiếng Việt</h2>
-      <p class="sec-lead">Đăng nhập bằng Google và dịch trang đầu tiên trong vài phút.</p>
-      <div class="cta"><a class="btn btn-primary" href="/app/">Mở ứng dụng MedTran</a><a class="btn btn-quiet" href="/huong-dan/">Xem hướng dẫn</a></div>
+      <h2 id="h-final">Dịch trang PDF đầu tiên của bạn trong vài phút</h2>
+      <p class="sec-lead">Đăng nhập bằng Google, dán key Gemini miễn phí, mở tài liệu và bấm Dịch.</p>
+      <ul class="final-points">
+        <li>Level 1 miễn phí</li><li>Không cần cài đặt</li><li>Tài liệu chỉ bạn xem được</li>
+      </ul>
+      <div class="cta"><a class="btn btn-primary btn-xl" href="/app/">Mở ứng dụng MedTran<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn btn-quiet" href="/huong-dan/">Xem hướng dẫn</a></div>
       <p class="disclaimer">Bản dịch do AI tạo ra, chỉ để tham khảo, không phải tư vấn y khoa và không thay thế ý kiến chuyên môn. Người dùng tự chịu trách nhiệm về quyền đối với tài liệu mình tải lên. Xem <a href="/terms.html">Điều khoản sử dụng</a>.</p>
     </div>
   </section>
 </main>
 <a class="sticky-app" href="/app/">Mở ứng dụng MedTran miễn phí</a>
 
-<footer>
+<footer class="foot-rich">
   <div class="wrap">
-    <span>© 2026 MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</span>
-    <nav aria-label="Liên kết chân trang">
-      <a href="/app/">Ứng dụng</a>
-      <a href="/huong-dan/">Hướng dẫn sử dụng</a>
-      <a href="/bai-viet/">Bài viết</a>
-      <a href="/nang-cap/">Nâng cấp</a>
-      <a href="/gioi-thieu.html">Giới thiệu</a>
-      <a href="/lien-he/">Liên hệ</a>
-      <a href="/so-do-trang.html">Sơ đồ trang</a>
-      <a href="/privacy.html">Chính sách riêng tư</a>
-      <a href="/terms.html">Điều khoản sử dụng</a>
-    </nav>
+    <div class="foot-brand">
+      <a class="brand" href="/" aria-label="MedTran — trang chủ"><img src="/logo-mark.svg" alt="" width="28" height="28" /><span class="wm">Med<b>Tran</b></span></a>
+      <p>Dịch tài liệu y khoa PDF Anh–Việt, giữ nguyên bố cục trang.</p>
+      <a class="btn btn-primary" href="/app/">Mở ứng dụng</a>
+    </div>
+    <nav aria-label="Sản phẩm"><h2>Sản phẩm</h2><a href="/app/">Ứng dụng</a><a href="/huong-dan/">Hướng dẫn sử dụng</a><a href="/nang-cap/">Nâng cấp</a><a href="/bai-viet/">Bài viết</a></nav>
+    <nav aria-label="Về MedTran"><h2>Về MedTran</h2><a href="/gioi-thieu.html">Giới thiệu</a><a href="/lien-he/">Liên hệ</a><button type="button" class="foot-fb" data-medtran-feedback hidden>Góp ý cho MedTran</button><a href="mailto:lienhe@medtran.top">lienhe@medtran.top</a><a href="/so-do-trang.html">Sơ đồ trang</a></nav>
+    <nav aria-label="Pháp lý"><h2>Pháp lý</h2><a href="/privacy.html">Chính sách riêng tư</a><a href="/terms.html">Điều khoản sử dụng</a></nav>
+    <p class="foot-bar">© 2026 MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</p>
   </div>
 </footer>
+<script src="/medtran-assistant.js?v=4162c5367b" defer data-where="landing"></script>
 </body>
 </html>

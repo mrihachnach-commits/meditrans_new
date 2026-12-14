@@ -7,8 +7,10 @@ import { SiteContentManager } from './admin/SiteContentManager';
 import { SystemHealthPanel } from './admin/SystemHealthPanel';
 import { SystemConfigManager } from './admin/SystemConfigManager';
 import { LaunchManager } from './admin/LaunchManager';
+import { AssistantManager } from './admin/AssistantManager';
+import { AssistantInbox } from './admin/AssistantInbox';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -54,7 +56,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const isFull = staffLevel >= 5;
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'pricing' | 'launch' | 'site' | 'system';
+  type Group = 'users' | 'pricing' | 'launch' | 'assistant' | 'inbox' | 'site' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>('users');
   const [sysTab, setSysTab] = useState<SysTab>('health');
@@ -63,6 +65,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'users', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
     { id: 'pricing', label: 'Gói & bảng giá', hint: 'Giới hạn Level 1, giá, chuyển khoản', icon: Sliders, show: isFull },
     { id: 'launch', label: 'Ra mắt & thông báo', hint: 'Chạy thử, khuyến mãi, thông báo', icon: Megaphone, show: isFull },
+    { id: 'assistant', label: 'Trợ lý MedTran', hint: 'AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
+    { id: 'inbox', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
     { id: 'site', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
     { id: 'system', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
   ];
@@ -146,6 +150,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
             {current === 'launch' && (
               <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
+            )}
+            {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
+            {current === 'assistant' && isPrimaryAdmin && (
+              <AssistantManager currentUserEmail={currentUserEmail} showToast={showToast} />
             )}
             {current === 'site' && (
               <SiteContentManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />

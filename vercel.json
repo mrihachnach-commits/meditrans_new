@@ -23,6 +23,10 @@
     },
     "api/store.ts": {
       "maxDuration": 60
+    },
+    "api/assistant.ts": {
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "headers": [
