@@ -66,6 +66,31 @@ function parseFrontmatter(raw, file, required = ["title", "description", "date"]
   return { meta, body: m[2] };
 }
 
+// Kích thước ảnh trong public/ (PNG, JPEG, WebP) để đặt width/height — tránh trang nhảy khi ảnh tải
+function imageSize(src) {
+  try {
+    if (!src.startsWith("/")) return null;
+    const f = path.join(PUB, decodeURIComponent(src.split("?")[0]));
+    const b = fs.readFileSync(f);
+    if (b.toString("ascii", 1, 4) === "PNG") return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    if (b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") {
+      const kind = b.toString("ascii", 12, 16);
+      if (kind === "VP8X") return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+      if (kind === "VP8 ") return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+      if (kind === "VP8L") { const n = b.readUInt32LE(21); return { w: (n & 0x3fff) + 1, h: ((n >> 14) & 0x3fff) + 1 }; }
+    }
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      for (let i = 2; i < b.length - 9;) {
+        if (b[i] !== 0xff) { i++; continue; }
+        const m = b[i + 1], len = b.readUInt16BE(i + 2);
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+        i += 2 + len;
+      }
+    }
+  } catch { /* không có tệp: bỏ qua kích thước */ }
+  return null;
+}
+
 // Markdown → HTML: tiêu đề có id (mục lục), chỉ cho liên kết an toàn, liên kết ngoài mở tab mới, bỏ HTML thô
 function renderMarkdown(md) {
   const toc = [];
@@ -92,6 +117,20 @@ function renderMarkdown(md) {
     return `<img src="${esc(href)}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ""} loading="lazy" decoding="async" />`;
   };
   renderer.html = () => "";
+  // v12.1: đoạn chỉ gồm ảnh → <figure> có chú thích (lấy từ "title" của ảnh); nhiều ảnh dọc liền nhau → hàng ảnh điện thoại.
+  // Cú pháp: ![mô tả ảnh](/huong-dan/anh/ten.webp "Chú thích hiện dưới ảnh")
+  renderer.paragraph = function ({ tokens }) {
+    const imgs = tokens.filter((t) => t.type === "image");
+    const onlyImgs = imgs.length && tokens.every((t) => t.type === "image" || (t.type === "text" && !t.text.trim()) || t.type === "br");
+    if (!onlyImgs) return `<p>${this.parser.parseInline(tokens)}</p>\n`;
+    const figs = imgs.map((t) => {
+      if (!/^(https:\/\/|\/)/i.test(t.href)) return "";
+      const d = imageSize(t.href);
+      const phone = d && d.h > d.w;
+      return `<figure class="shot${phone ? " phone" : ""}"><img src="${esc(t.href)}" alt="${esc(t.text)}"${d ? ` width="${d.w}" height="${d.h}"` : ""} loading="lazy" decoding="async" />${t.title ? `<figcaption>${esc(t.title)}</figcaption>` : ""}</figure>`;
+    }).join("");
+    return imgs.length > 1 ? `<div class="shot-row">${figs}</div>\n` : `${figs}\n`;
+  };
   const html = marked.parse(md, { renderer, gfm: true, async: false });
   return { html, toc };
 }
@@ -241,6 +280,7 @@ const FONTS = `<link rel="preload" href="/fonts/inter-vietnamese-400-normal.woff
 
 const NAV = [
   ["/#tinh-nang", "Tính năng"],
+  ["/huong-dan/", "Hướng dẫn"],
   ["/bai-viet/", "Bài viết"],
   ["/nang-cap/", "Nâng cấp"],
   ["/lien-he/", "Liên hệ"],
@@ -307,6 +347,7 @@ const FOOT = (scripts = "") => `<footer>
     <span>© ${new Date().getFullYear()} MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</span>
     <nav aria-label="Liên kết chân trang">
       <a href="/app/">Ứng dụng</a>
+      <a href="/huong-dan/">Hướng dẫn sử dụng</a>
       <a href="/bai-viet/">Bài viết</a>
       <a href="/nang-cap/">Nâng cấp</a>
       <a href="/gioi-thieu.html">Giới thiệu</a>
@@ -533,9 +574,23 @@ const fmtVnd = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString(
 for (const [id, pg] of pages) {
   const url = `${SITE}/${id}/`;
   const crumbs = [{ name: "Trang chủ", url: `${SITE}/` }, { name: pg.title, url }];
-  const { html } = renderMarkdown(pg.body);
+  const { html, toc } = renderMarkdown(pg.body);
   const isContact = id === "lien-he";
   const isUpgrade = id === "nang-cap";
+  const isGuide = id === "huong-dan"; // v12.1: trang Hướng dẫn sử dụng (ảnh chụp ứng dụng trong public/huong-dan/anh/)
+  const guideToc = isGuide && toc.length >= 3
+    ? `<nav class="toc" aria-label="Mục lục"><b>Nội dung hướng dẫn</b><ol>${toc.map((t) => `<li><a href="#${t.id}">${esc(t.text)}</a></li>`).join("")}</ol></nav>`
+    : "";
+  const guideStart = isGuide ? `<div class="guide-start">
+    <b>Bắt đầu trong 4 bước</b>
+    <ol>
+      <li><strong>Đăng nhập</strong> bằng tài khoản Google.</li>
+      <li><strong>Thêm 1 key Google Gemini miễn phí</strong> (lấy trong 2 phút).</li>
+      <li><strong>Tải PDF lên</strong> rồi bấm <strong>Dịch toàn bộ</strong>.</li>
+      <li>Đọc song song, <strong>tải Word</strong> hoặc <strong>xuất PDF</strong> giữ định dạng.</li>
+    </ol>
+    <p><a class="btn btn-primary" href="/app/">Mở ứng dụng MedTran</a><a class="btn btn-ghost" href="/bai-viet/lay-api-key-google-gemini-mien-phi/">Cách lấy key Gemini</a></p>
+  </div>` : "";
   const ld = {
     "@context": "https://schema.org",
     "@graph": [
@@ -616,13 +671,13 @@ for (const [id, pg] of pages) {
     <button class="btn btn-primary" type="submit">Gửi tin nhắn</button>
     <p class="form-msg" role="status" aria-live="polite"></p>
   </form>` : `
-  <aside class="article-cta"><p>Đã chuyển khoản hoặc cần tư vấn thêm?</p><a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a></aside>`;
+  <aside class="article-cta"><p>${isGuide ? "Sẵn sàng dịch tài liệu đầu tiên? Miễn phí với Level 1." : "Đã chuyển khoản hoặc cần tư vấn thêm?"}</p>${isGuide ? '<a class="btn btn-primary" href="/app/">Mở ứng dụng MedTran</a>' : '<a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a>'}</aside>`;
   writeFile(`${id}/index.html`, `${head({ title: seoTitle(pg.seoTitle || pg.title), description: pg.description, url, ld })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung">
-<article class="article">
+<article class="article${isGuide ? " guide" : ""}">
   <header><h1>${esc(pg.title)}</h1><p class="desc">${esc(pg.description)}</p></header>
-  ${upgradeQrBlock}
+  ${upgradeQrBlock}${guideStart}${guideToc}
   <div class="prose">
 ${html}
   </div>

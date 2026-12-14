@@ -445,3 +445,45 @@ html,body{overflow-x:hidden}
 .launch-note.promo strong{color:#c2410c}
 .launch-note a{color:#2642a8;font-weight:600}
 .pay-qr s{color:var(--ink-3);font-weight:400;margin-right:6px}
+
+/* v12.1: trang Hướng dẫn sử dụng — ảnh chụp ứng dụng */
+.article.guide{max-width:960px}
+.guide .shot{margin:24px 0 32px}
+.guide .shot img{display:block;width:100%;height:auto;border-radius:var(--r-card);border:1px solid var(--line);box-shadow:0 4px 12px -2px rgba(23,32,51,.10);background:#fff}
+.guide .shot figcaption{margin-top:8px;font-size:14px;color:var(--ink-2,#4d5970);text-align:center}
+.guide .shot-row{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:24px 0 32px}
+.guide .shot-row .shot{margin:0;flex:0 1 220px}
+.guide .shot.phone img{border-radius:20px}
+.guide .tip{padding:14px 16px;border-radius:12px;background:var(--accent-soft);border-left:4px solid var(--accent);font-size:15px}
+.guide-start{padding:20px 24px;border-radius:var(--r-card);background:var(--card);border:1px solid var(--line);margin:0 0 32px}
+.guide-start ol{margin:0 0 16px;padding-left:22px}.guide-start li{margin:4px 0}
+.guide-start p{margin:0;display:flex;gap:12px;flex-wrap:wrap}
+.btn-ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.btn-ghost:hover{background:var(--accent-soft)}
+@media (max-width:640px){.guide .shot-row .shot{flex-basis:44%}}
+
+/* v12.1: thêm điểm chạm vào ứng dụng trên trang chủ */
+.feat-links{margin:16px 0 0;display:flex;gap:16px;font-size:14px;font-weight:500}
+.feat-links a{color:var(--accent);text-decoration:none}
+.feat-links a:first-child::after{content:" →"}
+.feat-links a:hover{text-decoration:underline}
+.app-shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:32px 0}
+.app-shots figure{margin:0}
+.app-shots img{display:block;width:100%;height:auto;border-radius:var(--r-card);border:1px solid var(--line);box-shadow:0 4px 12px -2px rgba(23,32,51,.10);transition:transform .15s var(--ease)}
+.app-shots a:hover img{transform:translateY(-2px)}
+.app-shots figcaption{margin-top:12px;font-size:15px;font-weight:500;text-align:center}
+.cta-center{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:32px}
+.sec-links{margin:16px 0 0}
+.faq-more{margin:32px 0 0;font-size:16px}
+.mnav .mnav-app{font-weight:600;color:var(--accent)}
+.sticky-app{display:none}
+@media (max-width:860px){
+  .app-shots{grid-template-columns:1fr;gap:20px}
+  .sticky-app{display:flex;position:fixed;left:16px;right:16px;bottom:16px;z-index:20;height:48px;align-items:center;justify-content:center;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;box-shadow:0 12px 32px -8px rgba(23,32,51,.45)}
+  body:has(.sticky-app) footer{padding-bottom:88px}
+}
+.guide-start b{display:block;font-size:16px;margin-bottom:8px}
+.guide blockquote{margin:24px 0;padding:14px 16px;border-radius:12px;background:var(--accent-soft);border-left:4px solid var(--accent);font-size:15px}
+.guide blockquote p{margin:0}
+.guide .shot img[src$="01-dang-nhap.webp"]{max-width:420px;margin:0 auto}
+.hero-ink .note a{color:#6cc4ee;font-weight:500}

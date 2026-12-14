@@ -5186,6 +5186,7 @@ export default function App() {
             )}
             <div className="mt-3 flex flex-col">
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{announcements.unreadCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{announcements.unreadCount}</span>}</button>
+              <a href="/huong-dan/" target="_blank" rel="noopener" onClick={() => setShowMobileAccount(false)} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><BookOpen className="w-4 h-4 text-slate-400" />Hướng dẫn sử dụng</a>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Settings className="w-4 h-4 text-slate-400" />Cài đặt hệ thống</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowApiSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Key className="w-4 h-4 text-slate-400" />Quản lý API Key</button>
               <button type="button" onClick={() => { setShowMobileAccount(false); setShowDrivePickerModal(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
@@ -5464,6 +5465,17 @@ export default function App() {
                         </button>
                       )}
                     </div>
+
+                    <a
+                      href="/huong-dan/"
+                      target="_blank"
+                      rel="noopener"
+                      onClick={() => setShowUserDropdown(false)}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-semibold"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-slate-400" />
+                      Hướng dẫn sử dụng
+                    </a>
 
                     <button
                       type="button"
