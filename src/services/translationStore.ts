@@ -51,21 +51,24 @@ async function queueOnFailure<T>(fn: () => Promise<T>, item: () => Parameters<ty
 }
 
 /**
- * v12.0.4: một số hosting / tường lửa chặn yêu cầu "kiểm tra trước" (OPTIONS) mà trình duyệt gửi khi có header
- * Authorization → trình duyệt chỉ báo "Failed to fetch". Gặp lỗi mạng thì thử lại bằng yêu cầu đơn giản
- * (text/plain, mã đăng nhập nằm trong nội dung) — không cần OPTIONS; thành công thì dùng cách này cho cả phiên.
+ * v12.0.5: hosting / tường lửa có thể chặn MỌI yêu cầu trình duyệt gửi từ trang web tới api.medtran.top
+ * (gõ địa chỉ trực tiếp vẫn vào được) → "Failed to fetch". Gặp lỗi mạng thì gửi qua cầu nối cùng tên miền /api/store
+ * (máy chủ MedTran chuyển tiếp sang API PHP, kèm mã đăng nhập). Ghi nhớ 12 giờ để không phải thử lại mỗi lần.
  */
-let simpleMode = (() => { try { return sessionStorage.getItem('medtran_api_simple') === '1'; } catch { return false; } })();
+const PROXY_URL = '/api/store';
+const PROXY_KEY = 'medtran_api_proxy_until';
+let proxyMode = (() => { try { return Number(localStorage.getItem(PROXY_KEY) || 0) > Date.now(); } catch { return false; } })();
+const rememberProxy = () => { proxyMode = true; try { localStorage.setItem(PROXY_KEY, String(Date.now() + 12 * 3600_000)); } catch { /* */ } };
 
-async function sendRequest(body: Record<string, unknown>, token: string, appCheckToken: string | null, simple: boolean): Promise<Response> {
-  if (simple) {
+async function sendRequest(body: Record<string, unknown>, token: string, appCheckToken: string | null, via: 'direct' | 'proxy' | 'simple'): Promise<Response> {
+  if (via === 'simple') {
     return fetch(TRANSLATION_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({ ...body, _auth: token, ...(appCheckToken ? { _ac: appCheckToken } : {}) }),
     });
   }
-  return fetch(TRANSLATION_API_URL, {
+  return fetch(via === 'proxy' ? PROXY_URL : TRANSLATION_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}) },
     body: JSON.stringify(body),
@@ -79,14 +82,13 @@ export async function call<T = any>(action: string, payload: Record<string, unkn
     const token = await user.getIdToken(force);
     const appCheckToken = await getAppCheckTokenSafe();
     const body = { action, ...payload };
-    if (simpleMode) return sendRequest(body, token, appCheckToken, true);
+    if (proxyMode) return sendRequest(body, token, appCheckToken, 'proxy');
     try {
-      return await sendRequest(body, token, appCheckToken, false);
+      return await sendRequest(body, token, appCheckToken, 'direct');
     } catch (e) {
-      const r = await sendRequest(body, token, appCheckToken, true); // lỗi mạng → thử cách không cần OPTIONS
-      simpleMode = true;
-      try { sessionStorage.setItem('medtran_api_simple', '1'); } catch { /* */ }
-      console.warn('[MySQL] Yêu cầu có header Authorization bị chặn; chuyển sang yêu cầu đơn giản.', e);
+      const r = await sendRequest(body, token, appCheckToken, 'proxy'); // bị chặn → đi qua máy chủ MedTran
+      rememberProxy();
+      console.warn('[MySQL] Trình duyệt không gọi thẳng được API lưu bản dịch; chuyển sang cầu nối /api/store.', e);
       return r;
     }
   };
@@ -253,8 +255,10 @@ export async function browserConnectionTest(): Promise<{ origin: string; url: st
   const ac = await getAppCheckTokenSafe();
   steps.push({ label: '5. Mã App Check', ok: true, detail: ac ? 'có' : 'không có (chưa bật App Check — bình thường)' });
   if (token) {
-    await run('6. Gọi có đăng nhập (header Authorization)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, false)));
-    await run('7. Gọi có đăng nhập (dạng đơn giản)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, true)));
+    await run('6. Gọi có đăng nhập (header Authorization)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, 'direct')));
+    await run('7. Gọi có đăng nhập (dạng đơn giản)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, 'simple')));
+    await run('8. Qua cầu nối máy chủ MedTran (/api/store)', async () => readJson(await sendRequest({ action: 'usageGet', day: new Date().toISOString().slice(0, 10) }, token, ac, 'proxy')));
   }
+  steps.push({ label: 'Cách ứng dụng đang dùng', ok: true, detail: proxyMode ? 'qua cầu nối /api/store' : 'gọi thẳng api.medtran.top' });
   return { origin, url, steps };
 }

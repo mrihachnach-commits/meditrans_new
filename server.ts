@@ -6,6 +6,7 @@ import { firebaseConfig } from "./lib/firebaseAdmin.js";
 
 // Import handlers for local mapping
 import pingHandler from "./api/ping";
+import storeHandler from "./api/store"; // v12.0.5: cầu nối tới API lưu bản dịch
 import diagnosticsHandler from "./lib/admin/diagnostics";
 import createUserHandler from "./lib/admin/create-user";
 import listUsersHandler from "./lib/admin/list-users";
@@ -52,6 +53,7 @@ async function start() {
 
   // Manually map routes for local development
   app.get("/api/ping", pingHandler);
+  app.post("/api/store", storeHandler);
   app.get("/api/admin/diagnostics", diagnosticsHandler);
   app.post("/api/admin/diagnostics", diagnosticsHandler);
   app.post("/api/admin/create-user", createUserHandler);

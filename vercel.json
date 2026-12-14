@@ -20,6 +20,9 @@
     },
     "api/ai/status.ts": {
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/store.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [
