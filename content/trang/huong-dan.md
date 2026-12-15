@@ -54,7 +54,7 @@ Sau khi đăng nhập, bạn vào màn hình **Quản lý tài liệu**. Từ đ
 - **Tìm kiếm** theo tên, **sắp xếp** theo tên, thời gian hoặc dung lượng.
 - Xem tài liệu người khác chia sẻ trong thẻ **Được chia sẻ**.
 
-![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
+![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp?v=12162 "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
 
 Bấm nút **⋮** ở góc mỗi tệp để mở menu: **Dịch toàn bộ**, **Chia sẻ**, **Di chuyển**, **Đổi tên**, **Xoá**.
 
@@ -66,26 +66,27 @@ Bấm nút **⋮** ở góc mỗi tệp để mở menu: **Dịch toàn bộ**, 
 
 ## 4. Mở tài liệu và bảng dịch
 
-Bấm vào một tệp để mở. PDF gốc hiện ở bên trái với thanh lật trang, phóng to, thu nhỏ và vừa khít chiều rộng.
+Bấm vào một tệp (hoặc **Mở PDF để dịch**) để mở. PDF gốc hiện bên trái với thanh lật trang, phóng to, thu nhỏ và vừa khít chiều rộng. Trên máy tính, **bảng dịch** tự mở bên phải; biểu tượng **文A** trên thanh trên cùng dùng để ẩn / hiện bảng dịch.
 
-![Tài liệu PDF tiếng Anh đang mở trong MedTran](/huong-dan/anh/07-mo-pdf.webp "PDF gốc vừa mở. Nút mũi tên tròn ở góc dưới để sang trang.")
+![Tài liệu PDF đang mở, bảng dịch bên phải với hàng 4 chế độ](/huong-dan/anh/07-mo-pdf.webp?v=12162 "PDF gốc bên trái, bảng dịch bên phải. Hàng chế độ: Dịch thường, Giữ định dạng, Dịch toàn bộ, Tóm tắt.")
 
-Bấm biểu tượng **Dịch (文A)** trên thanh trên cùng để mở **bảng dịch** bên phải. Bảng dịch có ba thẻ, mỗi thẻ một màu:
+Đầu bảng dịch là **hàng chế độ**, xếp theo thứ tự:
 
-- **Dịch** (xanh coban): dịch thường, đọc dễ, tải Word.
-- **Tóm tắt** (hổ phách): tóm tắt một trang, một khoảng trang hoặc cả tài liệu.
-- **Giữ định dạng** (xanh mòng két): dịch đè lên đúng bố cục trang gốc, xuất PDF.
+1. **Dịch thường** (xanh coban): dịch từng trang, đọc dễ, tải Word.
+2. **Giữ định dạng** (xanh mòng két): dịch đè lên đúng bố cục trang gốc, xuất PDF.
+3. **Dịch toàn bộ**: mở bảng chọn cách dịch cả tài liệu (xem mục 5).
+4. **Tóm tắt** (hổ phách): tóm tắt một trang, một khoảng trang hoặc cả tài liệu.
 
 ## 5. Dịch từng trang hoặc dịch toàn bộ
 
-- **Dịch trang này**: chỉ dịch trang đang xem.
-- **Dịch toàn bộ**: mở bảng chọn chế độ cho cả tệp. Ô xanh lá hiện hạn mức còn lại hôm nay của Level 1.
+- **Dịch trang này**: chỉ dịch trang đang xem (nút xanh giữa bảng dịch khi trang chưa có bản dịch).
+- **Dịch toàn bộ** (mục thứ 3 trên hàng chế độ): mở bảng chọn cách dịch cả tệp. Ô xanh lá hiện hạn mức còn lại hôm nay của Level 1. Trong lúc dịch, mục này hiện tiến độ (ví dụ "Đang dịch 40%").
   - **Dịch toàn bộ (Cơ bản)**: nhanh, tiết kiệm. Đủ dùng cho hầu hết tài liệu.
   - **Dịch chuyên sâu**: chất lượng cao hơn, chậm hơn.
   - **Dịch toàn bộ giữ định dạng**: xem mục 7.
 - Ô **Tự lập bảng thuật ngữ riêng cho tài liệu** giúp cùng một thuật ngữ được dịch giống nhau ở mọi trang.
 
-![Bảng chọn Dịch toàn bộ tài liệu với ba chế độ và hạn mức Level 1](/huong-dan/anh/08-dich-toan-bo.webp "Dịch toàn bộ: chọn chế độ, xem hạn mức còn lại.")
+![Bảng chọn Dịch toàn bộ tài liệu với ba chế độ và hạn mức Level 1](/huong-dan/anh/08-dich-toan-bo.webp?v=12162 "Dịch toàn bộ: chọn chế độ, xem hạn mức còn lại.")
 
 Nút **Auto** bật **tự dịch khi lật trang**: sang trang nào, trang đó được dịch sẵn.
 
@@ -93,9 +94,9 @@ Nút **Auto** bật **tự dịch khi lật trang**: sang trang nào, trang đó
 
 Bản dịch hiện ngay khi AI trả về, ngay cạnh trang gốc. Số liệu, thuật ngữ quan trọng được in đậm, bảng biểu được dựng lại thành bảng.
 
-![Trang gốc tiếng Anh bên trái và bản dịch tiếng Việt bên phải](/huong-dan/anh/09-ban-dich-song-song.webp "Đọc song song: trang gốc bên trái, bản dịch bên phải.")
+![Trang gốc tiếng Anh bên trái và bản dịch tiếng Việt bên phải](/huong-dan/anh/09-ban-dich-song-song.webp?v=12162 "Đọc song song: trang gốc bên trái, bản dịch bên phải.")
 
-![Bảng TI-RADS trong bản dịch được dựng lại thành bảng tiếng Việt](/huong-dan/anh/09b-bang-trang-2.webp "Bảng trong tài liệu gốc được dịch thành bảng thật, dễ sao chép.")
+![Bảng TI-RADS trong bản dịch được dựng lại thành bảng tiếng Việt](/huong-dan/anh/09b-bang-trang-2.webp?v=12162 "Bảng trong tài liệu gốc được dịch thành bảng thật, dễ sao chép.")
 
 Dùng nút **A− / A+** để đổi cỡ chữ bản dịch. Bấm **Tải Word** để tải toàn bộ bản dịch dạng `.docx`, giữ tiêu đề, danh sách và bảng.
 
@@ -103,11 +104,11 @@ Dùng nút **A− / A+** để đổi cỡ chữ bản dịch. Bấm **Tải Wor
 
 Thẻ **Giữ định dạng** viết bản dịch tiếng Việt đè lên đúng vị trí chữ trên trang gốc: tiêu đề, cột, bảng, hình ảnh giữ nguyên. Phù hợp khi cần bản dịch trông giống tài liệu gốc.
 
-1. Mở thẻ **Giữ định dạng**.
+1. Bấm **Giữ định dạng** trên hàng chế độ.
 2. Bấm **Dịch tr.N** (trang đang xem) hoặc **Dịch toàn bộ → Dịch toàn bộ giữ định dạng**.
 3. Bấm nút **xuất PDF** để tải tất cả các trang đã dịch về máy.
 
-![Trang dịch giữ định dạng có dấu bản quyền MedTran](/huong-dan/anh/10-giu-dinh-dang.webp "Dịch giữ định dạng: bố cục giống hệt trang gốc. Logo mờ ở giữa trang là dấu bản quyền.")
+![Trang dịch giữ định dạng có dấu bản quyền MedTran](/huong-dan/anh/10-giu-dinh-dang.webp?v=12162 "Dịch giữ định dạng: bố cục giống hệt trang gốc. Logo mờ ở giữa trang là dấu bản quyền.")
 
 > **Dấu bản quyền:** với Level 1, 2 và 3, mỗi trang giữ định dạng có logo MedTran rất mờ ở giữa trang (nằm dưới chữ, không che số liệu) và dòng chân trang “Bản dịch tạo bằng MedTran · www.medtran.top · Chỉ dùng cho mục đích cá nhân”. Bản dịch chỉ dùng cho học tập, nghiên cứu cá nhân; không in ấn hay bán lại khi chưa có phép của chủ sở hữu tài liệu gốc.
 
@@ -115,9 +116,9 @@ Các nút **Bố cục** và **Kiểm duyệt** dùng để chỉnh vị trí kh
 
 ## 8. Tóm tắt tài liệu
 
-Mở thẻ **Tóm tắt** và chọn một trong ba cách: **tóm tắt trang hiện tại**, **tóm tắt khoảng trang tuỳ chọn** hoặc **tóm tắt toàn bộ tài liệu**. Tóm tắt dựa trên các trang đã dịch, nên hãy dịch trước.
+Bấm **Tóm tắt** (mục cuối trên hàng chế độ) và chọn một trong ba cách: **tóm tắt trang hiện tại**, **tóm tắt khoảng trang tuỳ chọn** hoặc **tóm tắt toàn bộ tài liệu**. Tóm tắt dựa trên các trang đã dịch, nên hãy dịch trước.
 
-![Bản tóm tắt tiếng Việt có ý chính và bảng](/huong-dan/anh/11b-tom-tat.webp "Bản tóm tắt: chủ đề, ý chính, bảng số liệu quan trọng và kết luận.")
+![Bản tóm tắt tiếng Việt có ý chính và bảng](/huong-dan/anh/11b-tom-tat.webp?v=12162 "Bản tóm tắt: chủ đề, ý chính, bảng số liệu quan trọng và kết luận.")
 
 ## 9. Thuật ngữ
 
@@ -142,13 +143,13 @@ Bấm biểu tượng **bánh răng** để mở Cài đặt. Cài đặt có b�
 
 ## 11. Lưu bản dịch online và Google Drive
 
-Bản dịch luôn được lưu trên máy bạn. Để mở lại ở máy khác, bấm **Tải lên đám mây** (nút cam ở góc trái khi đang mở tài liệu) và chọn thư mục. Tài khoản chưa mua gói Lưu trữ được **lưu thử 5 trang online**.
+Bản dịch luôn được lưu trên máy bạn. Tệp mở bằng **Mở PDF để dịch** có nhãn **Chưa lưu** ở góc trái thanh trên trang PDF. Để mở lại ở máy khác, bấm **Lưu lên Drive** ngay cạnh nhãn đó và chọn thư mục. Tài khoản chưa mua gói Lưu trữ được **lưu thử 5 trang bản dịch online**.
 
-![Hộp thoại chọn thư mục để tải tài liệu lên đám mây](/huong-dan/anh/19-luu-dam-may.webp "Tải lên đám mây: chọn thư mục lưu.")
+![Hộp thoại Lưu lên Google Drive: chọn thư mục](/huong-dan/anh/19-luu-dam-may.webp?v=12162 "Lưu lên Drive: chọn thư mục lưu tài liệu.")
 
 Đăng nhập **không** xin quyền Google Drive. MedTran chỉ hỏi khi bạn bấm **Lưu lên Drive**, **Mở từ Drive** hoặc chia sẻ tài liệu đã lưu. Tệp nằm trong thư mục "MedTran" trên Drive của chính bạn. Đang mở một tệp chưa lưu, bấm **Lưu lên Drive** ở thanh trên trang PDF (cạnh nhãn **Chưa lưu**).
 
-![Hộp thoại Google Drive với nút Kết nối và cấp quyền](/huong-dan/anh/18-google-drive.webp "Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.")
+![Hộp thoại Google Drive với nút Kết nối và cấp quyền](/huong-dan/anh/18-google-drive.webp?v=12162 "Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.")
 
 ## 12. Thông báo
 
@@ -178,34 +179,35 @@ MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), khôn
 - Nút **Lưu lên Drive**: lưu PDF vào Google Drive của bạn để mở lại trên máy khác (lần đầu sẽ hỏi quyền Drive).
 - Nút **ổ đĩa** cạnh đó: mở PDF đã lưu trên Google Drive.
 
-![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp "Hàng nút: Drive, thư mục, mở tệp, tải lên") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp "PDF vừa mở")
+![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp?v=12162 "Nút xanh Mở PDF để dịch, bên dưới là Lưu lên Drive và mở từ Drive") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp?v=12162 "PDF vừa mở")
 
-### Dịch thường trên điện thoại
+### Dịch trên điện thoại
 
 Thanh dưới cùng là nơi điều khiển chính:
 
 - **PDF / Đôi / Dịch**: xem chỉ trang gốc, gốc phía trên và bản dịch phía dưới, hoặc chỉ bản dịch.
 - **‹ 1/3 ›**: lật trang.
 - **✦** (ngôi sao): **Dịch toàn bộ**, chọn **Dịch toàn bộ (Cơ bản)** cho cả tệp.
-- **↻** (mũi tên tròn): dịch (hoặc dịch lại) trang đang xem.
-- **文A**: bật **tự dịch khi lật trang**.
+- **↻** (mũi tên tròn): làm việc của chế độ đang chọn cho trang đang xem: dịch thường, dịch giữ định dạng hoặc tóm tắt. Màu nút đổi theo chế độ.
 
-![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp "✦ Dịch toàn bộ") ![Chế độ Đôi trên điện thoại](/huong-dan/anh/26-dt-song-song.webp "Chế độ Đôi") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp "Chế độ Dịch")
+Ở chế độ **Đôi** hoặc **Dịch**, đầu khung bản dịch có **hàng chế độ** chỉ một dòng: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**. Nút **thanh trượt** ở cuối hàng mở thêm các nút của chế độ đang chọn (dịch chuyên sâu, tải Word, cỡ chữ, tự dịch khi lật trang, xuất PDF…); bấm lại để ẩn, nhường chỗ cho bản dịch.
+
+![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp?v=12162 "✦ hoặc Dịch toàn bộ: chọn cách dịch cả tệp") ![Chế độ Đôi trên điện thoại](/huong-dan/anh/26-dt-song-song.webp?v=12162 "Chế độ Đôi: gốc trên, bản dịch dưới") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp?v=12162 "Chế độ Dịch: chỉ bản dịch")
 
 ### Dịch giữ định dạng và tải PDF trên điện thoại
 
-1. Ở thanh dưới, chọn chế độ **Dịch**.
-2. Trên thanh trên cùng, bấm thẻ **Giữ định dạng**.
+1. Ở thanh dưới, chọn **Đôi** (hoặc **Dịch**).
+2. Trên hàng chế độ, bấm **Giữ định dạng**.
 3. Bấm **Dịch trang này** (hoặc **✦ → Dịch toàn bộ giữ định dạng** cho cả tệp).
-4. Vuốt thanh trên cùng sang trái, bấm nút xanh lá **PDF (số trang)** để tải bản dịch giữ bố cục về máy.
+4. Bấm nút **thanh trượt** ở cuối hàng chế độ, rồi bấm nút xanh lá **PDF** để tải bản dịch giữ bố cục về máy.
 
-![Thẻ Giữ định dạng trên điện thoại với nút Dịch trang này](/huong-dan/anh/31-dt-giu-dinh-dang.webp "Thẻ Giữ định dạng") ![Trang dịch giữ định dạng trên điện thoại](/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp "Trang đã dịch, giữ bố cục") ![Nút tải PDF bản dịch trên điện thoại](/huong-dan/anh/33-dt-xuat-pdf.webp "Vuốt thanh trên, bấm PDF")
+![Chế độ Giữ định dạng trên điện thoại với nút Dịch trang này](/huong-dan/anh/31-dt-giu-dinh-dang.webp?v=12162 "Giữ định dạng → Dịch trang này") ![Trang dịch giữ định dạng trên điện thoại](/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp?v=12162 "Trang đã dịch, giữ bố cục") ![Nút thanh trượt và nút PDF trên điện thoại](/huong-dan/anh/33-dt-xuat-pdf.webp?v=12162 "Bấm nút thanh trượt, rồi bấm PDF")
 
 ### Tài khoản và đăng xuất
 
 Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang mở tài liệu) để xem hạn mức hôm nay, Thông báo, Cài đặt, API Key, Google Drive, **Hỏi MedTran**, **Góp ý** và **Đăng xuất**. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.
 
-![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp "Tài khoản")
+![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp?v=12162 "Tài khoản")
 
 ## 14. Nâng cấp lên Level 2
 

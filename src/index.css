@@ -281,3 +281,10 @@
   button:has(> svg:only-child), [role="button"]:has(> svg:only-child) { min-width: 36px; }
   input[type="number"], input[type="text"], input[type="search"], input[type="email"], input:not([type]) { min-height: 36px; }
 }
+
+/* v12.16: điện thoại — thanh công cụ khung dịch thu gọn: chỉ còn 3 chế độ + nút Công cụ (.mt-keep) */
+@media (max-width: 767.98px) {
+  .mt-collapsed > :not(.max-md\:contents):not(.mt-keep),
+  .mt-collapsed > .max-md\:contents > :not(.max-md\:contents):not(.mt-keep),
+  .mt-collapsed > .max-md\:contents > .max-md\:contents > :not(.mt-keep) { display: none !important; }
+}

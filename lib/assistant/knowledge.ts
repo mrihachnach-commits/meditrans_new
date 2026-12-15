@@ -46,8 +46,9 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 2. Thêm 1 key Google Gemini miễn phí: biểu tượng **chìa khoá** trên thanh trên cùng → **Quản lý API Keys** → **Thêm Key mới** → đặt tên,
    dán key bắt đầu bằng "AIza" → **Dịch thử 1 đoạn** → **Lưu vào Vault**. Lấy key miễn phí tại aistudio.google.com (Get API key),
    hướng dẫn: /bai-viet/lay-api-key-google-gemini-mien-phi/ .
-3. **Tải PDF lên** (nút xanh góc phải màn hình Quản lý tài liệu) rồi mở tài liệu.
-4. Bấm biểu tượng **Dịch (文A)** trên thanh trên cùng để mở bảng dịch → **Dịch toàn bộ** hoặc **Dịch trang này**.
+3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
+4. Bảng dịch tự mở bên phải (máy tính). Hàng chế độ đầu bảng dịch xếp theo thứ tự: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**.
+   Bấm **Dịch trang này**, hoặc **Dịch toàn bộ** để dịch cả tệp. Biểu tượng **文A** trên thanh trên cùng ẩn / hiện bảng dịch.
 
 [Quản lý tài liệu]
 - Tạo thư mục, tìm kiếm, sắp xếp theo tên/thời gian/dung lượng, thẻ **Của tôi** và **Được chia sẻ**.
@@ -84,7 +85,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Số luồng: Level 1–2 tối đa 3; key hay báo hết lượt thì chọn **Tự động** hoặc **1**.
 
 [Lưu trữ]
-- Bản dịch luôn lưu trên trình duyệt đang dùng. **Tải lên đám mây** (nút cam khi đang mở tài liệu) để mở lại ở máy khác.
+- Bản dịch luôn lưu trên trình duyệt đang dùng. Tệp mở bằng **Mở PDF để dịch** có nhãn **Chưa lưu**; bấm **Lưu lên Drive** cạnh nhãn đó để mở lại ở máy khác.
 - Chưa mua gói Lưu trữ: Level 1–4 được lưu thử 5 trang online. Gói Lưu trữ bản dịch online mua riêng, dùng kèm mọi Level 1–4.
 - Đăng xuất: MedTran không hỏi, tự xoá bản dịch lưu tạm trên máy đó để bảo vệ dữ liệu (bản đã tải lên đám mây vẫn còn).
 
@@ -116,9 +117,12 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Trên điện thoại (Chrome/Safari, không cần cài ứng dụng; chi tiết có ảnh: /huong-dan/#13-dung-tren-dien-thoai):
   · Thêm key: bấm **ảnh đại diện** góc phải trên → **Quản lý API Key** → **Thêm Key mới** → dán key AIza… → **Dịch thử 1 đoạn** → lưu.
   · Mở PDF ở màn Quản lý tài liệu: nút xanh **Mở PDF để dịch** = mở PDF trong máy, dịch ngay, không tải lên; **Lưu lên Drive** = lưu vào Google Drive (lần đầu hỏi quyền); nút **ổ đĩa** = mở từ Drive.
-  · Thanh dưới cùng: **PDF / Đôi / Dịch** (chế độ xem), **‹ 1/3 ›** lật trang, **✦** Dịch toàn bộ, **↻** dịch (lại) trang đang xem, **文A** tự dịch khi lật trang.
-  · Dịch giữ định dạng: chọn chế độ **Dịch** ở thanh dưới → thẻ **Giữ định dạng** ở thanh trên → **Dịch trang này** (hoặc ✦ → Dịch toàn bộ giữ định dạng)
-    → vuốt thanh trên cùng sang trái, bấm nút xanh lá **PDF (số trang)** để tải PDF.
+  · Thanh dưới cùng: **PDF / Đôi / Dịch** (chế độ xem), **‹ 1/3 ›** lật trang, **✦** Dịch toàn bộ, **↻** làm việc của chế độ đang chọn cho trang đang xem
+    (dịch thường / dịch giữ định dạng / tóm tắt).
+  · Khung bản dịch có hàng chế độ 1 dòng: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**; nút **thanh trượt** ở cuối hàng mở các nút
+    của chế độ đang chọn (dịch chuyên sâu, Tải Word, cỡ chữ "Aa", tự dịch khi lật trang, xuất PDF…).
+  · Dịch giữ định dạng: chọn **Đôi** ở thanh dưới → **Giữ định dạng** trên hàng chế độ → **Dịch trang này** (hoặc ✦ → Dịch toàn bộ giữ định dạng)
+    → bấm nút **thanh trượt**, rồi nút xanh lá **PDF** để tải PDF.
   · Khi đang mở tài liệu, biểu tượng **người** ở góc trái trên mở bảng Tài khoản (hạn mức, Thông báo, Cài đặt, API Key, Google Drive,
     Hướng dẫn sử dụng, Hỏi MedTran, Góp ý, Đăng xuất).
 
@@ -133,7 +137,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
   Level 3 thêm nhiều key để tự đảo.
 - "Đã hết hạn mức hôm nay" (Level 1): chờ 00:00 hoặc nâng cấp Level 2.
 - "Không kết nối được máy chủ lưu bản dịch": tải lại trang; vẫn lỗi thì báo qua /lien-he/ (bản dịch vẫn lưu trên máy).
-- Không thấy tài liệu ở máy khác: tài liệu chưa **Tải lên đám mây**.
+- Không thấy tài liệu ở máy khác: tài liệu chưa **Lưu lên Drive** (nhãn **Chưa lưu**).
 - Nút không phản hồi / giao diện lạ: tải lại trang (kéo xuống để làm mới trên điện thoại), thử tab ẩn danh.
 - Liên hệ hỗ trợ: www.medtran.top/lien-he/ .`;
 

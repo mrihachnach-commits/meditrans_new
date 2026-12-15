@@ -154,6 +154,8 @@ import {
   Info,
   Laptop,
   CloudUpload,
+  Repeat,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   canTranslatePages,
@@ -877,6 +879,17 @@ export default function App() {
   // v10.3: khoá tài liệu của bảng "Giữ định dạng" (dùng chung cho key, docKey và yêu cầu dịch toàn bộ)
   const layoutDocKey = `${fileId || `${currentFileName || 'local'}::${String((pdfDoc as any)?.fingerprints?.[0] || '').slice(0, 16)}`}::${numPages}`;
   // v10.3: yêu cầu kèm docKey → bảng bỏ qua yêu cầu của tài liệu khác (trước đây yêu cầu cũ tự chạy trên PDF mở sau)
+  // v12.16: điện thoại — hàng cỡ chữ / phông chỉ hiện khi bấm "Aa" (tiết kiệm chỗ cho bản dịch)
+  const [showMobileFont, setShowMobileFont] = useState(false);
+  // v12.16.2: "Dịch toàn bộ" là mục thứ 4 trên hàng chế độ (trước Tóm tắt) — bấm mở menu chọn cách dịch toàn bộ
+  const openBulkMenu = () => {
+    setShowTranslationPanel(true);
+    if (mobileViewMode === 'pdf') setMobileViewMode('split');
+    setShowToolbarBulkMenu(v => !v);
+  };
+  // v12.16: điện thoại — mặc định thanh công cụ khung dịch chỉ 1 hàng (3 chế độ); bấm nút Công cụ mới hiện các nút của chế độ
+  const [showMobileTools, setShowMobileTools] = useState<boolean>(() => { try { return localStorage.getItem('mt_mobile_tools') === '1'; } catch { return false; } });
+  const toggleMobileTools = () => setShowMobileTools(v => { const n = !v; try { localStorage.setItem('mt_mobile_tools', n ? '1' : '0'); } catch { /* */ } return n; });
   const [layoutBulkRequest, setLayoutBulkRequest] = useState<{ id: number; pages: number[]; docKey?: string; force?: boolean } | null>(null);
   const [layoutBulkState, setLayoutBulkState] = useState<{ running: boolean; done: number; total: number }>({ running: false, done: 0, total: 0 });
   // Dịch thường ưu tiên lớp chữ (không gửi ảnh) khi trang có chữ thật và không có bảng
@@ -6067,10 +6080,10 @@ export default function App() {
             >
               {/* v10.7: thanh công cụ khung dịch cuộn ngang được (thanh cuộn mảnh, kéo / lăn chuột) — trước đây ẩn thanh cuộn
                   nên nút cuối (PDF) bị khuất mà không kéo ra được */}
-              <div className="min-h-11 md:h-11 py-1.5 md:py-0 border-b border-slate-200 flex flex-wrap md:flex-nowrap items-center justify-between max-md:justify-start gap-x-1.5 gap-y-1.5 px-2 md:px-3 shrink-0 z-20 shadow-sm overflow-x-auto overflow-y-hidden [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full"
+              <div className={cn("min-h-11 md:h-11 py-1 md:py-0 border-b border-slate-200 flex md:flex-nowrap items-center justify-between max-md:justify-start gap-x-1.5 gap-y-1 px-2 md:px-3 shrink-0 z-20 shadow-sm overflow-x-auto overflow-y-hidden [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full", "max-md:flex-wrap", !showMobileTools && "mt-collapsed")}
                 onWheel={e => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
                 <div className="max-md:contents flex items-center gap-3 md:min-w-max">
-                  <div className="flex items-center gap-2">
+                  <div className="max-md:contents flex items-center gap-2">
                     <div className={cn("md:hidden items-center gap-0.5 mr-1", mobileViewMode === 'translation' ? "flex" : "hidden")}>
                       <button aria-label="Tài khoản" type="button"
                         onClick={() => setShowMobileAccount(true)}
@@ -6100,7 +6113,38 @@ export default function App() {
                         <X className="w-4 h-4" />
                       </button>
                     </div>
-                    <div className="flex items-center gap-1 p-1 bg-slate-100/50 rounded-lg border border-slate-200/50">
+                    {/* v12.16: điện thoại — 3 chế độ luôn hiện rõ trên 1 hàng mỏng, đủ rộng để đọc tên */}
+                    <div className="mt-keep md:hidden max-md:order-[-2] w-[calc(100%-46px)] grid grid-cols-4 gap-0.5 p-0.5 bg-slate-100 rounded-xl border border-slate-200/70" role="tablist" aria-label="Chế độ">
+                      {([
+                        ['translation', 'Dịch thường', Languages, 'text-fn-translate'],
+                        ['layout', 'Giữ định dạng', LayoutTemplate, 'text-fn-layout'],
+                        ['bulk', 'Dịch toàn bộ', Sparkles, ''],
+                        ['summary', 'Tóm tắt', ScrollText, 'text-fn-summary'],
+                      ] as const).map(([id, label, Icon, color]) => id === 'bulk' ? (
+                        <button key={id} type="button" onClick={openBulkMenu} aria-haspopup="dialog" aria-expanded={showToolbarBulkMenu}
+                          title="Dịch toàn bộ tài liệu (Cơ bản / Chuyên sâu / Giữ định dạng)"
+                          className={cn("!min-h-0 h-8 inline-flex items-center justify-center gap-1 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition",
+                            (isBulkTranslating || layoutBulkState.running) ? "bg-amber-50 text-amber-800"
+                              : showToolbarBulkMenu ? "bg-indigo-600 text-white" : "text-indigo-700")}>
+                          {(isBulkTranslating || layoutBulkState.running) ? <Loader2 className="w-3 h-3 animate-spin shrink-0" /> : <Icon className="w-3.5 h-3.5 shrink-0 hidden min-[480px]:block" />}
+                          {isBulkTranslating ? `${bulkTranslateProgress}%` : layoutBulkState.running ? `${layoutBulkState.done}/${layoutBulkState.total}` : label}
+                        </button>
+                      ) : (
+                        <button key={id} type="button" role="tab" aria-selected={translationPanelMode === id}
+                          onClick={() => { setTranslationPanelMode(id); setShowMobileFont(false); }}
+                          className={cn("!min-h-0 h-8 inline-flex items-center justify-center gap-1 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition",
+                            translationPanelMode === id ? cn("bg-white shadow-sm", color) : "text-slate-500")}>
+                          <Icon className="w-3.5 h-3.5 shrink-0 hidden min-[480px]:block" />{label}
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" onClick={toggleMobileTools} aria-expanded={showMobileTools}
+                      aria-label={showMobileTools ? 'Ẩn công cụ' : 'Hiện công cụ của chế độ này'} title={showMobileTools ? 'Ẩn công cụ' : 'Công cụ: dịch thường / chuyên sâu, tải Word, cỡ chữ…'}
+                      className={cn("mt-keep md:hidden max-md:order-[-1] !min-h-0 h-9 w-10 inline-flex items-center justify-center rounded-xl border transition",
+                        showMobileTools ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-200 text-slate-600")}>
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                    <div className="hidden md:flex items-center gap-1 p-1 bg-slate-100/50 rounded-lg border border-slate-200/50">
                       <button 
                         onClick={() => setTranslationPanelMode('translation')}
                         className={cn(
@@ -6109,17 +6153,7 @@ export default function App() {
                         )}
                       >
                         <Languages className="w-3 h-3" />
-                        <span>Dịch</span>
-                      </button>
-                      <button 
-                        onClick={() => setTranslationPanelMode('summary')}
-                        className={cn(
-                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
-                          translationPanelMode === 'summary' ? "bg-white shadow-sm text-fn-summary" : "text-slate-500 hover:text-slate-700"
-                        )}
-                      >
-                        <ScrollText className="w-3 h-3" />
-                        <span>Tóm tắt</span>
+                        <span>Dịch thường</span>
                       </button>
                       <button 
                         onClick={() => setTranslationPanelMode('layout')}
@@ -6131,6 +6165,27 @@ export default function App() {
                       >
                         <LayoutTemplate className="w-3 h-3" />
                         <span>Giữ định dạng</span>
+                      </button>
+                      <button type="button" onClick={openBulkMenu} aria-haspopup="dialog" aria-expanded={showToolbarBulkMenu}
+                        className={cn(
+                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold tracking-tight",
+                          (isBulkTranslating || layoutBulkState.running) ? "bg-amber-50 text-amber-800"
+                            : showToolbarBulkMenu ? "bg-indigo-600 text-white shadow-sm" : "text-indigo-700 hover:bg-white"
+                        )}
+                        title="Dịch toàn bộ tài liệu (Cơ bản / Chuyên sâu / Giữ định dạng)"
+                      >
+                        {(isBulkTranslating || layoutBulkState.running) ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                        <span>{isBulkTranslating ? `Đang dịch ${bulkTranslateProgress}%` : layoutBulkState.running ? `Giữ ĐD ${layoutBulkState.done}/${layoutBulkState.total}` : 'Dịch toàn bộ'}</span>
+                      </button>
+                      <button 
+                        onClick={() => setTranslationPanelMode('summary')}
+                        className={cn(
+                          "flex items-center gap-1.5 px-2 py-1 rounded-md transition text-[10px] font-semibold  tracking-tight",
+                          translationPanelMode === 'summary' ? "bg-white shadow-sm text-fn-summary" : "text-slate-500 hover:text-slate-700"
+                        )}
+                      >
+                        <ScrollText className="w-3 h-3" />
+                        <span>Tóm tắt</span>
                       </button>
                     </div>
                   </div>
@@ -6150,57 +6205,25 @@ export default function App() {
 
                   {isTranslating && <div className="h-4 w-px bg-slate-200 hidden md:block" />}
 
-                  {/* Nút Dịch toàn bộ nổi bật luôn hiện ngay trên thanh công cụ */}
-                  <button
-                    type="button"
-                    onClick={() => setShowToolbarBulkMenu(v => !v)}
-                    className={cn(
-                      "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[10.5px] font-semibold transition border shadow-sm cursor-pointer active:scale-[0.98]",
-                      isBulkTranslating
-                        ? "bg-amber-50 border-amber-300 text-amber-800"
-                        : layoutBulkState.running
-                        ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                        : showToolbarBulkMenu
-                        ? "bg-indigo-700 border-indigo-700 text-white"
-                        : "bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700"
-                    )}
-                    title="Dịch toàn bộ tài liệu (Cơ bản / Chuyên sâu / Giữ định dạng)"
-                  >
-                    {isBulkTranslating ? (
-                      <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        <span>Đang dịch {bulkTranslateProgress}%</span>
-                      </>
-                    ) : layoutBulkState.running ? (
-                      <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        <span>Giữ ĐD {layoutBulkState.done}/{layoutBulkState.total}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3 h-3" />
-                        <span>Dịch toàn bộ</span>
-                      </>
-                    )}
-                  </button>
-                  <div className="h-4 w-px bg-slate-200 hidden md:block" />
 
                   {translationPanelMode !== 'layout' && (<>
                   <button 
                     onClick={toggleAutoTranslate}
                     className={cn(
-                      "flex items-center gap-1.5 px-2 py-0.5 rounded-full transition border",
+                      "flex items-center gap-1.5 px-2 py-0.5 max-md:p-2 max-md:rounded-xl rounded-full transition border", translationPanelMode === 'summary' && "max-md:hidden",
                       autoTranslate 
                         ? "bg-emerald-50 border-emerald-100 text-emerald-600" 
                         : "bg-slate-50 border-slate-100 text-slate-400 hover:text-slate-500"
                     )}
-                    title="Tự động dịch khi chuyển trang"
+                    title={autoTranslate ? "Đang bật: tự dịch khi chuyển trang" : "Tự động dịch khi chuyển trang (đang tắt)"}
+                    aria-label="Tự động dịch khi chuyển trang"
                   >
                     <div className={cn(
-                      "w-1.5 h-1.5 rounded-full",
+                      "w-1.5 h-1.5 rounded-full hidden md:block",
                       autoTranslate ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
                     )} />
-                    <span className="text-[10px] font-semibold tracking-tight">Auto</span>
+                    <span className="text-[10px] font-semibold tracking-tight hidden md:inline">Auto</span>
+                    <Repeat className="w-3.5 h-3.5 md:hidden" />
                   </button>
 
                   <div className="h-4 w-px bg-slate-200 hidden md:block" />
@@ -6208,7 +6231,7 @@ export default function App() {
                 </div>
                 
                 {translationPanelMode === 'layout' && (
-                  <div ref={setLayoutToolbarEl} className="flex items-center gap-1 w-full md:w-auto md:flex-1 md:min-w-max justify-start md:justify-end md:ml-2" />
+                  <div ref={setLayoutToolbarEl} className="flex items-center gap-1 shrink-0 md:flex-1 md:min-w-max justify-start md:justify-end md:ml-2" />
                 )}
                 <div className={translationPanelMode === 'layout' ? "hidden" : "max-md:contents flex items-center gap-3 md:min-w-max md:ml-4"}>
                   {/* Tải tập tin Word đã dịch */}
@@ -6221,7 +6244,7 @@ export default function App() {
                       }
                       setShowDownloadModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-100 shadow-sm active:scale-[0.98] text-xs font-semibold cursor-pointer"
+                    className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition border border-indigo-100 shadow-sm active:scale-[0.98] text-xs font-semibold cursor-pointer", translationPanelMode === 'summary' && "max-md:hidden")}
                     title="Tải tài liệu bản dịch Word (.docx)"
                   >
                     <FileText className="w-3.5 h-3.5 text-indigo-600" />
@@ -6433,8 +6456,13 @@ export default function App() {
 
                   <div className="h-4 w-px bg-slate-200 hidden md:block" />
                   
+                  {/* v12.16: điện thoại — nút "Aa" mở/đóng hàng phông & cỡ chữ */}
+                  <button type="button" onClick={() => setShowMobileFont(v => !v)} aria-label="Phông và cỡ chữ" title="Phông và cỡ chữ"
+                    className={cn("md:hidden p-2 rounded-xl border transition", showMobileFont ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-500")}>
+                    <ALargeSmall className="w-4 h-4" />
+                  </button>
                   {/* Font Controls at the end */}
-                  <div className="flex items-center gap-1.5 bg-slate-50 rounded-xl p-1 border border-slate-200/80 shadow-sm">
+                  <div className={cn("items-center gap-1.5 bg-slate-50 rounded-xl p-1 border border-slate-200/80 shadow-sm md:flex max-md:order-last max-md:w-full", showMobileFont ? "flex" : "hidden")}>
                     {/* Font Family Selector */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg hover:bg-slate-100 transition-colors">
                       <FontIcon className="w-3.5 h-3.5 text-indigo-500" />
@@ -6662,10 +6690,17 @@ export default function App() {
                       className="h-full flex flex-col"
                     >
                       {!summaryText && !isSummarizing ? (
-                        <div className="h-full flex flex-col items-center justify-center text-slate-400 text-center">
+                        <div className="h-full flex flex-col items-center justify-center max-md:justify-start max-md:pt-6 text-slate-400 text-center">
                           <ScrollText className="w-12 h-12 mb-4 opacity-20" />
                           <p className="text-sm font-medium">Chưa có tóm tắt.</p>
-                          <p className="text-xs">Chọn chế độ tóm tắt để bắt đầu.</p>
+                          <p className="text-xs hidden md:block">Chọn chế độ tóm tắt để bắt đầu.</p>
+                          <div className="md:hidden mt-3 flex flex-col items-center gap-2 text-xs">
+                            <button type="button" onClick={() => handleSummarize('page')} disabled={isSummarizing}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-fn-summary text-white font-semibold disabled:opacity-50">
+                              <FileSearch className="w-3.5 h-3.5" />Tóm tắt trang {currentPage}
+                            </button>
+                            <button type="button" onClick={() => setShowMobileTools(true)} className="text-slate-500 underline underline-offset-2">Tóm tắt nhiều trang hoặc cả tài liệu</button>
+                          </div>
                         </div>
                       ) : (
                         <div 
@@ -6716,9 +6751,9 @@ export default function App() {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        className="h-full flex flex-col items-center justify-center text-slate-400 text-center"
+                        className="h-full flex flex-col items-center justify-center max-md:justify-start max-md:pt-6 text-slate-400 text-center"
                       >
-                        <Search className="w-12 h-12 mb-4 opacity-20" />
+                        <Search className="w-12 h-12 mb-4 opacity-20 max-md:w-8 max-md:h-8 max-md:mb-2" />
                         <p className="text-sm font-medium">Chưa có bản dịch cho trang {currentPage}.</p>
                         {hasValidKeysForFolder(activeKeyFolder) ? (
                           <>
@@ -6726,7 +6761,7 @@ export default function App() {
                               className="mt-4 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-2 shadow-sm">
                               <Languages className="w-4 h-4" />Dịch trang này
                             </button>
-                            <p className="mt-2 text-xs text-slate-400 max-w-[260px]">Hoặc bấm <b>Dịch toàn bộ</b> trên thanh công cụ để dịch cả tài liệu.</p>
+                            <p className="mt-2 text-xs text-slate-400 max-w-[260px]">Hoặc bấm <b>Dịch toàn bộ</b><span className="md:hidden"> (nút <Sparkles className="inline w-3 h-3 -mt-0.5" /> ở thanh dưới cùng)</span><span className="hidden md:inline"> trên thanh công cụ</span> để dịch cả tài liệu.</p>
                           </>
                         ) : (
                           <div className="mt-4 max-w-[300px] text-slate-600">
@@ -7122,7 +7157,19 @@ export default function App() {
               </button>
               {/* v12.15: nút dịch trang này theo ĐÚNG chế độ đang mở — đang ở "Giữ định dạng" thì dịch giữ định dạng
                   (trước đây luôn gọi dịch thường) */}
-              {translationPanelMode === 'layout' ? (
+              {translationPanelMode === 'summary' ? (
+                <button aria-label={`Tóm tắt trang ${currentPage}`} title={`Tóm tắt trang ${currentPage}`}
+                  onClick={() => {
+                    setShowTranslationPanel(true);
+                    if (mobileViewMode === 'pdf') setMobileViewMode('split');
+                    handleSummarize('page');
+                  }}
+                  disabled={isSummarizing}
+                  className={cn("p-2 rounded-full transition", isSummarizing ? "text-slate-300" : "text-fn-summary active:bg-amber-50")}
+                >
+                  <RefreshCcw className={cn("w-4 h-4", isSummarizing && "animate-spin")} />
+                </button>
+              ) : translationPanelMode === 'layout' ? (
                 <button aria-label={`Dịch giữ định dạng trang ${currentPage}`} title={`Dịch giữ định dạng trang ${currentPage}`}
                   onClick={() => {
                     setShowTranslationPanel(true);

@@ -1,7 +1,7 @@
 {
   "name": "medtran",
   "private": true,
-  "version": "12.15.1",
+  "version": "12.16.2",
   "type": "module",
   "engines": {
     "node": "22.x"

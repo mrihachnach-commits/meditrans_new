@@ -44,7 +44,7 @@ Với tài liệu dài, tóm tắt **theo chương** thường cho kết quả s
 Ở MedTran, tóm tắt được tạo **từ các trang đã dịch**, nên mỗi ý trong bản tóm tắt đều lần ngược về được trang dịch và trang gốc tương ứng:
 
 1. Tải PDF lên và **dịch thường** các trang cần thiết (hoặc toàn bộ).
-2. Mở thẻ **Tóm tắt**, chọn trang hiện tại, khoảng trang hoặc toàn bộ.
+2. Bấm **Tóm tắt** (mục cuối trên hàng chế độ của bảng dịch), chọn trang hiện tại, khoảng trang hoặc toàn bộ.
 3. Đọc tóm tắt, đánh dấu ý cần kiểm tra, rồi mở đúng trang gốc để đối chiếu.
 
 Level 1 miễn phí cho phép tóm tắt 20 trang mỗi ngày, đủ để thử với một bài báo hoặc một chương sách.

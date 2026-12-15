@@ -870,7 +870,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     : cloud ? 'Bạn chỉ có quyền xem: bản dịch mới chỉ lưu trên máy này' : 'File chưa lưu lên tài khoản: bản dịch chỉ lưu trên máy này';
 
   const toolbar = (
-    <div className="flex flex-wrap md:flex-nowrap items-center gap-1 min-w-0 max-w-full shrink-0">
+    <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink-0">
       {running ? (
         <button onClick={() => { setStopping(true); abortRef.current?.abort(); }} disabled={stopping}
           className={`${iconBtn} bg-rose-50 text-rose-600 border border-rose-100 hover:bg-rose-100`} title="Dừng dịch">
@@ -880,12 +880,12 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       ) : (
         <button onClick={() => runPages([currentPage])} disabled={loadingCache || cloudLoading || hasSaved}
           className={`${iconBtn} bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm`} title={`Dịch giữ định dạng trang ${currentPage}`}>
-          <Play className="w-3.5 h-3.5" /><span>Dịch tr.{currentPage}</span>
+          <Play className="w-3.5 h-3.5" /><span><span className="hidden sm:inline">Dịch </span>tr.{currentPage}</span>
         </button>
       )}
       {hasSaved && !running && (
         <button onClick={openLayoutEditor}
-          className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50`} title="Chỉnh tay bố cục trang này: kéo khối, đổi cỡ khung, cỡ chữ, căn lề, xuống dòng, gộp / tách khối, xoá vùng (không tốn token)">
+          className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50 max-md:!hidden`} title="Chỉnh tay bố cục trang này: kéo khối, đổi cỡ khung, cỡ chữ, căn lề, xuống dòng, gộp / tách khối, xoá vùng (không tốn token)">
           <Move className="w-3.5 h-3.5" /><span className="hidden xl:inline">Bố cục</span>
         </button>
       )}
@@ -935,7 +935,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm`}
         title={(rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch') + (watermarkOn ? ' · có dấu bản quyền MedTran (Level 1–3; Level 4 Chuyên gia không có dấu bản quyền)' : '')}>
         {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-        <span>{exporting && exportProgress ? `Đang xuất ${exportProgress.done}/${exportProgress.total}` : `PDF (${translatedCount})`}</span>
+        <span>{exporting && exportProgress ? `${exportProgress.done}/${exportProgress.total}` : <>PDF<span className="hidden sm:inline"> ({translatedCount})</span></>}</span>
       </button>
     </div>
   );
@@ -1324,7 +1324,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                 onContextMenu={e => e.preventDefault()}
                 className="block w-full h-full select-none" />
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 gap-3 p-6">
+              <div className="absolute inset-0 flex flex-col items-center justify-center max-md:justify-start max-md:pt-8 text-center text-slate-400 gap-3 p-6">
                 {busyHere || ((loadingCache || cloudLoading) && !current) ? (
                   <>
                     <Loader2 className="w-9 h-9 animate-spin text-indigo-400" />
@@ -1336,13 +1336,14 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   </>
                 ) : (
                   <>
-                    <LayoutTemplate className="w-11 h-11 opacity-20" />
+                    <LayoutTemplate className="w-11 h-11 opacity-20 max-md:w-8 max-md:h-8" />
                     <p className="text-sm font-medium">Trang {currentPage} chưa có bản dịch giữ định dạng.</p>
-                    <p className="text-xs max-w-xs">Bản dịch được vẽ lại trên chính bố cục trang gốc và có thể xuất thành PDF.</p>
+                    {/* v12.16: nút đặt ngay dưới tiêu đề, phía trên — không bị thanh nổi dưới cùng che trên điện thoại */}
                     <button onClick={() => runPages([currentPage])} disabled={running}
-                      className={`${iconBtn} h-9 px-4 text-xs bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm mt-1`}>
+                      className={`${iconBtn} !h-11 !px-6 !text-sm !rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm`}>
                       <Play className="w-4 h-4" /> Dịch trang này
                     </button>
+                    <p className="text-xs max-w-xs">Bản dịch được vẽ lại trên chính bố cục trang gốc và có thể xuất thành PDF.</p>
                   </>
                 )}
               </div>
