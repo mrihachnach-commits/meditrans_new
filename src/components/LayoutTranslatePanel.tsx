@@ -880,13 +880,13 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       ) : (
         <button onClick={() => runPages([currentPage])} disabled={loadingCache || cloudLoading || hasSaved}
           className={`${iconBtn} bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm`} title={`Dịch giữ định dạng trang ${currentPage}`}>
-          <Play className="w-3.5 h-3.5" /><span><span className="hidden sm:inline">Dịch </span>tr.{currentPage}</span>
+          <Play className="w-3.5 h-3.5" /><span><span className="hidden xl:inline">Dịch </span>tr.{currentPage}</span>
         </button>
       )}
       {hasSaved && !running && (
         <button onClick={openLayoutEditor}
-          className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50 max-md:!hidden`} title="Chỉnh tay bố cục trang này: kéo khối, đổi cỡ khung, cỡ chữ, căn lề, xuống dòng, gộp / tách khối, xoá vùng (không tốn token)">
-          <Move className="w-3.5 h-3.5" /><span className="hidden xl:inline">Bố cục</span>
+          className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50 max-2xl:!hidden`} title="Chỉnh tay bố cục trang này: kéo khối, đổi cỡ khung, cỡ chữ, căn lề, xuống dòng, gộp / tách khối, xoá vùng (không tốn token)">
+          <Move className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Bố cục</span>
         </button>
       )}
       {reviewProg ? (
@@ -897,7 +897,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       ) : (
         <button onClick={() => { setReviewSummary(null); setReviewDlg(true); }} disabled={running || !translator}
           className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50`} title="Kiểm duyệt bản dịch bằng AI: đạt thì duyệt, có lỗi thì tự sửa và kiểm lại (L2), học thuật ngữ đã sửa">
-          <ShieldCheck className="w-3.5 h-3.5" /><span className="hidden xl:inline">Kiểm duyệt</span>
+          <ShieldCheck className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Kiểm duyệt</span>
         </button>
       )}
       <button onClick={() => setShowRange(v => !v)} disabled={running}
@@ -908,7 +908,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       <button onClick={() => setAutoFollow(v => !v)}
         className={`${iconBtn} border ${autoFollow ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'border-slate-200 text-slate-400 hover:text-slate-600'}`}
         title={autoFollow ? `Đang bật: tự dịch trang đang xem và dịch trước ${lookAhead} trang tiếp theo (tốn thêm token)` : 'Tự dịch khi lật trang + dịch trước (đang tắt)'}>
-        <Repeat className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold hidden sm:inline">AUTO</span>
+        <Repeat className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold hidden 2xl:inline">AUTO</span>
       </button>
       {autoFollow && (
         <select value={lookAhead} onChange={e => setLookAhead(parseInt(e.target.value, 10))}
@@ -925,7 +925,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       </button>
       {effectiveUserLevel < 2 && (
         <span
-          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 hidden sm:inline-flex items-center gap-1"
+          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 hidden xl:inline-flex items-center gap-1"
           title={`Hạn mức Dịch giữ định dạng của Level 1: Tối đa ${dailyQuota.layoutLimit} trang/ngày (tự làm mới lúc 00:00)`}
         >
           <span>Còn {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} tr</span>
@@ -935,7 +935,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         className={`${iconBtn} bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm`}
         title={(rangeInput.trim() ? 'Xuất PDF các trang đã dịch trong khoảng đã nhập' : 'Xuất PDF tất cả trang đã dịch') + (watermarkOn ? ' · có dấu bản quyền MedTran (Level 1–3; Level 4 Chuyên gia không có dấu bản quyền)' : '')}>
         {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-        <span>{exporting && exportProgress ? `${exportProgress.done}/${exportProgress.total}` : <>PDF<span className="hidden sm:inline"> ({translatedCount})</span></>}</span>
+        <span>{exporting && exportProgress ? `${exportProgress.done}/${exportProgress.total}` : <>PDF<span className="hidden xl:inline"> ({translatedCount})</span></>}</span>
       </button>
     </div>
   );

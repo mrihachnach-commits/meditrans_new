@@ -660,8 +660,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     <div className="flex flex-col h-full bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-100">
       {/* Header */}
       {/* v10.6: điện thoại — tiêu đề + tab ở trên, thanh tìm/sắp xếp xuống hàng dưới (trước đây bóp tab, tràn thanh sắp xếp) */}
-      <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-white sticky top-0 z-10">
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+      <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white sticky top-0 z-10">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
           <div className="bg-indigo-600 p-2 sm:p-2.5 rounded-2xl shadow-lg shrink-0 self-start">
             <Folder className="text-white w-5 h-5 sm:w-6 sm:h-6" />
           </div>
@@ -707,7 +707,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap md:flex-nowrap md:justify-end">
+        <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:justify-end">
           <div className="relative hidden sm:block">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input 
@@ -766,7 +766,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
 
           {/* v12.10: nhóm Google Drive (lưu / mở tài liệu đã lưu) tách khỏi nút dịch ngay để không nhầm */}
           <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden" role="group" aria-label="Google Drive">
-            <label className="h-10 px-3 flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer text-xs font-medium" title="Lưu PDF vào thư mục MedTran trên Google Drive của bạn để mở lại trên máy khác, chia sẻ cho đồng nghiệp. Lần đầu sẽ hỏi quyền Drive.">
+            <label className="h-10 px-3 flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer text-xs font-medium whitespace-nowrap" title="Lưu PDF vào thư mục MedTran trên Google Drive của bạn để mở lại trên máy khác, chia sẻ cho đồng nghiệp. Lần đầu sẽ hỏi quyền Drive.">
               <CloudUpload className="w-4 h-4 text-indigo-600" />
               <span>Lưu lên Drive</span>
               <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
@@ -774,7 +774,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             {onOpenGoogleDrive && (
               <button
                 onClick={onOpenGoogleDrive}
-                className="h-10 px-3 flex items-center gap-1.5 border-l border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium"
+                className="h-10 px-3 flex items-center gap-1.5 border-l border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium whitespace-nowrap"
                 title="Mở tài liệu đã có trên Google Drive"
               >
                 <HardDrive className="w-4 h-4 text-slate-500" />
@@ -783,7 +783,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             )}
           </div>
 
-          <label className="order-first md:order-none w-full sm:w-auto justify-center h-11 sm:h-10 px-4 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-lg cursor-pointer flex items-center gap-2 text-sm font-medium" title="Mở tệp PDF trên máy để dịch ngay. Không tải lên web hay Google Drive.">
+          <label className="order-first lg:order-none w-full sm:w-auto justify-center h-11 sm:h-10 px-4 whitespace-nowrap bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-lg cursor-pointer flex items-center gap-2 text-sm font-medium" title="Mở tệp PDF trên máy để dịch ngay. Không tải lên web hay Google Drive.">
             <FileUp className="w-4 h-4" />
             <span>Mở PDF để dịch</span>
             <input type="file" className="hidden" accept=".pdf" onChange={handleLocalOpen} />

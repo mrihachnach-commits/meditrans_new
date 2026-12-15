@@ -35,11 +35,11 @@ MedTran dùng **key Google Gemini của chính bạn** để dịch. Key miễn 
 2. Bấm **Thêm Key mới**, đặt tên gợi nhớ (ví dụ "Gemini Free 1") và dán key bắt đầu bằng `AIza…`.
 3. Bấm **Dịch thử 1 đoạn** để kiểm tra, rồi **Lưu vào Vault**.
 
-![Hộp thoại Quản lý API Keys đang mở ô thêm key mới](/huong-dan/anh/02-them-key.webp?v=12164 "Ô thêm key mới: tên gợi nhớ, dán key, dịch thử rồi lưu.")
+![Hộp thoại Quản lý API Keys đang mở ô thêm key mới](/huong-dan/anh/02-them-key.webp?v=12165 "Ô thêm key mới: tên gợi nhớ, dán key, dịch thử rồi lưu.")
 
 Khi key đã lưu, thẻ key hiện nhãn **Hoạt động** và **Ưu tiên**. Ô xanh phía trên cho biết hạn mức còn lại trong ngày.
 
-![Danh sách key với một key Gemini Free đang hoạt động](/huong-dan/anh/03-key-san-sang.webp?v=12164 "Key đã sẵn sàng. Level 1 và Level 2 dùng được 1 key Gemini miễn phí.")
+![Danh sách key với một key Gemini Free đang hoạt động](/huong-dan/anh/03-key-san-sang.webp?v=12165 "Key đã sẵn sàng. Level 1 và Level 2 dùng được 1 key Gemini miễn phí.")
 
 > **Mẹo:** key chỉ hiện 4 ký tự cuối, được lưu trong tài khoản của bạn và không bao giờ hiển thị cho người khác. Muốn đổi key, xoá key cũ rồi thêm key mới.
 
@@ -54,7 +54,7 @@ Sau khi đăng nhập, bạn vào màn hình **Quản lý tài liệu**. Từ đ
 - **Tìm kiếm** theo tên, **sắp xếp** theo tên, thời gian hoặc dung lượng.
 - Xem tài liệu người khác chia sẻ trong thẻ **Được chia sẻ**.
 
-![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp?v=12164 "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
+![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp?v=12165 "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
 
 Bấm nút **⋮** ở góc mỗi tệp để mở menu: **Dịch toàn bộ**, **Chia sẻ**, **Di chuyển**, **Đổi tên**, **Xoá**.
 
@@ -68,7 +68,7 @@ Bấm nút **⋮** ở góc mỗi tệp để mở menu: **Dịch toàn bộ**, 
 
 Bấm vào một tệp (hoặc **Mở PDF để dịch**) để mở. PDF gốc hiện bên trái với thanh lật trang, phóng to, thu nhỏ và vừa khít chiều rộng. Trên máy tính, **bảng dịch** tự mở bên phải; biểu tượng **文A** trên thanh trên cùng dùng để ẩn / hiện bảng dịch.
 
-![Tài liệu PDF đang mở, bảng dịch bên phải với hàng 4 chế độ](/huong-dan/anh/07-mo-pdf.webp?v=12164 "PDF gốc bên trái, bảng dịch bên phải. Hàng chế độ: Dịch thường, Giữ định dạng, Dịch toàn bộ, Tóm tắt.")
+![Tài liệu PDF đang mở, bảng dịch bên phải với hàng 4 chế độ](/huong-dan/anh/07-mo-pdf.webp?v=12165 "PDF gốc bên trái, bảng dịch bên phải. Hàng chế độ: Dịch thường, Giữ định dạng, Dịch toàn bộ, Tóm tắt.")
 
 Đầu bảng dịch là **hàng chế độ**, xếp theo thứ tự:
 
@@ -86,7 +86,7 @@ Bấm vào một tệp (hoặc **Mở PDF để dịch**) để mở. PDF gốc 
   - **Dịch toàn bộ giữ định dạng**: xem mục 7.
 - Ô **Tự lập bảng thuật ngữ riêng cho tài liệu** giúp cùng một thuật ngữ được dịch giống nhau ở mọi trang.
 
-![Bảng chọn Dịch toàn bộ tài liệu với ba chế độ và hạn mức Level 1](/huong-dan/anh/08-dich-toan-bo.webp?v=12164 "Dịch toàn bộ: chọn chế độ, xem hạn mức còn lại.")
+![Bảng chọn Dịch toàn bộ tài liệu với ba chế độ và hạn mức Level 1](/huong-dan/anh/08-dich-toan-bo.webp?v=12165 "Dịch toàn bộ: chọn chế độ, xem hạn mức còn lại.")
 
 Nút **Auto** bật **tự dịch khi lật trang**: sang trang nào, trang đó được dịch sẵn.
 
@@ -94,9 +94,9 @@ Nút **Auto** bật **tự dịch khi lật trang**: sang trang nào, trang đó
 
 Bản dịch hiện ngay khi AI trả về, ngay cạnh trang gốc. Số liệu, thuật ngữ quan trọng được in đậm, bảng biểu được dựng lại thành bảng.
 
-![Trang gốc tiếng Anh bên trái và bản dịch tiếng Việt bên phải](/huong-dan/anh/09-ban-dich-song-song.webp?v=12164 "Đọc song song: trang gốc bên trái, bản dịch bên phải.")
+![Trang gốc tiếng Anh bên trái và bản dịch tiếng Việt bên phải](/huong-dan/anh/09-ban-dich-song-song.webp?v=12165 "Đọc song song: trang gốc bên trái, bản dịch bên phải.")
 
-![Bảng TI-RADS trong bản dịch được dựng lại thành bảng tiếng Việt](/huong-dan/anh/09b-bang-trang-2.webp?v=12164 "Bảng trong tài liệu gốc được dịch thành bảng thật, dễ sao chép.")
+![Bảng TI-RADS trong bản dịch được dựng lại thành bảng tiếng Việt](/huong-dan/anh/09b-bang-trang-2.webp?v=12165 "Bảng trong tài liệu gốc được dịch thành bảng thật, dễ sao chép.")
 
 Dùng nút **A− / A+** để đổi cỡ chữ bản dịch. Bấm **Tải Word** để tải toàn bộ bản dịch dạng `.docx`, giữ tiêu đề, danh sách và bảng.
 
@@ -108,7 +108,7 @@ Thẻ **Giữ định dạng** viết bản dịch tiếng Việt đè lên đú
 2. Bấm **Dịch tr.N** (trang đang xem) hoặc **Dịch toàn bộ → Dịch toàn bộ giữ định dạng**.
 3. Bấm nút **xuất PDF** để tải tất cả các trang đã dịch về máy.
 
-![Trang dịch giữ định dạng có dấu bản quyền MedTran](/huong-dan/anh/10-giu-dinh-dang.webp?v=12164 "Dịch giữ định dạng: bố cục giống hệt trang gốc. Logo mờ ở giữa trang là dấu bản quyền.")
+![Trang dịch giữ định dạng có dấu bản quyền MedTran](/huong-dan/anh/10-giu-dinh-dang.webp?v=12165 "Dịch giữ định dạng: bố cục giống hệt trang gốc. Logo mờ ở giữa trang là dấu bản quyền.")
 
 > **Dấu bản quyền:** với Level 1, 2 và 3, mỗi trang giữ định dạng có logo MedTran rất mờ ở giữa trang (nằm dưới chữ, không che số liệu) và dòng chân trang “Bản dịch tạo bằng MedTran · www.medtran.top · Chỉ dùng cho mục đích cá nhân”. Bản dịch chỉ dùng cho học tập, nghiên cứu cá nhân; không in ấn hay bán lại khi chưa có phép của chủ sở hữu tài liệu gốc.
 
@@ -118,7 +118,7 @@ Các nút **Bố cục** và **Kiểm duyệt** dùng để chỉnh vị trí kh
 
 Bấm **Tóm tắt** (mục cuối trên hàng chế độ) và chọn một trong ba cách: **tóm tắt trang hiện tại**, **tóm tắt khoảng trang tuỳ chọn** hoặc **tóm tắt toàn bộ tài liệu**. Tóm tắt dựa trên các trang đã dịch, nên hãy dịch trước.
 
-![Bản tóm tắt tiếng Việt có ý chính và bảng](/huong-dan/anh/11b-tom-tat.webp?v=12164 "Bản tóm tắt: chủ đề, ý chính, bảng số liệu quan trọng và kết luận.")
+![Bản tóm tắt tiếng Việt có ý chính và bảng](/huong-dan/anh/11b-tom-tat.webp?v=12165 "Bản tóm tắt: chủ đề, ý chính, bảng số liệu quan trọng và kết luận.")
 
 ## 9. Thuật ngữ
 
@@ -137,7 +137,7 @@ Bấm biểu tượng **bánh răng** để mở Cài đặt. Cài đặt có b�
 - **Hiển thị**: cỡ chữ và kiểu dấu thanh của bản dịch.
 - **Tài khoản**: Level hiện tại, hạn mức còn lại hôm nay, lưu trữ online và nút **Đăng xuất**.
 
-![Thẻ Dịch trong Cài đặt: chế độ dịch, số luồng, key](/huong-dan/anh/12-cai-dat-dich.webp?v=12164 "Cài đặt → Dịch.")
+![Thẻ Dịch trong Cài đặt: chế độ dịch, số luồng, key](/huong-dan/anh/12-cai-dat-dich.webp?v=12165 "Cài đặt → Dịch.")
 
 ![Thẻ Tài khoản: Level, hạn mức hôm nay và lưu trữ online](/huong-dan/anh/15-tai-khoan.webp "Cài đặt → Tài khoản: hạn mức dịch thường, giữ định dạng, tóm tắt còn lại.")
 
@@ -145,11 +145,11 @@ Bấm biểu tượng **bánh răng** để mở Cài đặt. Cài đặt có b�
 
 Bản dịch luôn được lưu trên máy bạn. Tệp mở bằng **Mở PDF để dịch** có nhãn **Chưa lưu** ở góc trái thanh trên trang PDF. Để mở lại ở máy khác, bấm **Lưu lên Drive** ngay cạnh nhãn đó và chọn thư mục. Tài khoản chưa mua gói Lưu trữ được **lưu thử 5 trang bản dịch online**.
 
-![Hộp thoại Lưu lên Google Drive: chọn thư mục](/huong-dan/anh/19-luu-dam-may.webp?v=12164 "Lưu lên Drive: chọn thư mục lưu tài liệu.")
+![Hộp thoại Lưu lên Google Drive: chọn thư mục](/huong-dan/anh/19-luu-dam-may.webp?v=12165 "Lưu lên Drive: chọn thư mục lưu tài liệu.")
 
 Đăng nhập **không** xin quyền Google Drive. MedTran chỉ hỏi khi bạn bấm **Lưu lên Drive**, **Mở từ Drive** hoặc chia sẻ tài liệu đã lưu. Tệp nằm trong thư mục "MedTran" trên Drive của chính bạn. Đang mở một tệp chưa lưu, bấm **Lưu lên Drive** ở thanh trên trang PDF (cạnh nhãn **Chưa lưu**).
 
-![Hộp thoại Google Drive với nút Kết nối và cấp quyền](/huong-dan/anh/18-google-drive.webp?v=12164 "Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.")
+![Hộp thoại Google Drive với nút Kết nối và cấp quyền](/huong-dan/anh/18-google-drive.webp?v=12165 "Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.")
 
 ## 12. Thông báo
 
@@ -167,7 +167,7 @@ MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), khôn
 2. Bấm **ảnh đại diện** ở góc phải trên → **Quản lý API Key**.
 3. Bấm **Thêm Key mới**, dán key Gemini bắt đầu bằng `AIza…`, bấm **Dịch thử 1 đoạn** rồi lưu.
 
-![Màn hình đăng nhập MedTran trên điện thoại](/huong-dan/anh/28-dt-dang-nhap.webp "Đăng nhập") ![Bảng tài khoản trên điện thoại với mục Quản lý API Key](/huong-dan/anh/29-dt-menu-tai-khoan.webp "Ảnh đại diện → Quản lý API Key") ![Hộp Quản lý API Keys trên điện thoại](/huong-dan/anh/30-dt-them-key.webp?v=12164 "Thêm Key mới")
+![Màn hình đăng nhập MedTran trên điện thoại](/huong-dan/anh/28-dt-dang-nhap.webp "Đăng nhập") ![Bảng tài khoản trên điện thoại với mục Quản lý API Key](/huong-dan/anh/29-dt-menu-tai-khoan.webp "Ảnh đại diện → Quản lý API Key") ![Hộp Quản lý API Keys trên điện thoại](/huong-dan/anh/30-dt-them-key.webp?v=12165 "Thêm Key mới")
 
 > **Mẹo:** lấy key ngay trên điện thoại tại Google AI Studio, bấm giữ để sao chép rồi dán vào MedTran. Xem bài [Lấy API key Google Gemini miễn phí](/bai-viet/lay-api-key-google-gemini-mien-phi/).
 
@@ -179,7 +179,7 @@ MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), khôn
 - Nút **Lưu lên Drive**: lưu PDF vào Google Drive của bạn để mở lại trên máy khác (lần đầu sẽ hỏi quyền Drive).
 - Nút **ổ đĩa** cạnh đó: mở PDF đã lưu trên Google Drive.
 
-![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp?v=12164 "Nút xanh Mở PDF để dịch, bên dưới là Lưu lên Drive và mở từ Drive") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp?v=12164 "PDF vừa mở")
+![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp?v=12165 "Nút xanh Mở PDF để dịch, bên dưới là Lưu lên Drive và mở từ Drive") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp?v=12165 "PDF vừa mở")
 
 ### Dịch trên điện thoại
 
@@ -192,7 +192,7 @@ Thanh dưới cùng là nơi điều khiển chính:
 
 Ở chế độ **Đôi** hoặc **Dịch**, đầu khung bản dịch có **hàng chế độ** chỉ một dòng: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**. Nút **thanh trượt** ở cuối hàng mở thêm các nút của chế độ đang chọn (dịch chuyên sâu, tải Word, cỡ chữ, tự dịch khi lật trang, xuất PDF…); bấm lại để ẩn, nhường chỗ cho bản dịch.
 
-![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp?v=12164 "✦ hoặc Dịch toàn bộ: chọn cách dịch cả tệp") ![Chế độ Đôi trên điện thoại](/huong-dan/anh/26-dt-song-song.webp?v=12164 "Chế độ Đôi: gốc trên, bản dịch dưới") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp?v=12164 "Chế độ Dịch: chỉ bản dịch")
+![Bảng Dịch toàn bộ trên điện thoại](/huong-dan/anh/24-dt-dich-toan-bo.webp?v=12165 "✦ hoặc Dịch toàn bộ: chọn cách dịch cả tệp") ![Chế độ Đôi trên điện thoại](/huong-dan/anh/26-dt-song-song.webp?v=12165 "Chế độ Đôi: gốc trên, bản dịch dưới") ![Bản dịch toàn màn hình trên điện thoại](/huong-dan/anh/25-dt-ban-dich.webp?v=12165 "Chế độ Dịch: chỉ bản dịch")
 
 ### Dịch giữ định dạng và tải PDF trên điện thoại
 
@@ -201,13 +201,13 @@ Thanh dưới cùng là nơi điều khiển chính:
 3. Bấm **Dịch trang này** (hoặc **✦ → Dịch toàn bộ giữ định dạng** cho cả tệp).
 4. Bấm nút **thanh trượt** ở cuối hàng chế độ, rồi bấm nút xanh lá **PDF** để tải bản dịch giữ bố cục về máy.
 
-![Chế độ Giữ định dạng trên điện thoại với nút Dịch trang này](/huong-dan/anh/31-dt-giu-dinh-dang.webp?v=12164 "Giữ định dạng → Dịch trang này") ![Trang dịch giữ định dạng trên điện thoại](/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp?v=12164 "Trang đã dịch, giữ bố cục") ![Nút thanh trượt và nút PDF trên điện thoại](/huong-dan/anh/33-dt-xuat-pdf.webp?v=12164 "Bấm nút thanh trượt, rồi bấm PDF")
+![Chế độ Giữ định dạng trên điện thoại với nút Dịch trang này](/huong-dan/anh/31-dt-giu-dinh-dang.webp?v=12165 "Giữ định dạng → Dịch trang này") ![Trang dịch giữ định dạng trên điện thoại](/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp?v=12165 "Trang đã dịch, giữ bố cục") ![Nút thanh trượt và nút PDF trên điện thoại](/huong-dan/anh/33-dt-xuat-pdf.webp?v=12165 "Bấm nút thanh trượt, rồi bấm PDF")
 
 ### Tài khoản và đăng xuất
 
 Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang mở tài liệu) để xem hạn mức hôm nay, Thông báo, Cài đặt, API Key, Google Drive, **Hỏi MedTran**, **Góp ý** và **Đăng xuất**. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.
 
-![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp?v=12164 "Tài khoản")
+![Bảng Tài khoản trên điện thoại](/huong-dan/anh/27-dt-tai-khoan.webp?v=12165 "Tài khoản")
 
 ## 14. Nâng cấp lên Level 2
 
@@ -217,7 +217,7 @@ Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại di
 
 Sau khi lên Level 2, ô trong **Quản lý API Keys** đổi thành "không giới hạn lượt dịch mỗi ngày".
 
-![Quản lý API Keys của tài khoản Level 2](/huong-dan/anh/20-level2-key.webp?v=12164 "Level 2: không giới hạn lượt dịch, vẫn 1 key Gemini.")
+![Quản lý API Keys của tài khoản Level 2](/huong-dan/anh/20-level2-key.webp?v=12165 "Level 2: không giới hạn lượt dịch, vẫn 1 key Gemini.")
 
 ## Câu hỏi thường gặp
 

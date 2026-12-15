@@ -98,7 +98,7 @@
 }
 
 .pdf-container canvas {
-  @apply shadow-2xl rounded-lg border border-slate-200 bg-white min-h-[500px] block;
+  @apply shadow-2xl rounded-lg border border-slate-200 bg-white block;
 }
 
 .markdown-body {
@@ -283,8 +283,14 @@
 }
 
 /* v12.16: điện thoại — thanh công cụ khung dịch thu gọn: chỉ còn 3 chế độ + nút Công cụ (.mt-keep) */
-@media (max-width: 767.98px) {
-  .mt-collapsed > :not(.max-md\:contents):not(.mt-keep),
-  .mt-collapsed > .max-md\:contents > :not(.max-md\:contents):not(.mt-keep),
-  .mt-collapsed > .max-md\:contents > .max-md\:contents > :not(.mt-keep) { display: none !important; }
+@media (max-width: 1279.98px) {
+  .mt-collapsed > :not(.max-xl\:contents):not(.mt-keep),
+  .mt-collapsed > .max-xl\:contents > :not(.max-xl\:contents):not(.mt-keep),
+  .mt-collapsed > .max-xl\:contents > .max-xl\:contents > :not(.mt-keep) { display: none !important; }
+}
+
+/* v12.16.4: máy tính bảng — thanh công cụ PDF & khung dịch giữ đúng kích thước như trên máy tính
+   (quy tắc chạm tối thiểu 36px làm các nút cao thấp không đều, lệch hàng) */
+@media (pointer: coarse) and (min-width: 768px) {
+  .tbar button, .tbar [role="button"], .tbar select, .tbar input { min-height: 0 !important; min-width: 0 !important; }
 }
