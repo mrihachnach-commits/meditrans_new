@@ -88,7 +88,7 @@
     ".launch{position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border:0;border-radius:26px;background:#2642a8;color:#fff;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 12px 32px -8px rgba(23,32,51,.45);transition:background-color .15s,transform .15s}",
     ".launch:hover{background:#1d3590}.launch:active{transform:scale(.97)}.launch:focus-visible{outline:3px solid #6cc4ee;outline-offset:2px}",
     ".launch svg{width:22px;height:22px;flex:none}",
-    ".panel{position:fixed;right:20px;bottom:20px;z-index:2147483001;width:380px;height:min(600px,calc(100vh - 40px));display:flex;flex-direction:column;background:#fff;border:1px solid #dde5ef;border-radius:20px;box-shadow:0 24px 60px -20px rgba(23,32,51,.35);overflow:hidden;opacity:0;transform:translateY(8px);transition:opacity .16s,transform .16s;pointer-events:none}",
+    ".panel{position:fixed;right:20px;bottom:20px;z-index:2147483001;width:380px;height:min(600px,calc(100vh - 40px));height:min(600px,calc(100dvh - 40px));display:flex;flex-direction:column;background:#fff;border:1px solid #dde5ef;border-radius:20px;box-shadow:0 24px 60px -20px rgba(23,32,51,.35);overflow:hidden;opacity:0;transform:translateY(8px);transition:opacity .16s,transform .16s;pointer-events:none}",
     ".panel.on{opacity:1;transform:none;pointer-events:auto}",
     ".head{display:flex;align-items:center;gap:10px;padding:14px 14px 12px 16px;border-bottom:1px solid #e8edf4;background:#f5f8fc}",
     ".head img{width:30px;height:30px;flex:none}",
@@ -188,7 +188,9 @@
 
   function syncLauncher() {
     if (!els.launch) return;
-    els.launch.hidden = !(launcherWanted && cfg && cfg.enabled && !opened);
+    // v12.5.4: ẩn nút tròn khi trang đang mở một cửa sổ (role=dialog, aria-modal) để không che nút trong cửa sổ
+    var modalOpen = !!document.querySelector('[aria-modal="true"], .fixed.inset-0[class*="bg-slate-900/"], .fixed.inset-0.flex.justify-center');
+    els.launch.hidden = !(launcherWanted && cfg && cfg.enabled && !opened && !modalOpen);
     // trang chủ trên điện thoại có thanh "Mở ứng dụng" cố định ở đáy → đặt nút trợ lý lên trên thanh đó
     var sticky = document.querySelector(".sticky-app");
     if (sticky && getComputedStyle(sticky).display !== "none") els.launch.style.bottom = "80px";
@@ -349,6 +351,15 @@
     isEnabled: function () { return !!(cfg && cfg.enabled); },
     isFeedbackEnabled: function () { return !!(cfg && cfg.feedback); }
   };
+
+  // Theo dõi cửa sổ mở / đóng trong trang để ẩn / hiện nút tròn
+  var modalTick = 0;
+  try {
+    new MutationObserver(function () {
+      if (modalTick) return;
+      modalTick = requestAnimationFrame(function () { modalTick = 0; syncLauncher(); });
+    }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+  } catch (e) { /* */ }
 
   document.addEventListener("click", function (e) {
     var f = e.target && e.target.closest ? e.target.closest("[data-medtran-feedback]") : null;

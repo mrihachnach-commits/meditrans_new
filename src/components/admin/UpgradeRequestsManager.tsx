@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
-import { CreditCard, Check, X, Loader2, RefreshCw, Clock } from 'lucide-react';
+import { Check, X, Loader2, RefreshCw, Clock } from 'lucide-react';
 import { db } from '../../firebase';
 import { clearUserPermissionCache } from '../../services/translationStore';
 
@@ -68,7 +68,7 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
     <div className="space-y-4 max-w-4xl">
       <div>
         <h3 className="text-base font-semibold text-slate-900">Yêu cầu nâng hạng</h3>
-        <p className="mt-1 text-xs text-slate-500">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>
+        <p className="mt-1 text-xs text-slate-500 hidden sm:block">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {([['pending', `Chờ duyệt (${pendingCount})`], ['all', 'Tất cả']] as const).map(([k, l]) => (
@@ -87,30 +87,35 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
           const st = STATUS[r.status] || STATUS.pending;
           return (
             <li key={r.id} className={`rounded-2xl border bg-white p-4 ${r.status === 'pending' ? 'border-amber-200' : 'border-slate-200'}`}>
-              <div className="flex flex-wrap items-start gap-3">
-                <span className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><CreditCard className="w-4 h-4" /></span>
+              <div className="flex flex-col sm:flex-row sm:items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900 break-all">{r.email}</span>
-                    {r.name && <span className="text-xs text-slate-500">{r.name}</span>}
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${st.cls}`}>{st.label}</span>
-                    {r.mode && r.mode !== 'transfer' && <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 text-sky-800 px-2 py-0.5 text-[11px] font-medium">{r.mode === 'demo' ? 'Chạy thử · chưa chuyển khoản' : 'Chưa có số tài khoản · chưa chuyển khoản'}</span>}
+                    {r.mode && r.mode !== 'transfer' && <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 text-sky-800 px-2 py-0.5 text-[11px] font-medium">{r.mode === 'demo' ? 'Chạy thử · chưa chuyển khoản' : 'Chưa chuyển khoản'}</span>}
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500"><Clock className="w-3 h-3" />{fmt(r.updatedAt || r.createdAt)}</span>
                   </div>
-                  <p className="mt-1 text-sm text-slate-700">Level {r.currentLevel} → <b>{PKG[r.pkg] || r.pkg}</b>, {PERIOD[r.period] || r.period} · {r.mode && r.mode !== 'transfer' ? 'giá gói ' : ''}<b className="tabular-nums">{vnd(r.amount)}</b>{r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%, giá gốc {vnd(r.listAmount)})</span> : null}</p>
-                  {r.memo && <p className="mt-1 text-xs text-slate-600">Nội dung CK: <span className="font-mono select-all">{r.memo}</span></p>}
-                  {r.note && <p className="mt-1 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
-                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500"><Clock className="w-3 h-3" />{fmt(r.updatedAt || r.createdAt)}{r.decidedBy ? ` · xử lý bởi ${r.decidedBy}` : ''}</p>
+                  <p className="mt-2 text-[15px] font-semibold text-slate-900 break-all" x-apple-data-detectors="false">{r.email}</p>
+                  {r.name && <p className="text-xs text-slate-500">{r.name}</p>}
+                  <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                    <span className="text-slate-500">Level {r.currentLevel} →</span> <b className="text-slate-900">{PKG[r.pkg] || r.pkg}</b>
+                    <span className="text-slate-500"> · {PERIOD[r.period] || r.period} · </span>
+                    <b className="tabular-nums text-slate-900">{vnd(r.amount)}</b>
+                    {r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%)</span> : null}
+                  </div>
+                  {r.memo && <p className="mt-1.5 text-xs text-slate-600">Nội dung CK: <span className="font-mono select-all break-all">{r.memo}</span></p>}
+                  {r.note && <p className="mt-1.5 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
+                  {r.decidedBy && <p className="mt-1.5 text-[11px] text-slate-500">Xử lý bởi {r.decidedBy}</p>}
                   {r.status === 'approved' && r.resultSummary && <p className="mt-1 text-xs text-emerald-700">{r.resultSummary}</p>}
                   {r.status === 'rejected' && r.reason && <p className="mt-1 text-xs text-slate-600">Lý do từ chối: {r.reason}</p>}
                 </div>
                 {r.status === 'pending' && (
-                  <div className="flex gap-2 shrink-0">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-col gap-2 sm:w-32 shrink-0">
                     <button type="button" disabled={busy === r.id} onClick={() => decide(r, 'approve')}
-                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold">
-                      {busy === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Duyệt
+                      className="h-11 sm:h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold">
+                      {busy === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}Duyệt
                     </button>
                     <button type="button" disabled={busy === r.id} onClick={() => { setRejecting(rejecting === r.id ? null : r.id); setReason(''); }}
-                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"><X className="w-3.5 h-3.5" />Từ chối</button>
+                      className="h-11 sm:h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"><X className="w-4 h-4" />Từ chối</button>
                   </div>
                 )}
               </div>

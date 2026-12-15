@@ -3,7 +3,7 @@ import { getSiteStore, type SiteStore } from "./_siteStore.js";
 import { getAdminApp, getAdminFirestore, firebaseConfig } from "../lib/firebaseAdmin.js";
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, activeAnnouncements } from "../src/services/appSettings.js";
 import { launchGiftHandler } from "../lib/launchGift.js";
-import { signupNotifyHandler, upgradeRequestHandler, dailySummaryHandler } from "../lib/notify/events.js";
+import { signupNotifyHandler, upgradeRequestHandler, dailySummaryHandler, telegramWebhookHandler } from "../lib/notify/events.js";
 import { notify, tgEsc, vnTime } from "../lib/notify/telegram.js";
 import { requireAdminDb } from "./_utils.js";
 
@@ -94,6 +94,9 @@ export default async function handler(req: any, res: any) {
   }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
+  }
+  if (String(req.query?.tg || "") === "webhook") {
+    return telegramWebhookHandler(req, res);
   }
   if (req.method === "GET" && String(req.query?.daily || "") === "1") {
     return dailySummaryHandler(req, res);

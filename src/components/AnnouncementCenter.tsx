@@ -126,7 +126,7 @@ export const AnnouncementModal: React.FC<{
     <div className="fixed inset-0 z-[160] flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"
       role="presentation" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="ann-title"
-        className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[88vh]">
+        className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[88dvh]">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <h2 id="ann-title" className="text-base font-semibold text-slate-900 inline-flex items-center gap-2">
             <Megaphone className="w-4 h-4 text-indigo-600" />Thông báo

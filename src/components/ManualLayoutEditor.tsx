@@ -554,7 +554,7 @@ export const ManualLayoutEditor: React.FC<Props> = ({ pdfDoc, page, pairs: initi
         </div>
 
         {/* bảng thuộc tính */}
-        <div className="md:w-80 w-full md:h-auto max-h-[45vh] md:max-h-none overflow-y-auto bg-white border-t md:border-t-0 md:border-l border-slate-200 p-3 text-xs space-y-3">
+        <div className="md:w-80 w-full md:h-auto max-h-[45dvh] md:max-h-none overflow-y-auto bg-white border-t md:border-t-0 md:border-l border-slate-200 p-3 text-xs space-y-3">
           {!sel && (
             <div className="text-slate-500 space-y-2 leading-relaxed">
               <p><b>Bấm vào một khối</b> trên trang để chọn. Kéo để di chuyển, kéo các ô vuông ở cạnh / góc để đổi cỡ khung.</p>

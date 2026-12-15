@@ -9,7 +9,7 @@ import { Send, Loader2, CheckCircle2, AlertTriangle, Link2, Unlink, BellRing } f
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 type Status = {
   tokenSet: boolean; bot: { username: string; name: string } | null; connected: boolean; chatTitle: string; chatHint: string;
-  events: Record<string, boolean>; connectedAt: string | null; cronSet: boolean;
+  events: Record<string, boolean>; connectedAt: string | null; cronSet: boolean; webhook?: boolean;
 };
 const EVENTS: Array<[string, string, string]> = [
   ['signup', 'Tài khoản mới', 'Ai vừa đăng nhập lần đầu'],
@@ -68,7 +68,9 @@ export const TelegramManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             ? <>Máy chủ đã có mã bot{st.bot?.username ? <> của <b>@{st.bot.username}</b></> : ''}.</>
             : <>Trong Telegram, mở <b>@BotFather</b> → gõ <code>/newbot</code> → đặt tên và tên đăng nhập (kết thúc bằng <code>bot</code>). BotFather gửi một mã dạng <code>123456789:AA…</code>. Vào Vercel → Project → Settings → Environment Variables, thêm <code>TELEGRAM_BOT_TOKEN</code> = mã đó, rồi <b>Redeploy</b>. Không dán mã vào đây hay gửi cho ai.</>)}
           {step(2, st.connected, 'Nhắn cho bot rồi bấm Kết nối', st.connected
-            ? <>Đang gửi tới <b>{st.chatTitle || 'Telegram'}</b> <span className="text-slate-400">({st.chatHint})</span>.</>
+            ? <>Đang gửi tới <b>{st.chatTitle || 'Telegram'}</b> <span className="text-slate-400">({st.chatHint})</span>. {st.webhook
+                ? <span className="text-emerald-700">Duyệt / từ chối nâng hạng bấm được ngay trên Telegram.</span>
+                : <span className="text-amber-700">Bấm <b>Kết nối lại</b> để bật nút Duyệt / Từ chối ngay trên Telegram.</span>}</>
             : <>Mở bot{st.bot?.username ? <> <a className="text-indigo-700 underline" href={`https://t.me/${st.bot.username}`} target="_blank" rel="noopener noreferrer">@{st.bot.username}</a></> : ''} trong Telegram, bấm <b>Start</b>, rồi bấm nút bên dưới. MedTran gửi một tin xác nhận.</>)}
           {step(3, st.cronSet, 'Bật tổng kết cuối ngày (không bắt buộc)', st.cronSet
             ? <>Đã có <code>CRON_SECRET</code>; Vercel gửi tổng kết khoảng 21:00 mỗi ngày.</>

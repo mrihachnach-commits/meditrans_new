@@ -12,6 +12,9 @@ export interface NotifyConfig {
   events: Record<NotifyEvent, boolean>;
   connectedAt?: string;
   connectedBy?: string;
+  /** Telegram user id được bấm Duyệt / Từ chối (người đã nhắn để kết nối) */
+  approverIds: string[];
+  webhook: boolean;
 }
 export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = { signup: true, upgrade: true, contact: true, feedback: true, daily: true };
 export const APP_URL = (process.env.APP_BASE_URL || "https://www.medtran.top").replace(/\/+$/, "");
@@ -34,6 +37,8 @@ export function normalizeNotify(raw: any): NotifyConfig {
     events,
     connectedAt: raw?.connectedAt ? String(raw.connectedAt) : undefined,
     connectedBy: raw?.connectedBy ? String(raw.connectedBy) : undefined,
+    approverIds: Array.isArray(raw?.approverIds) ? raw.approverIds.map(String).filter((x: string) => /^\d{3,20}$/.test(x)).slice(0, 10) : [],
+    webhook: raw?.webhook === true,
   };
 }
 
@@ -67,12 +72,12 @@ async function tgCall(method: string, body: any, timeoutMs = 5000): Promise<any>
 export type TgButton = { text: string; url: string };
 
 /** Gửi một tin vào cuộc trò chuyện đã kết nối. Trả true nếu gửi được. Không bao giờ ném lỗi. */
-export async function notify(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = []): Promise<boolean> {
+export async function notify(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = [], skipChatId?: string, callbacks?: TgCallbackButton[]): Promise<boolean> {
   try {
     if (!telegramTokenSet()) return false;
     const cfg = await loadNotifyConfig(db);
-    if (!cfg.chatId || !cfg.events[event]) return false;
-    await sendTo(cfg.chatId, html, buttons);
+    if (!cfg.chatId || !cfg.events[event] || (skipChatId && skipChatId === cfg.chatId)) return false;
+    await sendTo(cfg.chatId, html, buttons, cfg.webhook ? callbacks : []); // nút Duyệt chỉ hiện khi webhook đã bật
     return true;
   } catch (e: any) {
     console.warn(`[notify:${event}]`, hideToken(String(e?.message || e)));
@@ -80,25 +85,54 @@ export async function notify(db: any, event: NotifyEvent, html: string, buttons:
   }
 }
 
-export async function sendTo(chatId: string, html: string, buttons: TgButton[] = []) {
+export type TgCallbackButton = { text: string; data: string };
+type CbRows = TgCallbackButton[] | TgCallbackButton[][];
+const keyboard = (buttons: TgButton[] = [], callbacks: CbRows = []) => {
+  const rows: any[] = [];
+  const cbRows: TgCallbackButton[][] = callbacks.length && Array.isArray(callbacks[0]) ? (callbacks as TgCallbackButton[][]) : callbacks.length ? [callbacks as TgCallbackButton[]] : [];
+  cbRows.forEach(r => rows.push(r.map(c => ({ text: c.text, callback_data: c.data.slice(0, 64) }))));
+  if (buttons.length) rows.push(buttons.map(b => ({ text: b.text, url: b.url })));
+  return rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
+};
+
+export async function sendTo(chatId: string, html: string, buttons: TgButton[] = [], callbacks: CbRows = []) {
   return tgCall("sendMessage", {
     chat_id: chatId,
     text: html.slice(0, 4000),
     parse_mode: "HTML",
     disable_web_page_preview: true,
-    ...(buttons.length ? { reply_markup: { inline_keyboard: [buttons.map(b => ({ text: b.text, url: b.url }))] } } : {}),
+    ...keyboard(buttons, callbacks),
   });
 }
 
+/* ---------- v12.5.3: duyệt ngay trên Telegram (webhook + nút bấm) ---------- */
+import { createHash } from "node:crypto";
+/** Chuỗi bí mật Telegram gửi kèm mỗi webhook (header X-Telegram-Bot-Api-Secret-Token) — suy ra từ mã bot, không cần biến môi trường thêm */
+export const webhookSecret = () => createHash("sha256").update(`medtran-webhook|${token()}`).digest("hex").slice(0, 48);
+export const webhookUrl = () => `${APP_URL}/api/site?tg=webhook`;
+export async function setWebhook() {
+  return tgCall("setWebhook", { url: webhookUrl(), secret_token: webhookSecret(), allowed_updates: ["callback_query", "message"], drop_pending_updates: true }, 8000);
+}
+export async function deleteWebhook() { return tgCall("deleteWebhook", { drop_pending_updates: false }, 8000); }
+export async function answerCallback(id: string, text: string, alert = false) {
+  try { await tgCall("answerCallbackQuery", { callback_query_id: id, text: text.slice(0, 190), show_alert: alert }); } catch { /* */ }
+}
+export async function editMessage(chatId: string | number, messageId: number, html: string, buttons: TgButton[] = [], callbacks: CbRows = []) {
+  try {
+    await tgCall("editMessageText", { chat_id: chatId, message_id: messageId, text: html.slice(0, 4000), parse_mode: "HTML", disable_web_page_preview: true, ...keyboard(buttons, callbacks) });
+  } catch (e: any) { console.warn("[tg edit]", hideToken(String(e?.message || e))); }
+}
+
 /** Tìm cuộc trò chuyện gần nhất đã nhắn cho bot (riêng hoặc nhóm có bot). */
-export async function findLatestChat(): Promise<{ id: string; title: string; type: string } | null> {
+export async function findLatestChat(): Promise<{ id: string; title: string; type: string; fromId: string } | null> {
   const updates: any[] = await tgCall("getUpdates", { limit: 50, allowed_updates: ["message", "my_chat_member", "channel_post"] }, 8000);
   for (let i = updates.length - 1; i >= 0; i--) {
     const u = updates[i];
     const chat = u?.message?.chat || u?.my_chat_member?.chat || u?.channel_post?.chat;
+    const from = u?.message?.from || u?.my_chat_member?.from;
     if (chat?.id !== undefined) {
       const title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(" ") || chat.username || "Telegram";
-      return { id: String(chat.id), title: String(title).slice(0, 120), type: String(chat.type || "") };
+      return { id: String(chat.id), title: String(title).slice(0, 120), type: String(chat.type || ""), fromId: from?.id !== undefined ? String(from.id) : "" };
     }
   }
   return null;

@@ -4,7 +4,9 @@ import { normalizeAppSettings, effectivePricing, isPromoActive, isDemoActive } f
 import {
   notify, sendTo, findLatestChat, botInfo, loadNotifyConfig, clearNotifyCache, normalizeNotify, telegramTokenSet,
   tgEsc, vnTime, vnd, APP_URL, DEFAULT_EVENTS, type NotifyEvent,
+  webhookSecret, setWebhook, deleteWebhook, answerCallback, editMessage, type TgCallbackButton,
 } from "./telegram.js";
+import { writeAdminLog } from "./adminLog.js";
 
 /**
  * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
@@ -38,21 +40,44 @@ const clean = (v: unknown, max: number) =>
 const toMillis = (v: any): number | null => {
   if (v == null) return null;
   if (typeof v?.toMillis === "function") return v.toMillis();
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.getTime() : null;
   if (typeof v === "string") { const t = Date.parse(v); return Number.isFinite(t) ? t : null; }
   if (typeof v?._seconds === "number") return v._seconds * 1000;
   if (typeof v?.seconds === "number") return v.seconds * 1000;
   return null;
 };
+/** Giống hệt getEffectiveUserLevel ở ứng dụng (src/types.ts): có hạn mà hạn đã qua HOẶC không đọc được → Level 1. */
 const effLevel = (u: any, now = Date.now()) => {
   const lv = Math.min(4, Math.max(1, Math.floor(Number(u?.level ?? 1)) || 1));
-  const exp = toMillis(u?.levelExpiresAt);
-  return lv > 1 && exp !== null && exp < now ? 1 : lv;
+  if (lv <= 1) return 1;
+  if (u?.levelExpiresAt) {
+    const exp = toMillis(u.levelExpiresAt);
+    if (exp === null || exp < now) return 1;
+  }
+  return lv;
 };
 const adminButton = (tab: string) => [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=${tab}` }];
 const vnDayStart = (now = Date.now()) => {
   const d = new Date(now + 7 * 3600_000); d.setUTCHours(0, 0, 0, 0);
   return new Date(d.getTime() - 7 * 3600_000);
 };
+
+/** Nội dung tin Telegram cho một yêu cầu nâng hạng (dùng lúc gửi và lúc sửa tin sau khi duyệt) */
+function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
+  const mode = r.mode || "transfer";
+  const pkg = r.pkg as Pkg, period = r.period as Period;
+  const t = toMillis(r.updatedAt) || toMillis(r.createdAt) || r.createdAtMs || Date.now();
+  return `${mode === "transfer" ? "💳" : "🙋"} <b>${mode === "transfer" ? "Yêu cầu nâng hạng" : "Yêu cầu nâng cấp (chưa chuyển khoản)"}${updated ? " (cập nhật)" : ""}</b>\n` +
+    (mode === "demo" ? `<i>Đang chạy thử: người dùng chưa phải chuyển khoản.</i>\n` : mode === "nobank" ? `<i>Chưa cấu hình số tài khoản nhận tiền.</i>\n` : "") +
+    `${tgEsc(r.email)}${r.name ? ` (${tgEsc(r.name)})` : ""}\n` +
+    `Level ${r.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg] || pkg)}</b>, ${PERIOD[period]?.label || ""}\n` +
+    `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(r.amount)}</b>${r.promo ? ` (đã giảm ${r.promo}%, giá gốc ${vnd(r.listAmount)})` : ""}\n` +
+    (r.memo ? `Nội dung CK: <code>${tgEsc(r.memo)}</code>\n` : "") +
+    (r.note ? `Ghi chú: ${tgEsc(r.note)}\n` : "") +
+    `${vnTime(new Date(t))}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`;
+}
+const decisionButtons = (id: string): TgCallbackButton[] => [{ text: "✅ Duyệt", data: `ap:${id}` }, { text: "❌ Từ chối", data: `rj:${id}` }];
+const REJECT_PRESETS = ["Chưa thấy tiền về", "Sai nội dung chuyển khoản", "Không đủ điều kiện nâng cấp"];
 
 /* ------------------------------ Thông báo riêng cho tài khoản ------------------------------ */
 /** users/{uid}/notifications — hiện ở chuông thông báo của chính người đó (chỉ máy chủ tạo; người dùng chỉ đánh dấu đã đọc) */
@@ -143,18 +168,73 @@ export async function upgradeRequestHandler(req: any, res: any) {
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
     const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
-    await notify(db, "upgrade",
-      `${mode === "transfer" ? "💳" : "🙋"} <b>${mode === "transfer" ? "Yêu cầu nâng hạng" : "Yêu cầu nâng cấp (chưa chuyển khoản)"}${pending ? " (cập nhật)" : ""}</b>\n` +
-      (mode === "demo" ? `<i>Đang chạy thử: người dùng chưa phải chuyển khoản.</i>\n` : mode === "nobank" ? `<i>Chưa cấu hình số tài khoản nhận tiền.</i>\n` : "") +
-      `${tgEsc(data.email)}${data.name ? ` (${tgEsc(data.name)})` : ""}\n` +
-      `Level ${data.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg])}</b>, ${PERIOD[period].label}\n` +
-      `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(amount)}</b>${data.promo ? ` (đã giảm ${data.promo}%, giá gốc ${vnd(listAmount)})` : ""}\n` +
-      (data.memo ? `Nội dung CK: <code>${tgEsc(data.memo)}</code>\n` : "") +
-      (note ? `Ghi chú: ${tgEsc(note)}\n` : "") +
-      `${vnTime()}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`,
-      adminButton("upgrade"));
+    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, !!pending, pendingTotal), adminButton("upgrade"), undefined, decisionButtons(id));
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
+}
+
+/** Duyệt / từ chối một yêu cầu (dùng chung cho trang Quản trị và nút trên Telegram). Ném { status, error } khi không hợp lệ. */
+export async function decideUpgrade(db: any, id: string, decision: "approve" | "reject", reason: string,
+  actor: { uid: string; email: string }, opts: { skipChatId?: string } = {}) {
+  const reqRef = db.collection("upgradeRequests").doc(id);
+  const byEmail = actor.email;
+  const result = await db.runTransaction(async (tx: any) => {
+    const rs = await tx.get(reqRef);
+    if (!rs.exists) throw { status: 404, error: "Yêu cầu không còn tồn tại." };
+    const r = rs.data() || {};
+    if (r.status !== "pending") throw { status: 409, error: "Yêu cầu này đã được xử lý." };
+    if (decision === "reject") {
+      tx.update(reqRef, { status: "rejected", reason, decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp() });
+      tx.create(db.collection("users").doc(String(r.uid)).collection("notifications").doc(), userNoticeData({
+        kind: "upgrade", status: "rejected", requestId: id,
+        title: "Yêu cầu nâng cấp chưa được duyệt",
+        body: `Yêu cầu ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""} chưa được duyệt. Lý do: ${reason}. Bạn có thể gửi lại yêu cầu trong cửa sổ Nâng cấp hoặc liên hệ qua trang Liên hệ.`,
+      }));
+      return { r, outcome: "Đã từ chối" };
+    }
+    const userRef = db.collection("users").doc(String(r.uid));
+    const us = await tx.get(userRef);
+    if (!us.exists) throw { status: 404, error: "Tài khoản không còn tồn tại." };
+    const u = us.data() || {};
+    const now = Date.now();
+    const days = PERIOD[r.period as Period]?.days || 30;
+    const pkg = r.pkg as Pkg;
+    let summary = "", patch: any, hist: any, noticeBody = "";
+    const dateVN = (t: any) => t.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+    if (pkg === "storage") {
+      const exp = u.cloudStorageEnabled ? toMillis(u.cloudStorageExpiresAt) : null;
+      if (u.cloudStorageEnabled && !u.cloudStorageExpiresAt) throw { status: 409, error: "Tài khoản đang có gói Lưu trữ vĩnh viễn." };
+      const base = exp && exp > now ? exp : now;
+      const until = Timestamp.fromMillis(base + days * 86_400_000);
+      patch = { cloudStorageEnabled: true, cloudStorageExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
+      summary = `Gói Lưu trữ · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
+      hist = { type: "storage", to: true, expiresAt: until, days };
+      noticeBody = `Gói Lưu trữ bản dịch online đã được kích hoạt đến hết ngày ${dateVN(until)}. Bản dịch của bạn giờ được lưu lên tài khoản và mở lại được trên mọi máy.`;
+    } else {
+      const target = PKG_LEVEL[pkg];
+      const cur = effLevel(u, now);
+      const exp = toMillis(u.levelExpiresAt);
+      if (cur === target && u.level && !u.levelExpiresAt && target > 1) throw { status: 409, error: `Tài khoản đang dùng Level ${target} vĩnh viễn.` };
+      const base = cur === target && exp && exp > now ? exp : now; // cùng gói còn hạn → cộng dồn
+      const until = Timestamp.fromMillis(base + days * 86_400_000);
+      patch = { level: target, levelExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
+      summary = `${cur !== target ? `Level ${cur} → ${target}` : `Level ${target}`} · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
+      hist = { type: "level", from: cur, to: target, expiresAt: until, days };
+      noticeBody = `Tài khoản của bạn đã được nâng lên ${PKG_LABEL[pkg]} đến hết ngày ${dateVN(until)}. Level mới áp dụng ngay; nếu chưa thấy, tải lại trang. Cảm ơn bạn đã dùng MedTran.`;
+    }
+    tx.update(userRef, patch);
+    tx.create(userRef.collection("history").doc(), { ...hist, summary, by: actor.uid, byEmail, at: FieldValue.serverTimestamp() });
+    tx.create(userRef.collection("notifications").doc(), userNoticeData({
+      kind: "upgrade", status: "approved", requestId: id, title: "Nâng cấp thành công", body: noticeBody,
+    }));
+    tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
+    return { r, outcome: summary };
+  });
+  await notify(db, "upgrade",
+    `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
+    `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(PERIOD[result.r.period as Period]?.label || "")} · ${vnd(result.r.amount)}\n` +
+    `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`, [], opts.skipChatId);
+  return result;
 }
 
 /** Quản trị duyệt / từ chối yêu cầu (Admin SDK: cập nhật Level/Lưu trữ + nhật ký tài khoản) */
@@ -164,72 +244,16 @@ export async function upgradeAdminHandler(req: any, res: any) {
     const staff: any = await checkStaff(req);
     const b = req.body || {};
     const id = clean(b.id, 60);
-    const decision = b.decision === "approve" ? "approve" : b.decision === "reject" ? "reject" : "";
+    const decision: "approve" | "reject" | "" = b.decision === "approve" ? "approve" : b.decision === "reject" ? "reject" : "";
     const reason = clean(b.reason, 300);
     if (!id || !decision) return res.status(400).json({ error: "Thiếu yêu cầu hoặc quyết định." });
     if (decision === "reject" && reason.length < 3) return res.status(400).json({ error: "Nhập lý do từ chối để người dùng biết." });
 
     const db = requireAdminDb();
-    const reqRef = db.collection("upgradeRequests").doc(id);
     const byEmail = String(staff.user?.email || "");
-    const result = await db.runTransaction(async (tx: any) => {
-      const rs = await tx.get(reqRef);
-      if (!rs.exists) throw { status: 404, error: "Yêu cầu không còn tồn tại." };
-      const r = rs.data() || {};
-      if (r.status !== "pending") throw { status: 409, error: "Yêu cầu này đã được xử lý." };
-      if (decision === "reject") {
-        tx.update(reqRef, { status: "rejected", reason, decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp() });
-        tx.create(db.collection("users").doc(String(r.uid)).collection("notifications").doc(), userNoticeData({
-          kind: "upgrade", status: "rejected", requestId: id,
-          title: "Yêu cầu nâng cấp chưa được duyệt",
-          body: `Yêu cầu ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""} chưa được duyệt. Lý do: ${reason}. Bạn có thể gửi lại yêu cầu trong cửa sổ Nâng cấp hoặc liên hệ qua trang Liên hệ.`,
-        }));
-        return { r, outcome: "Đã từ chối" };
-      }
-      const userRef = db.collection("users").doc(String(r.uid));
-      const us = await tx.get(userRef);
-      if (!us.exists) throw { status: 404, error: "Tài khoản không còn tồn tại." };
-      const u = us.data() || {};
-      const now = Date.now();
-      const days = PERIOD[r.period as Period]?.days || 30;
-      const pkg = r.pkg as Pkg;
-      let summary = "", patch: any, hist: any, noticeBody = "";
-      const dateVN = (t: any) => t.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-      if (pkg === "storage") {
-        const exp = u.cloudStorageEnabled ? toMillis(u.cloudStorageExpiresAt) : null;
-        if (u.cloudStorageEnabled && !u.cloudStorageExpiresAt) throw { status: 409, error: "Tài khoản đang có gói Lưu trữ vĩnh viễn." };
-        const base = exp && exp > now ? exp : now;
-        const until = Timestamp.fromMillis(base + days * 86_400_000);
-        patch = { cloudStorageEnabled: true, cloudStorageExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
-        summary = `Gói Lưu trữ · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
-        hist = { type: "storage", to: true, expiresAt: until, days };
-        noticeBody = `Gói Lưu trữ bản dịch online đã được kích hoạt đến hết ngày ${dateVN(until)}. Bản dịch của bạn giờ được lưu lên tài khoản và mở lại được trên mọi máy.`;
-      } else {
-        const target = PKG_LEVEL[pkg];
-        const cur = effLevel(u, now);
-        const exp = toMillis(u.levelExpiresAt);
-        if (cur === target && u.level && !u.levelExpiresAt && target > 1) throw { status: 409, error: `Tài khoản đang dùng Level ${target} vĩnh viễn.` };
-        const base = cur === target && exp && exp > now ? exp : now; // cùng gói còn hạn → cộng dồn
-        const until = Timestamp.fromMillis(base + days * 86_400_000);
-        patch = { level: target, levelExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
-        summary = `${cur !== target ? `Level ${cur} → ${target}` : `Level ${target}`} · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
-        hist = { type: "level", from: cur, to: target, expiresAt: until, days };
-        noticeBody = `Tài khoản của bạn đã được nâng lên ${PKG_LABEL[pkg]} đến hết ngày ${dateVN(until)}. Level mới áp dụng ngay; nếu chưa thấy, tải lại trang. Cảm ơn bạn đã dùng MedTran.`;
-      }
-      tx.update(userRef, patch);
-      tx.create(userRef.collection("history").doc(), { ...hist, summary, by: String(staff.user?.uid || ""), byEmail, at: FieldValue.serverTimestamp() });
-      tx.create(userRef.collection("notifications").doc(), userNoticeData({
-        kind: "upgrade", status: "approved", requestId: id, title: "Nâng cấp thành công", body: noticeBody,
-      }));
-      tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
-      return { r, outcome: summary };
-    });
+    const result = await decideUpgrade(db, id, decision, reason, { uid: String(staff.user?.uid || ""), email: byEmail });
     req.auditSummary = `${decision === "approve" ? "Duyệt" : "Từ chối"} yêu cầu nâng hạng của ${result.r.email}: ${PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg}, ${PERIOD[result.r.period as Period]?.label || ""}, ${vnd(result.r.amount)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`;
     req.auditTargetUid = String(result.r.uid || ""); req.auditTargetEmail = String(result.r.email || "");
-    await notify(db, "upgrade",
-      `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
-      `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(PERIOD[result.r.period as Period]?.label || "")} · ${vnd(result.r.amount)}\n` +
-      `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`);
     return res.status(200).json({ ok: true, uid: result.r.uid, summary: result.outcome });
   } catch (err: any) { return sendApiError(res, err); }
 }
@@ -247,7 +271,7 @@ export async function notifyAdminHandler(req: any, res: any) {
       const bot = telegramTokenSet() ? await botInfo() : null;
       return {
         tokenSet: telegramTokenSet(), bot, connected: !!cfg.chatId, chatTitle: cfg.chatTitle,
-        chatHint: cfg.chatId ? `…${cfg.chatId.slice(-4)}` : "", events: cfg.events, connectedAt: cfg.connectedAt || null,
+        chatHint: cfg.chatId ? `…${cfg.chatId.slice(-4)}` : "", events: cfg.events, connectedAt: cfg.connectedAt || null, webhook: cfg.webhook,
         cronSet: !!process.env.CRON_SECRET,
       };
     };
@@ -264,19 +288,33 @@ export async function notifyAdminHandler(req: any, res: any) {
       return res.status(200).json(await status());
     }
     if (op === "disconnect") {
-      await ref.set({ chatId: "", chatTitle: "", connectedAt: null }, { merge: true });
+      try { await deleteWebhook(); } catch { /* */ }
+      await ref.set({ chatId: "", chatTitle: "", connectedAt: null, webhook: false, approverIds: [] }, { merge: true });
       return res.status(200).json(await status());
     }
     if (!telegramTokenSet()) return res.status(400).json({ error: "Máy chủ chưa có TELEGRAM_BOT_TOKEN (hoặc mã sai định dạng). Thêm vào Vercel → Settings → Environment Variables rồi Redeploy." });
 
     if (op === "connect") {
-      let chat;
-      try { chat = await findLatestChat(); } catch (e: any) { return res.status(502).json({ error: `Telegram báo lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
+      let chat: any = null;
+      const cur = await loadNotifyConfig(db);
+      const raw = (await ref.get()).data() || {};
+      // Khi webhook đang bật, tin mới đi thẳng vào webhook → dùng cuộc trò chuyện webhook đã ghi nhận
+      if (raw.lastSeen?.id && Date.now() - Number(raw.lastSeen.at || 0) < 30 * 60_000) chat = raw.lastSeen;
+      if (!chat) {
+        try { if (cur.webhook) await deleteWebhook(); chat = await findLatestChat(); }
+        catch (e: any) { return res.status(502).json({ error: `Telegram báo lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
+      }
       if (!chat) return res.status(404).json({ error: "Bot chưa nhận được tin nào. Mở Telegram, tìm bot của bạn, bấm Start (hoặc gửi một tin bất kỳ), rồi bấm Kết nối lại." });
-      await ref.set({ ...normalizeNotify({ chatId: chat.id, chatTitle: chat.title, events: (await loadNotifyConfig(db)).events }), connectedAt: new Date().toISOString(), connectedBy: String(decoded.email || "") }, { merge: true });
+      let webhook = false;
+      try { await setWebhook(); webhook = true; } catch (e: any) { console.warn("[tg] setWebhook:", String(e?.message || e).slice(0, 200)); }
+      await ref.set({
+        chatId: chat.id, chatTitle: chat.title, events: cur.events, approverIds: chat.fromId ? [String(chat.fromId)] : [],
+        webhook, connectedAt: new Date().toISOString(), connectedBy: String(decoded.email || ""),
+      }, { merge: true });
       clearNotifyCache();
       try {
-        await sendTo(chat.id, `✅ <b>MedTran đã kết nối</b>\nTừ giờ cuộc trò chuyện này nhận thông báo: tài khoản mới, yêu cầu nâng hạng, liên hệ, góp ý và tổng kết cuối ngày.`);
+        await sendTo(chat.id, `✅ <b>MedTran đã kết nối</b>\nTừ giờ cuộc trò chuyện này nhận thông báo: tài khoản mới, yêu cầu nâng hạng, liên hệ, góp ý và tổng kết cuối ngày.` +
+          (webhook ? `\n\nYêu cầu nâng hạng có nút <b>✅ Duyệt</b> / <b>❌ Từ chối</b> bấm ngay tại đây, không cần mở trang quản trị.` : ""));
       } catch (e: any) { return res.status(502).json({ error: `Đã lưu nhưng gửi tin thử lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
       return res.status(200).json(await status());
     }
@@ -338,4 +376,80 @@ export async function dailySummaryHandler(req: any, res: any) {
       adminButton("upgrade"));
     return res.status(200).json({ ok: true, sent });
   } catch (err: any) { return sendApiError(res, err); }
+}
+
+/* ------------------------------ Webhook Telegram: duyệt bằng nút bấm ------------------------------ */
+export async function telegramWebhookHandler(req: any, res: any) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  if (!telegramTokenSet() || String(req.headers?.["x-telegram-bot-api-secret-token"] || "") !== webhookSecret()) return res.status(401).json({ error: "Unauthorized" });
+  const u = req.body || {};
+  try {
+    const db = requireAdminDb();
+    const ref = db.collection("notifyConfig").doc("main");
+    // Tin nhắn thường: ghi nhận cuộc trò chuyện (để "Kết nối lại" khi webhook đang bật)
+    const m = u.message;
+    if (m?.chat?.id !== undefined) {
+      const title = m.chat.title || [m.chat.first_name, m.chat.last_name].filter(Boolean).join(" ") || m.chat.username || "Telegram";
+      await ref.set({ lastSeen: { id: String(m.chat.id), title: String(title).slice(0, 120), type: String(m.chat.type || ""), fromId: m.from?.id !== undefined ? String(m.from.id) : "", at: Date.now() } }, { merge: true });
+      return res.status(200).json({ ok: true });
+    }
+    const cq = u.callback_query;
+    if (!cq?.id) return res.status(200).json({ ok: true });
+    const cfg = await loadNotifyConfig(db);
+    const chatId = String(cq.message?.chat?.id ?? "");
+    const fromId = String(cq.from?.id ?? "");
+    const msgId = Number(cq.message?.message_id || 0);
+    if (!cfg.chatId || chatId !== cfg.chatId) { await answerCallback(cq.id, "Cuộc trò chuyện này không còn kết nối với MedTran.", true); return res.status(200).json({ ok: true }); }
+    const allowed = cfg.approverIds.includes(fromId) || (cq.message?.chat?.type === "private" && chatId === fromId);
+    if (!allowed) { await answerCallback(cq.id, "Bạn không có quyền duyệt trên MedTran.", true); return res.status(200).json({ ok: true }); }
+
+    const [op, id, extra] = String(cq.data || "").split(":");
+    if (!id || !/^[A-Za-z0-9]{3,40}$/.test(id)) { await answerCallback(cq.id, "Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
+    const snap = await db.collection("upgradeRequests").doc(id).get();
+    if (!snap.exists) { await answerCallback(cq.id, "Yêu cầu không còn tồn tại.", true); await editMessage(chatId, msgId, `${tgEsc(cq.message?.text || "")}\n\n<i>Yêu cầu đã bị xoá.</i>`); return res.status(200).json({ ok: true }); }
+    const r = snap.data() || {};
+    const base = upgradeMessageHtml(r);
+    const button = [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=upgrade` }];
+    if (r.status !== "pending") {
+      await answerCallback(cq.id, "Yêu cầu này đã được xử lý.", true);
+      await editMessage(chatId, msgId, `${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy ? ` · ${tgEsc(r.decidedBy)}` : ""}`);
+      return res.status(200).json({ ok: true });
+    }
+    if (op === "ap") {
+      await answerCallback(cq.id, "Bấm Xác nhận để duyệt.");
+      await editMessage(chatId, msgId, `${base}\n\n<b>Duyệt yêu cầu này?</b>${r.mode && r.mode !== "transfer" ? " (chưa chuyển khoản)" : " Kiểm tra tiền đã về tài khoản."}`, [],
+        [[{ text: "✅ Xác nhận duyệt", data: `ac:${id}` }, { text: "↩ Huỷ", data: `cx:${id}` }]]);
+    } else if (op === "rj") {
+      await answerCallback(cq.id, "Chọn lý do từ chối.");
+      await editMessage(chatId, msgId, `${base}\n\n<b>Chọn lý do từ chối</b> (người dùng sẽ thấy lý do này):`, button,
+        [...REJECT_PRESETS.map((t, n) => [{ text: t, data: `rr:${id}:${n}` }]), [{ text: "↩ Huỷ", data: `cx:${id}` }]]);
+    } else if (op === "cx") {
+      await answerCallback(cq.id, "Đã huỷ.");
+      await editMessage(chatId, msgId, base, button, decisionButtons(id));
+    } else if (op === "ac" || op === "rr") {
+      const decision = op === "ac" ? "approve" : "reject";
+      const reason = op === "rr" ? (REJECT_PRESETS[Number(extra)] || REJECT_PRESETS[0]) : "";
+      const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || fromId;
+      const actorEmail = `${cfg.connectedBy || "telegram"} (Telegram: ${who})`;
+      try {
+        const result = await decideUpgrade(db, id, decision, reason, { uid: `telegram:${fromId}`, email: actorEmail }, { skipChatId: chatId });
+        await writeAdminLog({
+          actorUid: `telegram:${fromId}`, actorEmail: cfg.connectedBy || "telegram", action: "upgrade-requests",
+          summary: `${decision === "approve" ? "Duyệt" : "Từ chối"} trên Telegram (${who}) yêu cầu của ${r.email}: ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`,
+          targetUid: String(r.uid || ""), targetEmail: String(r.email || ""),
+        });
+        await answerCallback(cq.id, decision === "approve" ? "Đã duyệt. Người dùng đã được thông báo." : "Đã từ chối. Người dùng đã được thông báo.");
+        await editMessage(chatId, msgId, `${base}\n\n${decision === "approve" ? `✅ <b>Đã duyệt</b> · ${tgEsc(result.outcome)}` : `❌ <b>Đã từ chối</b> · ${tgEsc(reason)}`}\n${tgEsc(who)} · ${vnTime()}`);
+      } catch (e: any) {
+        await answerCallback(cq.id, String(e?.error || e?.message || "Không xử lý được."), true);
+        await editMessage(chatId, msgId, base, button, decisionButtons(id));
+      }
+    } else {
+      await answerCallback(cq.id, "Nút không hợp lệ.");
+    }
+    return res.status(200).json({ ok: true });
+  } catch (e: any) {
+    console.error("[tg webhook]", e?.message || e);
+    return res.status(200).json({ ok: true }); // luôn 200 để Telegram không gửi lại liên tục
+  }
 }

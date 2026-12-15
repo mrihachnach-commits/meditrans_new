@@ -230,7 +230,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       } catch (e) {}
 
       return (
-        <div className="h-screen flex flex-col items-center justify-center bg-slate-50 p-8 text-center">
+        <div className="h-dvh flex flex-col items-center justify-center bg-slate-50 p-8 text-center">
           <div className="bg-white p-8 rounded-2xl shadow-xl border border-slate-100 max-w-md">
             <AlertCircle className="w-16 h-16 text-rose-500 mx-auto mb-6" />
             <h2 className="text-2xl font-display font-semibold text-slate-800 mb-4">Đã xảy ra lỗi</h2>
@@ -1389,6 +1389,18 @@ export default function App() {
     return getEffectiveUserLevel(currentUserProfile, false);
   }, [user, userRole, currentUserProfile]);
   const isStaff = effectiveUserLevel >= 5;
+  // v12.5.3: trình duyệt gắn trong Telegram / Zalo / Facebook… — Google chặn đăng nhập ở đây
+  const inAppBrowser = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const ua = navigator.userAgent || '';
+    if ((window as any).TelegramWebviewProxy || /Telegram/i.test(ua)) return 'Telegram';
+    if (/Zalo/i.test(ua)) return 'Zalo';
+    if (/FBAN|FBAV|FB_IAB|Messenger/i.test(ua)) return 'Facebook';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/\bLine\//i.test(ua)) return 'LINE';
+    return '';
+  }, []);
+  const [linkCopied, setLinkCopied] = useState(false);
   const isFullAdmin = effectiveUserLevel >= 5;
   const appSettings = useAppSettings();
   useEffect(() => {
@@ -1408,7 +1420,7 @@ export default function App() {
     if (!document.getElementById('medtran-assistant-js')) {
       const sc = document.createElement('script');
       sc.id = 'medtran-assistant-js';
-      sc.src = '/medtran-assistant.js?v=12.3.0';
+      sc.src = '/medtran-assistant.js?v=12.5.4';
       sc.defer = true;
       sc.dataset.where = 'app';
       sc.dataset.launcher = '0';
@@ -2431,6 +2443,10 @@ export default function App() {
       if (error.code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
         setAuthError(`Tên miền "${currentHost}" chưa được ủy quyền trên Firebase Console (Authentication → Settings → Authorized domains).`);
+      } else if (inAppBrowser && /popup|cancelled|disallowed|web-storage|operation-not-supported/i.test(String(error?.code || error?.message || ''))) {
+        setAuthError('Trình duyệt bên trong ứng dụng này không cho đăng nhập Google. Mở MedTran bằng Safari hoặc Chrome (xem hướng dẫn bên dưới).');
+      } else if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
+        setAuthError('Bạn đã đóng cửa sổ đăng nhập Google. Bấm lại nút để thử lần nữa.');
       } else {
         setAuthError(`Đăng nhập Google thất bại: ${error.message || 'Lỗi không xác định'}`);
       }
@@ -5167,7 +5183,7 @@ export default function App() {
 
   if (!isAuthReady) {
     return (
-      <div className="h-screen flex items-center justify-center bg-slate-50">
+      <div className="h-dvh flex items-center justify-center bg-slate-50">
         <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
       </div>
     );
@@ -5175,7 +5191,7 @@ export default function App() {
 
   if (!user) {
     return (
-      <main className="h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
+      <main className="h-dvh flex flex-col items-center justify-center bg-slate-50 p-6">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden p-10">
           <div className="flex flex-col items-center mb-10">
             <div className="w-20 h-20 bg-white border border-indigo-100 rounded-2xl flex items-center justify-center shadow-xl mb-6">
@@ -5214,6 +5230,14 @@ export default function App() {
                 {authError}
               </div>
             )}
+            {inAppBrowser && (
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs leading-relaxed text-left" role="note">
+                <p className="font-semibold">Bạn đang mở MedTran trong trình duyệt của {inAppBrowser}</p>
+                <p className="mt-1">Google không cho đăng nhập ở đây. Bấm nút <b>⋯</b> (góc trên bên phải) → <b>Mở bằng Safari</b> / <b>Mở trong trình duyệt</b>, hoặc chép link rồi dán vào Safari, Chrome.</p>
+                <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + '/app/'); setLinkCopied(true); setTimeout(() => setLinkCopied(false), 2000); } catch { /* */ } }}
+                  className="mt-2 h-9 px-3 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900">{linkCopied ? 'Đã chép link' : 'Chép link MedTran'}</button>
+              </div>
+            )}
           </div>
 
           <div className="mt-10 pt-8 border-t border-slate-50 text-center">
@@ -5231,14 +5255,14 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className={cn(
-        "h-screen flex flex-col bg-slate-50 overflow-hidden", 
+        "h-dvh flex flex-col bg-slate-50 overflow-hidden", 
         (isFullScreen || (pdfDoc && isNarrow)) && "fixed inset-0 z-50"
       )}>
       <ConfirmHost />
       {/* v11.20: menu tài khoản cho điện thoại (khi đang mở PDF, thanh đầu trang bị ẩn) */}
       {showMobileAccount && user && (
         <div className="fixed inset-0 z-[200] bg-slate-900/40 flex items-end" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setShowMobileAccount(false); }}>
-          <div role="dialog" aria-modal="true" aria-label="Tài khoản" className="w-full bg-white rounded-t-2xl p-4 pb-6 shadow-2xl max-h-[85vh] overflow-y-auto">
+          <div role="dialog" aria-modal="true" aria-label="Tài khoản" className="w-full bg-white rounded-t-2xl p-4 pb-6 shadow-2xl max-h-[85dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-800 truncate">{user.displayName || 'Người dùng'}</p>
@@ -6742,7 +6766,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
             >
               <div className="p-8">
                 <div className="text-center mb-6">
@@ -7024,7 +7048,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80dvh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
@@ -7109,7 +7133,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 16 }}
               role="dialog" aria-modal="true" aria-labelledby="settings-title"
-              className="relative bg-white w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] sm:h-[min(88vh,720px)]"
+              className="relative bg-white w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92dvh] sm:h-[min(88vh,720px)]"
             >
               {/* v11.20: cài đặt chia theo nhóm (trước là một cột dài) */}
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
@@ -7786,7 +7810,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
@@ -8304,7 +8328,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] z-10"
+              className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] z-10"
             >
               <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
@@ -8652,7 +8676,7 @@ export default function App() {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              className="relative bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
             >
               <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
@@ -8788,7 +8812,7 @@ export default function App() {
                 </button>
               </div>
               
-              <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto">
+              <div className="p-6 space-y-4 max-h-[60dvh] overflow-y-auto">
                 {diagnosticResults && (
                   <>
                     <div className="grid grid-cols-2 gap-4">
@@ -8908,7 +8932,7 @@ export default function App() {
       {/* Admin Panel Modal */}
       {showKeyGuide && (
         <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowKeyGuide(false)}>
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-4 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="key-guide-title">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-4 max-h-[85dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="key-guide-title">
             <div className="flex items-center justify-between">
               <h3 id="key-guide-title" className="font-semibold text-slate-800 text-base flex items-center gap-2"><Info className="w-5 h-5 text-emerald-600" /> Hướng dẫn lấy key Gemini miễn phí</h3>
               <button onClick={() => setShowKeyGuide(false)} aria-label="Đóng" className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400"><X className="w-4 h-4" /></button>
@@ -9068,7 +9092,7 @@ export default function App() {
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80dvh]"
           >
             <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">

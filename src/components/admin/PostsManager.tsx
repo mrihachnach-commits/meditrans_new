@@ -230,7 +230,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
           ) : rows.length === 0 ? (
             <p className="p-4 text-sm text-slate-500">Chưa có bài nào.</p>
           ) : (
-            <ul className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100">
+            <ul className="max-h-[60dvh] overflow-y-auto divide-y divide-slate-100">
               {rows.map(p => (
                 <li key={p.slug}>
                   <button onClick={() => open(p)} className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors ${edit && originalSlug === p.slug ? 'bg-indigo-50/60' : ''}`}>
