@@ -30,6 +30,9 @@ interface UpgradeModalProps {
   userProfile: UserProfile | null;
   isPrimaryAdmin: boolean;
   onClose: () => void;
+  /** v12.6: gói / thời hạn chọn sẵn (từ trang Nâng cấp: /app/?upgrade=level3&period=m3) */
+  initialPkg?: string;
+  initialPeriod?: string;
 }
 
 type Period = 'm1' | 'm3' | 'y1';
@@ -78,10 +81,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   userProfile,
   isPrimaryAdmin,
   onClose,
+  initialPkg,
+  initialPeriod,
 }) => {
   const settings = useAppSettings();
-  const [period, setPeriod] = useState<Period>('m1');
-  const [pkg, setPkg] = useState<Pkg>('level2');
+  const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
+  const [pkg, setPkg] = useState<Pkg>(() => (['level2', 'level3', 'level4', 'storage'].includes(String(initialPkg)) ? initialPkg : 'level2') as Pkg);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const transferRef = React.useRef<HTMLDivElement>(null);
   // v12.5: "Báo đã chuyển khoản" gửi yêu cầu ngay trong ứng dụng (máy chủ báo Telegram cho quản trị)
@@ -124,15 +129,30 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     return period !== 'm1' && full > price ? Math.round((1 - price / full) * 100) : 0;
   };
 
-  const emailTag = userProfile?.email || '[email]';
-  const pkgShort = pkg === 'level2' ? 'L2' : pkg === 'level3' ? 'L3' : pkg === 'level4' ? 'L4' : 'LUUTRU';
-  const periodShort = period === 'm1' ? '1T' : period === 'm3' ? '3T' : '1N';
-  const rawNote = settings.bankTransfer.transferNote || 'MEDTRAN [Email tài khoản]';
-  const memo = /\[.*?\]/.test(rawNote)
-    ? `${rawNote.replace(/\[.*?\]/, emailTag)} ${pkgShort} ${periodShort}`
-    : `${rawNote} ${pkgShort} ${periodShort}`;
-  const qrUrl = buildBankQrUrl(settings.bankTransfer, { amount, addInfo: memo });
-  const hasBank = !!(settings.bankTransfer.accountNumber || qrUrl);
+  // v12.6: mã chuyển khoản ngắn do máy chủ cấp cho đúng gói + thời hạn (ví dụ MTK7Q2XP) — không có @, dễ gõ, dùng để đối chiếu / tự động duyệt
+  const hasBank = !!(settings.bankTransfer.accountNumber || settings.bankTransfer.qrImageUrl);
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [codeErr, setCodeErr] = useState('');
+  const codeKey = `${pkg}_${period}`;
+  const code = codes[codeKey] || '';
+  React.useEffect(() => {
+    if (demo || !hasBank || codes[codeKey]) return;
+    let alive = true; setCodeErr('');
+    (async () => {
+      try {
+        const t = await auth.currentUser?.getIdToken();
+        if (!t) return;
+        const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period }) });
+        const j = await r.json().catch(() => ({}));
+        if (!alive) return;
+        if (r.ok && j.code) setCodes(c => ({ ...c, [codeKey]: String(j.code) }));
+        else setCodeErr(j?.error || 'Chưa lấy được mã chuyển khoản, bạn thử lại sau ít phút.');
+      } catch { if (alive) setCodeErr('Chưa lấy được mã chuyển khoản, kiểm tra kết nối mạng.'); }
+    })();
+    return () => { alive = false; };
+  }, [codeKey, demo, hasBank]); // eslint-disable-line react-hooks/exhaustive-deps
+  const memo = code;
+  const qrUrl = code ? buildBankQrUrl(settings.bankTransfer, { amount, addInfo: code }) : '';
 
   const sendReport = async () => {
     setReportBusy(true); setReportErr('');
@@ -141,7 +161,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       if (!t) throw new Error('Bạn cần đăng nhập lại.');
       const r = await fetch('/api/site', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ type: 'upgradeRequest', pkg, period, memo: demo || !hasBank ? '' : memo, note: reportNote.trim() }),
+        body: JSON.stringify({ type: 'upgradeRequest', pkg, period, code: demo || !hasBank ? '' : code, memo: demo || !hasBank ? '' : code, note: reportNote.trim() }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
@@ -182,7 +202,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           ) : (
             <button type="button" onClick={() => setNoteOpen(true)} className="text-[11px] font-medium text-indigo-700 hover:underline">+ Thêm ghi chú cho quản trị</button>
           )}
-          <button type="button" onClick={sendReport} disabled={reportBusy}
+          <button type="button" onClick={sendReport} disabled={reportBusy || (!demo && hasBank && !code)}
             className="h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors">
             {reportBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : demo || !hasBank ? <Sparkles className="w-4 h-4" /> : <Check className="w-4 h-4" />}
             {lastReq?.status === 'pending' ? `${actionLabel} (cập nhật)` : actionLabel}
@@ -391,13 +411,15 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                         </div>
                       )}
                     </div>
-                    {qrUrl && <p className="mt-2 text-center text-[11px] text-slate-500">{settings.bankTransfer.qrImageUrl ? 'Quét mã bằng ứng dụng ngân hàng, nhập đúng số tiền và nội dung bên dưới' : 'Quét mã bằng ứng dụng ngân hàng: số tiền và nội dung đã điền sẵn'}</p>}
+                    {qrUrl && <p className="mt-2 text-center text-[11px] text-slate-500">{settings.bankTransfer.accountNumber ? 'Quét mã bằng ứng dụng ngân hàng: số tiền và mã chuyển khoản đã điền sẵn' : 'Quét mã rồi nhập đúng số tiền và mã chuyển khoản bên dưới'}</p>}
+                    {!code && !codeErr && <p className="mt-2 text-center text-[11px] text-slate-500 inline-flex w-full items-center justify-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Đang tạo mã chuyển khoản…</p>}
+                    {codeErr && <p className="mt-2 text-center text-[11px] text-rose-700" role="alert">{codeErr}</p>}
                     <div className="mt-3">
                       <Row label="Ngân hàng" value={settings.bankTransfer.bankName || '—'} />
                       <Row label="Số tài khoản" value={settings.bankTransfer.accountNumber || '—'} mono
                         copyText={settings.bankTransfer.accountNumber || undefined} field="stk" />
                       <Row label="Chủ tài khoản" value={settings.bankTransfer.accountName || '—'} />
-                      <Row label="Nội dung chuyển khoản" value={memo} mono copyText={memo} field="memo" />
+                      <Row label="Nội dung chuyển khoản (mã của bạn)" value={memo || '…'} mono copyText={memo || undefined} field="memo" />
                     </div>
                   </>
                 ) : (
@@ -409,7 +431,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
               <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-600">
                 <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                <span>Giữ đúng nội dung chuyển khoản để quản trị viên đối chiếu và nâng cấp cho email <strong className="text-slate-800 break-all">{userProfile?.email || 'tài khoản'}</strong>. Chuyển xong, bấm <b>Tôi đã chuyển khoản</b> bên dưới. Bạn sẽ nhận thông báo khi tài khoản được kích hoạt.</span>
+                <span>Nội dung chuyển khoản chỉ cần <b className="font-mono">{memo || 'mã của bạn'}</b> (đã điền sẵn khi quét QR). Mã này gắn với đúng gói bạn chọn và tài khoản <strong className="text-slate-800 break-all">{userProfile?.email || ''}</strong>. Chuyển xong, bấm <b>Tôi đã chuyển khoản</b>; bạn sẽ nhận thông báo khi tài khoản được kích hoạt.</span>
               </div>
 
               {requestStatusAndForm}

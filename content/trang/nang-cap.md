@@ -1,9 +1,9 @@
 ---
 title: Nâng cấp tài khoản MedTran & Lưu trữ bản dịch
-description: Chuyển khoản QR nâng cấp Level 2, Level 3, Level 4 Chuyên gia (không dấu bản quyền) và gói Lưu trữ bản dịch online.
+description: Bảng giá và cách nâng cấp MedTran Level 2, Level 3, Level 4 Chuyên gia và gói Lưu trữ bản dịch online, chuyển khoản QR ngay trong ứng dụng.
 ---
 
-## So sánh nhanh các cấp (Level 1–4)
+## So sánh chi tiết các cấp (Level 1–4)
 
 | Tính năng | Level 1 · Thành viên | Level 2 · Cơ bản (1 Key) | Level 3 · Nâng cao | Level 4 · Chuyên gia |
 | --- | --- | --- | --- | --- |
@@ -24,8 +24,10 @@ description: Chuyển khoản QR nâng cấp Level 2, Level 3, Level 4 Chuyên g
 
 - **1 tháng:** 49.000đ · **3 tháng:** 129.000đ · **1 năm:** 449.000đ
 
-## Kích hoạt nhanh trong 3 bước
+## Nâng cấp thế nào
 
-1. Đăng nhập [ứng dụng MedTran](/app/) bằng Google để tạo tài khoản.
-2. Quét mã QR phía trên hoặc chuyển khoản đúng nội dung **kèm email tài khoản**.
-3. Gửi xác nhận qua [trang Liên hệ](/lien-he/) (hoặc email `lienhe@medtran.top`) để mở gói ngay.
+1. [Đăng nhập ứng dụng MedTran](/app/?upgrade=1) bằng Google (lần đầu sẽ tạo tài khoản Level 1 miễn phí).
+2. Chọn gói và thời hạn trong cửa sổ **Nâng cấp & Lưu trữ**. Quét mã QR: số tiền và **mã chuyển khoản riêng của bạn** (dạng `MTK7Q2XP`) đã điền sẵn.
+3. Bấm **Tôi đã chuyển khoản**. Quản trị viên đối chiếu và kích hoạt, thường trong ngày; bạn nhận thông báo ngay trong ứng dụng.
+
+Cần hỗ trợ, gửi tin qua [trang Liên hệ](/lien-he/).

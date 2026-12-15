@@ -98,7 +98,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Xem hạn mức còn lại: ô xanh trong **Quản lý API Keys**, bảng **Dịch toàn bộ**, hoặc Cài đặt → Tài khoản.
 
 [Nâng cấp và thanh toán]
-- Bấm ảnh đại diện → **Nâng cấp & Lưu trữ** (hoặc trang /nang-cap/). Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), chuyển khoản theo
+- Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
+- Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), chuyển khoản theo
   mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Tôi đã chuyển khoản** (một lần là gửi; "+ Thêm ghi chú" nếu cần). Người dùng nhận ngay thông báo "Đã gửi yêu cầu,
   đang chờ duyệt" ở biểu tượng chuông; khi quản trị viên kích hoạt (thường trong ngày) chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.

@@ -265,11 +265,12 @@ export function buildBankQrUrl(
   bank: BankTransferConfig,
   opts?: { amount?: number; addInfo?: string }
 ): string {
+  // v12.6: ưu tiên mã VietQR tạo từ đúng số tài khoản (có sẵn số tiền + mã chuyển khoản);
+  // ảnh QR tải lên chỉ dùng khi chưa nhập mã ngân hàng / số tài khoản (ảnh tĩnh không chứa số tiền, nội dung).
   const custom = cleanQrUrl(bank?.qrImageUrl);
-  if (custom) return custom;
   const bankId = cleanStr(bank?.bankId, 32).replace(/[^A-Za-z0-9_-]/g, '');
   const accountNo = cleanStr(bank?.accountNumber, 40).replace(/\s+/g, '');
-  if (!bankId || !accountNo) return '';
+  if (!bankId || !accountNo) return custom || '';
   const params = new URLSearchParams();
   if (opts?.amount && opts.amount > 0) {
     params.set('amount', String(Math.round(opts.amount)));

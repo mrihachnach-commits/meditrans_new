@@ -72,7 +72,7 @@ function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
     `${tgEsc(r.email)}${r.name ? ` (${tgEsc(r.name)})` : ""}\n` +
     `Level ${r.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg] || pkg)}</b>, ${PERIOD[period]?.label || ""}\n` +
     `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(r.amount)}</b>${r.promo ? ` (đã giảm ${r.promo}%, giá gốc ${vnd(r.listAmount)})` : ""}\n` +
-    (r.memo ? `Nội dung CK: <code>${tgEsc(r.memo)}</code>\n` : "") +
+    (r.memo ? `Mã chuyển khoản: <code>${tgEsc(r.memo)}</code>\n` : "") +
     (r.note ? `Ghi chú: ${tgEsc(r.note)}\n` : "") +
     `${vnTime(new Date(t))}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`;
 }
@@ -114,6 +114,68 @@ export async function signupNotifyHandler(req: any, res: any) {
   } catch (err: any) { return sendApiError(res, err); }
 }
 
+/* ------------------------------ Mã chuyển khoản (v12.6) ------------------------------ */
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // bỏ 0/O/1/I cho dễ đọc, dễ gõ
+const newCode = () => { let c = "MT"; for (let i = 0; i < 6; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
+export const CODE_RE = /\bMT[A-HJ-NP-Z2-9]{6}\b/;
+
+async function loadPricingFor(db: any, pkg: Pkg, period: Period) {
+  const cfgSnap = await db.collection("appConfig").doc("settings").get();
+  const cfg = normalizeAppSettings(cfgSnap.exists ? cfgSnap.data() : null);
+  return {
+    cfg,
+    amount: Number((effectivePricing(cfg) as any)[pkg]?.[period] || 0),
+    listAmount: Number((cfg.pricing as any)[pkg]?.[period] || 0),
+    promo: isPromoActive(cfg) ? cfg.launch.promo.percent : 0,
+    mode: (isDemoActive(cfg) ? "demo" : (cfg.bankTransfer?.accountNumber ? "transfer" : "nobank")) as "transfer" | "demo" | "nobank",
+  };
+}
+
+/**
+ * POST /api/site { type:'upgradeIntent', pkg, period } + Bearer
+ * Cấp (hoặc dùng lại) MÃ CHUYỂN KHOẢN ngắn cho đúng gói + thời hạn của tài khoản: "MT" + 6 ký tự, ví dụ MTK7Q2XP.
+ * Mã nằm trong yêu cầu trạng thái "awaiting" (chưa báo chuyển khoản) — dùng để đối chiếu thủ công hoặc tự động (webhook ngân hàng).
+ */
+export async function upgradeIntentHandler(req: any, res: any) {
+  try {
+    const decoded: any = await verifyUserToken(req);
+    const uid = String(decoded?.uid || "");
+    const pkg = String(req.body?.pkg) as Pkg, period = String(req.body?.period) as Period;
+    if (!PKG_LABEL[pkg] || !PERIOD[period]) return res.status(400).json({ error: "Gói hoặc thời hạn không hợp lệ." });
+    const db = requireAdminDb();
+    const [userSnap, pr] = await Promise.all([db.collection("users").doc(uid).get(), loadPricingFor(db, pkg, period)]);
+    if (!userSnap.exists) return res.status(400).json({ error: "Chưa có hồ sơ tài khoản." });
+    const u = userSnap.data() || {};
+    if (u.isBlocked === true) return res.status(403).json({ error: "Tài khoản đang bị khoá." });
+    if (pr.mode !== "transfer") return res.status(200).json({ code: "", amount: pr.amount, mode: pr.mode });
+
+    const col = db.collection("upgradeRequests");
+    const mine = await col.where("uid", "==", uid).get();
+    const same = mine.docs.find((d: any) => { const x = d.data() || {}; return x.pkg === pkg && x.period === period && (x.status === "awaiting" || x.status === "pending") && x.code; });
+    if (same) {
+      const x = same.data() || {};
+      if (Number(x.amount) !== pr.amount && x.status === "awaiting") await same.ref.update({ amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, updatedAt: FieldValue.serverTimestamp() });
+      return res.status(200).json({ code: x.code, amount: x.status === "awaiting" ? pr.amount : x.amount, mode: "transfer", id: same.id, status: x.status });
+    }
+    const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart().getTime()).length;
+    if (todayCount >= 20) return res.status(429).json({ error: "Bạn tạo quá nhiều mã hôm nay. Vui lòng thử lại ngày mai." });
+    let code = "";
+    for (let i = 0; i < 6 && !code; i++) {
+      const c = newCode();
+      const clash = await col.where("code", "==", c).get();
+      if (clash.empty) code = c;
+    }
+    if (!code) return res.status(503).json({ error: "Chưa tạo được mã, thử lại sau." });
+    const ref = await col.add({
+      uid, email: String(u.email || decoded.email || "").toLowerCase(), name: String(u.displayName || ""),
+      currentLevel: effLevel(u), pkg, period, months: PERIOD[period].months,
+      amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, mode: "transfer",
+      code, memo: code, note: "", status: "awaiting", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+    return res.status(200).json({ code, amount: pr.amount, mode: "transfer", id: ref.id, status: "awaiting" });
+  } catch (err: any) { return sendApiError(res, err); }
+}
+
 /* ------------------------------ Yêu cầu nâng hạng ------------------------------ */
 export async function upgradeRequestHandler(req: any, res: any) {
   try {
@@ -141,9 +203,12 @@ export async function upgradeRequestHandler(req: any, res: any) {
     const col = db.collection("upgradeRequests");
     const mine = await col.where("uid", "==", uid).get();
     const now = Date.now();
-    const pending = mine.docs.find((d: any) => d.data()?.status === "pending");
+    const wantCode = String(b.code || "").toUpperCase();
+    // v12.6: có mã chuyển khoản → chuyển đúng yêu cầu đó sang "chờ duyệt"
+    const byCode = wantCode ? mine.docs.find((d: any) => d.data()?.code === wantCode && ["awaiting", "pending"].includes(d.data()?.status)) : null;
+    const pending = byCode || mine.docs.find((d: any) => d.data()?.status === "pending" && !d.data()?.code);
     const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart(now).getTime()).length;
-    if (pending && now - (toMillis(pending.data()?.updatedAt) || 0) < 60_000) {
+    if (pending && pending.data()?.status === "pending" && now - (toMillis(pending.data()?.updatedAt) || 0) < 60_000) {
       return res.status(429).json({ error: "Bạn vừa gửi yêu cầu. Chờ khoảng một phút rồi gửi lại nhé." });
     }
     if (!pending && todayCount >= 5) return res.status(429).json({ error: "Hôm nay bạn đã gửi nhiều yêu cầu. Vui lòng liên hệ qua trang Liên hệ." });
@@ -152,9 +217,11 @@ export async function upgradeRequestHandler(req: any, res: any) {
       uid, email: String(u.email || decoded.email || "").toLowerCase(), name: String(u.displayName || ""),
       currentLevel: effLevel(u, now), pkg, period, months: PERIOD[period].months,
       amount, listAmount, promo: isPromoActive(cfg) ? cfg.launch.promo.percent : 0,
-      memo: mode === "transfer" ? memo : "", note, mode, status: "pending", updatedAt: FieldValue.serverTimestamp(),
+      memo: mode === "transfer" ? (byCode ? String(byCode.data()?.code) : memo) : "", ...(byCode ? { code: String(byCode.data()?.code) } : {}),
+      note, mode, status: "pending", reportedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     };
     let id: string;
+    const wasPending = !!pending && pending.data()?.status === "pending";
     if (pending) { id = pending.id; await pending.ref.update(data); }
     else { const r = await col.add({ ...data, createdAt: FieldValue.serverTimestamp() }); id = r.id; }
 
@@ -162,13 +229,13 @@ export async function upgradeRequestHandler(req: any, res: any) {
     try {
       await db.collection("users").doc(uid).collection("notifications").add(userNoticeData({
         kind: "upgrade", status: "pending", requestId: id,
-        title: pending ? "Đã cập nhật yêu cầu nâng cấp" : "Đã gửi yêu cầu nâng cấp",
+        title: wasPending ? "Đã cập nhật yêu cầu nâng cấp" : "Đã gửi yêu cầu nâng cấp",
         body: `Yêu cầu ${PKG_LABEL[pkg]}, ${PERIOD[period].label} đã được gửi tới quản trị viên${mode === "transfer" ? " cùng xác nhận chuyển khoản" : ""}. ` +
           `Yêu cầu đang chờ duyệt, thường trong ngày. Bạn sẽ nhận thông báo tại đây khi có kết quả.`,
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
     const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
-    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, !!pending, pendingTotal), adminButton("upgrade"), undefined, decisionButtons(id));
+    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton("upgrade"), undefined, decisionButtons(id));
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
 }
@@ -182,7 +249,7 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     const rs = await tx.get(reqRef);
     if (!rs.exists) throw { status: 404, error: "Yêu cầu không còn tồn tại." };
     const r = rs.data() || {};
-    if (r.status !== "pending") throw { status: 409, error: "Yêu cầu này đã được xử lý." };
+    if (r.status !== "pending" && r.status !== "awaiting") throw { status: 409, error: "Yêu cầu này đã được xử lý." };
     if (decision === "reject") {
       tx.update(reqRef, { status: "rejected", reason, decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp() });
       tx.create(db.collection("users").doc(String(r.uid)).collection("notifications").doc(), userNoticeData({
@@ -416,7 +483,7 @@ export async function telegramWebhookHandler(req: any, res: any) {
     const r = snap.data() || {};
     const base = upgradeMessageHtml(r);
     const button = [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=upgrade` }];
-    if (r.status !== "pending") {
+    if (r.status !== "pending" && r.status !== "awaiting") {
       await answerCallback(cq.id, "Yêu cầu này đã được xử lý.", true);
       await editMessage(chatId, msgId, `${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy ? ` · ${tgEsc(r.decidedBy)}` : ""}`);
       return res.status(200).json({ ok: true });

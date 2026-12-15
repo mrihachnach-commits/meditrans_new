@@ -615,6 +615,23 @@ export default function App() {
   const [showApiSettings, setShowApiSettings] = useState(false);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  // v12.6: đến từ trang Nâng cấp (/app/?upgrade=level3&period=m3) → đăng nhập xong tự mở cửa sổ Nâng cấp đúng gói
+  const [upgradeInit, setUpgradeInit] = useState<{ pkg?: string; period?: string } | null>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const u = sp.get('upgrade');
+      if (u) {
+        const v = { pkg: u === '1' ? undefined : u, period: sp.get('period') || undefined };
+        sessionStorage.setItem('medtran_pending_upgrade', JSON.stringify(v));
+        sp.delete('upgrade'); sp.delete('period');
+        const qs = sp.toString();
+        window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+        return v;
+      }
+      const saved = sessionStorage.getItem('medtran_pending_upgrade');
+      return saved ? JSON.parse(saved) : null;
+    } catch { return null; }
+  });
   const [showToolbarBulkMenu, setShowToolbarBulkMenu] = useState(false);
   const [bulkKeysText, setBulkKeysText] = useState('');
   const [isBulkAdding, setIsBulkAdding] = useState(false);
@@ -1389,6 +1406,11 @@ export default function App() {
     return getEffectiveUserLevel(currentUserProfile, false);
   }, [user, userRole, currentUserProfile]);
   const isStaff = effectiveUserLevel >= 5;
+  useEffect(() => {
+    if (!upgradeInit || !user || !isUserProfileLoaded) return;
+    try { sessionStorage.removeItem('medtran_pending_upgrade'); } catch { /* */ }
+    setShowUpgradeModal(true);
+  }, [upgradeInit, user, isUserProfileLoaded]);
   // v12.5.3: trình duyệt gắn trong Telegram / Zalo / Facebook… — Google chặn đăng nhập ở đây
   const inAppBrowser = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -2049,6 +2071,7 @@ export default function App() {
                 role: isAdminUser ? 'admin' : 'user',
                 isBlocked: false
               }, { merge: true });
+              pingSignup(); // v12.6: trước đây đường tạo hồ sơ này không báo Telegram
             } catch (writeError: any) {
               console.error(`[Auth] Failed to create user profile:`, writeError);
               // We'll still set the local role for UI purposes
@@ -2412,6 +2435,15 @@ export default function App() {
     try { return (await getDoc(doc(db, 'blacklist', e))).exists(); }
     catch (err: any) { console.warn('[Auth] Không đọc được blacklist:', err?.message); return false; }
   };
+  /** v12.6: báo quản trị (Telegram) có tài khoản mới — gọi sau khi hồ sơ vừa được tạo, ở MỌI nơi tạo hồ sơ. Máy chủ chống gửi trùng. */
+  const pingSignup = () => {
+    void (async () => {
+      try {
+        const t = await auth.currentUser?.getIdToken();
+        if (t) await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'signup' }) });
+      } catch { /* không bắt buộc */ }
+    })();
+  };
   /** v11.20: chỉ TẠO hồ sơ khi chưa có (trước đây setDoc merge mỗi lần đăng nhập → ghi đè createdAt/role, bị rules từ chối) */
   const createProfileIfMissing = async (u: { uid: string; email: string | null; displayName: string | null; photoURL: string | null }, isAdminUser: boolean, displayName?: string) => {
     const ref = doc(db, 'users', u.uid);
@@ -2423,13 +2455,7 @@ export default function App() {
       photoURL: u.photoURL || null, createdAt: serverTimestamp(),
       role: isAdminUser ? 'admin' : 'user', isBlocked: false,
     });
-    // v12.5: báo quản trị có tài khoản mới (Telegram). Máy chủ tự kiểm tra hồ sơ vừa tạo; lỗi thì bỏ qua.
-    void (async () => {
-      try {
-        const t = await auth.currentUser?.getIdToken();
-        if (t) await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'signup' }) });
-      } catch { /* không bắt buộc */ }
-    })();
+    pingSignup();
   };
 
   const handleGoogleAuth = async () => {
@@ -5264,6 +5290,11 @@ export default function App() {
             {authError && (
               <div className="p-3 bg-rose-50 text-rose-600 rounded-xl text-xs font-semibold text-center">
                 {authError}
+              </div>
+            )}
+            {upgradeInit && (
+              <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-900 text-xs leading-relaxed text-center" role="note">
+                Đăng nhập bằng Google để tiếp tục <b>nâng cấp tài khoản</b>. Chưa có tài khoản thì lần đăng nhập đầu tiên sẽ tạo tài khoản Level 1 miễn phí.
               </div>
             )}
             {inAppBrowser && (
@@ -9028,7 +9059,9 @@ export default function App() {
           <UpgradeModal
             userProfile={currentUserProfile}
             isPrimaryAdmin={isPrimaryAdminUser(user)}
-            onClose={() => setShowUpgradeModal(false)}
+            onClose={() => { setShowUpgradeModal(false); setUpgradeInit(null); }}
+            initialPkg={upgradeInit?.pkg}
+            initialPeriod={upgradeInit?.period}
           />
         </React.Suspense>
       )}

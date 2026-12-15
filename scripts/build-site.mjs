@@ -381,7 +381,7 @@ const crumbsLd = (items) => ({
   itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.url })),
 });
 const crumbsHtml = (items) => `<nav class="crumbs wrap" aria-label="Đường dẫn"><ol>${items
-  .map((it, i) => (i < items.length - 1 ? `<li><a href="${it.url.replace(SITE, "")}">${esc(it.name)}</a></li>` : `<li aria-current="page">${esc(it.name)}</li>`))
+  .map((it, i) => (i < items.length - 1 ? `<li><a href="${it.url.replace(SITE, "")}">${esc(it.name)}</a></li>` : `<li aria-current="page"><span title="${esc(it.name)}">${esc(it.name)}</span></li>`))
   .join("")}</ol></nav>`;
 const initials = (name) => String(name).trim().split(/\s+/).slice(-2).map((w) => w[0] || "").join("").toUpperCase();
 const textHtml = (s) => esc(s).replace(/\n/g, "<br />");
@@ -613,60 +613,30 @@ for (const [id, pg] of pages) {
   };
   const initQr = isUpgrade ? buildInitialQrUrl() : "";
   const initMemo = bt.transferNote ? `${bt.transferNote} L2 1T` : "MEDTRAN [Email tài khoản] L2 1T";
+  // v12.6: trang Nâng cấp chỉ giới thiệu gói; chuyển khoản + mã QR làm TRONG ỨNG DỤNG (đăng nhập trước, mã chuyển khoản riêng cho từng giao dịch)
+  const plan = (key, lv, name, price, feats, accent) => `
+      <article class="plan plan-${accent}">
+        <span class="plan-lv">${lv}</span>
+        <h3>${name}</h3>
+        <p class="plan-price" data-plan-price="${key}"><b>${fmtVnd(price.m1)}</b> / tháng</p>
+        <p class="plan-alt" data-plan-alt="${key}">3 tháng ${fmtVnd(price.m3)} · 1 năm ${fmtVnd(price.y1)}</p>
+        <ul>${feats.map((f) => `<li>${f}</li>`).join("")}</ul>
+        <a class="btn btn-primary" href="/app/?upgrade=${key}">Chọn ${lv === "Gói riêng" ? "gói Lưu trữ" : lv}</a>
+      </article>`;
   const upgradeQrBlock = isUpgrade ? `
-  <section class="pay-qr" data-nang-cap-qr aria-labelledby="h-qr">
-    <div class="pay-qr-head">
-      <h2 id="h-qr">Chuyển khoản nâng cấp (Mã QR)</h2>
-      <div class="pay-qr-controls">
-        <div class="pay-qr-tabs" role="group" aria-label="Chọn gói">
-          <button type="button" data-qr-pkg="level2" aria-pressed="true">Level 2</button>
-          <button type="button" data-qr-pkg="level3" aria-pressed="false">Level 3</button>
-          <button type="button" data-qr-pkg="level4" aria-pressed="false">Level 4</button>
-          <button type="button" data-qr-pkg="storage" aria-pressed="false">Lưu trữ</button>
-        </div>
-        <div class="pay-qr-tabs" role="group" aria-label="Chọn thời hạn">
-          <button type="button" data-qr-period="m1" aria-pressed="true">1T</button>
-          <button type="button" data-qr-period="m3" aria-pressed="false">3T</button>
-          <button type="button" data-qr-period="y1" aria-pressed="false">1N</button>
-        </div>
-      </div>
+  <section class="upg" data-upgrade-cta aria-labelledby="h-upg">
+    <div class="upg-head">
+      <h2 id="h-upg">Nâng cấp ngay trong ứng dụng</h2>
+      <p>Dùng thử miễn phí trước với Level 1. Khi cần nâng cấp: đăng nhập, chọn gói, quét mã QR (số tiền và mã chuyển khoản đã điền sẵn), bấm <b>Tôi đã chuyển khoản</b>. MedTran báo cho bạn ngay khi tài khoản được kích hoạt.</p>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="/app/?upgrade=1">Đăng nhập để nâng cấp</a><a class="btn btn-quiet" href="/app/">Dùng thử miễn phí trước</a></div>
     </div>
-    <div class="pay-qr-grid">
-      <div class="pay-qr-info">
-        <div class="pay-qr-item">
-          <span class="pay-qr-label">Ngân hàng</span>
-          <span class="pay-qr-val" data-qr-bank>${esc(bt.bankName || bt.bankId)}</span>
-        </div>
-        <div class="pay-qr-item">
-          <span class="pay-qr-label">Số tiền</span>
-          <span class="pay-qr-val price" data-qr-amount>${fmtVnd(initPricing.level2.m1)}</span>
-        </div>
-        <div class="pay-qr-item">
-          <span class="pay-qr-label">Số tài khoản</span>
-          <div class="pay-qr-row">
-            <span class="pay-qr-val mono" data-qr-stk>${esc(bt.accountNumber || "Đang cập nhật")}</span>
-            <button type="button" class="pay-qr-copy" data-qr-copy-stk data-copy="${esc(bt.accountNumber || "")}"${bt.accountNumber ? "" : " hidden"}>Chép STK</button>
-          </div>
-        </div>
-        <div class="pay-qr-item">
-          <span class="pay-qr-label">Chủ tài khoản</span>
-          <span class="pay-qr-val" data-qr-owner>${esc(bt.accountName || "—")}</span>
-        </div>
-        <div class="pay-qr-item full">
-          <span class="pay-qr-label">Nội dung chuyển khoản</span>
-          <div class="pay-qr-row">
-            <span class="pay-qr-val mono" data-qr-memo>${esc(initMemo)}</span>
-            <button type="button" class="pay-qr-copy" data-qr-copy-memo data-copy="${esc(initMemo)}">Chép nội dung</button>
-          </div>
-        </div>
-      </div>
-      <div class="pay-qr-box">
-        <img data-qr-img src="${esc(initQr)}" alt="Mã QR chuyển khoản nâng cấp MedTran"${initQr ? "" : " hidden"} />
-        <p class="pay-qr-empty" data-qr-empty${initQr ? " hidden" : ""}>Chưa cấu hình số tài khoản / mã QR. Vui lòng liên hệ để nhận thông tin thanh toán.</p>
-        <span class="pay-qr-caption" data-qr-caption${initQr ? "" : " hidden"}>Quét QR · ${fmtVnd(initPricing.level2.m1)}</span>
-      </div>
+    <div class="plans">${[
+      plan("level2", "Level 2", "Cơ bản · 1 key", initPricing.level2, ["Không giới hạn trang dịch, tóm tắt mỗi ngày", "1 key Google Gemini miễn phí, 3 luồng"], "violet"),
+      plan("level3", "Level 3", "Nâng cao · nhiều key", initPricing.level3, ["Thêm nhiều key, tự đổi khi hết lượt", "Tới 6 luồng song song"], "sky"),
+      plan("level4", "Level 4", "Chuyên gia", initPricing.level4, ["Bản giữ định dạng không dấu bản quyền", "Nhiều hệ thống AI, tới 64 luồng"], "orange"),
+      plan("storage", "Gói riêng", "Lưu trữ bản dịch online", initPricing.storage, ["Lưu mọi bản dịch lên tài khoản", "Mở lại trên mọi máy, dùng kèm Level 1–4"], "emerald"),
+    ].join("")}
     </div>
-    <p class="pay-qr-note">Sau khi chuyển khoản, gửi xác nhận qua <a href="/lien-he/">trang Liên hệ</a> (kèm email tài khoản) để kích hoạt ngay. Level 1–3: bản dịch giữ định dạng có dấu bản quyền MedTran; <strong>Level 4 Chuyên gia</strong> không có dấu bản quyền.</p>
   </section>` : "";
   const form = isContact ? `
   <form class="form contact-form" data-form="contact" novalidate>

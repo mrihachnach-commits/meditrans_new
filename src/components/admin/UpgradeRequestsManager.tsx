@@ -16,6 +16,7 @@ const vnd = (n: number) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleSt
 const fmt = (v: any) => { const d = v?.toDate ? v.toDate() : null; return d ? d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; };
 const STATUS: Record<string, { label: string; cls: string }> = {
   pending: { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  awaiting: { label: 'Chưa báo chuyển khoản', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
   approved: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   rejected: { label: 'Đã từ chối', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
@@ -23,7 +24,8 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; onChanged?: () => void }> = ({ showToast, getIdToken, onChanged }) => {
   const [rows, setRows] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [filter, setFilter] = React.useState<'pending' | 'all'>('pending');
+  const [filter, setFilter] = React.useState<'pending' | 'awaiting' | 'all'>('pending');
+  const [codeQ, setCodeQ] = React.useState('');
   const [busy, setBusy] = React.useState<string | null>(null);
   const [rejecting, setRejecting] = React.useState<string | null>(null);
   const [reason, setReason] = React.useState('');
@@ -61,7 +63,10 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
     finally { setBusy(null); }
   };
 
-  const shown = rows.filter(r => filter === 'all' || r.status === 'pending');
+  const q = codeQ.trim().toUpperCase();
+  const shown = rows.filter(r => q
+    ? String(r.code || r.memo || '').toUpperCase().includes(q) || String(r.email || '').toUpperCase().includes(q)
+    : filter === 'all' || r.status === filter);
   const pendingCount = rows.filter(r => r.status === 'pending').length;
 
   return (
@@ -71,10 +76,12 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
         <p className="mt-1 text-xs text-slate-500 hidden sm:block">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {([['pending', `Chờ duyệt (${pendingCount})`], ['all', 'Tất cả']] as const).map(([k, l]) => (
+        {([['pending', `Chờ duyệt (${pendingCount})`], ['awaiting', 'Chưa báo CK'], ['all', 'Tất cả']] as const).map(([k, l]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${filter === k ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{l}</button>
         ))}
+        <input value={codeQ} onChange={e => setCodeQ(e.target.value)} placeholder="Tìm mã CK / email" aria-label="Tìm theo mã chuyển khoản hoặc email"
+          className="h-8 w-40 rounded-lg border border-slate-200 px-2.5 text-xs font-mono" />
         <span className="flex-1" />
         <button type="button" onClick={load} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"><RefreshCw className="w-3.5 h-3.5" />Tải lại</button>
       </div>
@@ -102,13 +109,13 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
                     <b className="tabular-nums text-slate-900">{vnd(r.amount)}</b>
                     {r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%)</span> : null}
                   </div>
-                  {r.memo && <p className="mt-1.5 text-xs text-slate-600">Nội dung CK: <span className="font-mono select-all break-all">{r.memo}</span></p>}
+                  {(r.code || r.memo) && <p className="mt-1.5 text-xs text-slate-600">Mã chuyển khoản: <span className="font-mono font-semibold text-slate-900 select-all break-all">{r.code || r.memo}</span></p>}
                   {r.note && <p className="mt-1.5 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
                   {r.decidedBy && <p className="mt-1.5 text-[11px] text-slate-500">Xử lý bởi {r.decidedBy}</p>}
                   {r.status === 'approved' && r.resultSummary && <p className="mt-1 text-xs text-emerald-700">{r.resultSummary}</p>}
                   {r.status === 'rejected' && r.reason && <p className="mt-1 text-xs text-slate-600">Lý do từ chối: {r.reason}</p>}
                 </div>
-                {r.status === 'pending' && (
+                {(r.status === 'pending' || r.status === 'awaiting') && (
                   <div className="grid grid-cols-2 sm:flex sm:flex-col gap-2 sm:w-32 shrink-0">
                     <button type="button" disabled={busy === r.id} onClick={() => decide(r, 'approve')}
                       className="h-11 sm:h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold">

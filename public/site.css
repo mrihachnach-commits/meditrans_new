@@ -591,3 +591,35 @@ html.mt-launcher-on footer{padding-bottom:104px}
   html.mt-launcher-on .sticky-app{right:80px}
   html.mt-launcher-on footer{padding-bottom:96px}
 }
+
+/* v12.6: trang Nâng cấp — thẻ gói, nâng cấp trong ứng dụng */
+.upg{margin:8px 0 40px}
+.upg-head{background:var(--white);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r-card);padding:24px}
+.upg-head h2{margin:0 0 8px;font-size:24px}
+.upg-head p{margin:0 0 16px;color:var(--ink-2)}
+.upg-head .cta{margin:0}
+.upg-head .launch-note{margin-top:16px}
+.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:20px}
+.plan{background:var(--white);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:var(--r-card);padding:20px;display:flex;flex-direction:column}
+.plan-violet{border-top-color:#7c3aed}.plan-sky{border-top-color:#0284c7}.plan-orange{border-top-color:#ea580c}.plan-emerald{border-top-color:#059669}
+.plan-lv{align-self:flex-start;font:600 12px/1 var(--sans);padding:5px 8px;border-radius:6px;background:var(--bg-2,#eef2f8);color:var(--ink-2)}
+.plan h3{font-size:17px;margin:12px 0 6px}
+.plan-price{margin:0;color:var(--ink-2)}.plan-price b{font:600 24px/1.2 var(--sans);color:var(--ink-blue);font-variant-numeric:tabular-nums}
+.plan-alt{margin:4px 0 12px;font-size:13px;color:var(--ink-3)}
+.plan ul{margin:0 0 16px;padding-left:18px;color:var(--ink-2);font-size:14px}
+.plan ul li{margin:4px 0}
+.plan .btn{margin-top:auto;justify-content:center}
+@media (max-width:960px){.plans{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.plans{grid-template-columns:1fr}.upg-head{padding:20px 16px}.upg-head .cta .btn{width:100%;justify-content:center}}
+.prose table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+/* v12.6: dòng đường dẫn "Trang chủ / Tên trang" — một hàng, tên dài thì rút gọn bằng dấu … */
+.crumbs ol{flex-wrap:nowrap;align-items:center;min-width:0}
+.crumbs li{display:flex;align-items:center;min-width:0;white-space:nowrap}
+.crumbs li:not(:last-child){flex-shrink:0}
+.crumbs li:last-child{overflow:hidden;flex:1 1 auto}
+.crumbs li+li::before{flex-shrink:0}
+.crumbs li:last-child span,.crumbs li:last-child a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+@media (max-width:760px){.crumbs{padding-top:16px;font-size:13px}.crumbs a{min-height:36px}}
+.crumbs a{min-height:0!important;display:inline!important;padding:10px 0;line-height:1.4}
+.crumbs li,.crumbs li:last-child span{line-height:1.4}
