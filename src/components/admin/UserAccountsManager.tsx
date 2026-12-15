@@ -473,7 +473,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                                 {u.displayName || u.email.split('@')[0]}
                               </span>
                               {u.isBlocked && (
-                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[9px] font-semibold rounded-md">
+                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-600 text-[10px] font-semibold rounded-md">
                                   Bị chặn
                                 </span>
                               )}

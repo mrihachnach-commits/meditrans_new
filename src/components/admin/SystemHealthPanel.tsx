@@ -1,3 +1,4 @@
+import { readApiJson } from '../../lib/apiError';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Database, Flame, UploadCloud, Trash2, Wrench, ExternalLink, Globe } from 'lucide-react';
 import { listOutbox, retryOutbox, clearPermanent, removeOutbox, OUTBOX_EVENT, OutboxItem } from '../../services/syncOutbox';
@@ -71,8 +72,7 @@ export const SystemHealthPanel: React.FC<{
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j?.error || `Lỗi ${r.status}`);
+    const j = await readApiJson(r);
     return j;
   }, [getIdToken]);
 

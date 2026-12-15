@@ -1,3 +1,4 @@
+import { readApiJson } from '../../lib/apiError';
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserProfile } from '../../types';
 import { X, Plus, Key, KeyRound, Trash2, CheckCircle2, AlertCircle, Loader2, Shield, Lock, Eye, EyeOff, Copy } from 'lucide-react';
@@ -43,8 +44,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data?.error || `Lỗi ${r.status}`);
+    const data = await readApiJson(r);
     return data;
   }, [getIdToken]);
 
@@ -233,7 +233,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                 <div key={k.id} className="p-4 bg-slate-50/70 border border-slate-200/80 rounded-2xl space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-semibold   ${
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold   ${
                         k.engine === 'gemini' ? 'bg-emerald-100 text-emerald-700' : 'bg-purple-100 text-purple-700'
                       }`}>
                         {k.engine === 'gemini' ? 'Gemini miễn phí' : (k.provider || 'Key hệ thống khác')}

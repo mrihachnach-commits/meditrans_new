@@ -1,3 +1,4 @@
+import { readApiJson } from '../../lib/apiError';
 import { BodyEditor } from './BodyEditor';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Save, Plus, Trash2, Check, EyeOff, Mail, RefreshCcw, ExternalLink } from 'lucide-react';
@@ -30,8 +31,7 @@ function useApi(getIdToken: () => Promise<string>) {
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j?.error || `Lỗi ${r.status}`);
+    const j = await readApiJson(r);
     return j;
   }, [getIdToken]);
 }

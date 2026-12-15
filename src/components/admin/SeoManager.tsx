@@ -6,6 +6,7 @@
  *    trang mạng xã hội chính thức (sameAs). Lưu ở siteMeta/seo; bấm "Cập nhật lên web" để áp dụng.
  *  - Công cụ: các đường dẫn kiểm tra của Google/Bing.
  */
+import { readApiJson } from '../../lib/apiError';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCcw, ExternalLink, Save, UploadCloud, Gauge, ShieldCheck, Search, ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -42,8 +43,7 @@ export const SeoManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<
   const api = useCallback(async (method: 'GET' | 'POST', body?: any) => {
     const token = await getIdToken();
     const r = await fetch('/api/admin/posts', { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j?.error || `Lỗi ${r.status}`);
+    const j = await readApiJson(r);
     return j;
   }, [getIdToken]);
 

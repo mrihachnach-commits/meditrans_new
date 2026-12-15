@@ -1155,6 +1155,9 @@ export default function App() {
     // On mobile, switch to split view automatically when opening a file
     if (window.innerWidth < 768) {
       setMobileViewMode('split');
+    } else {
+      // v12.12: máy tính bảng / máy tính → mở sẵn khung dịch bên cạnh (trước đây máy tính bảng dọc chỉ thấy PDF, không biết dịch ở đâu)
+      setShowTranslationPanel(true);
     }
     
     // Generate a temporary docId for local file
@@ -3590,6 +3593,9 @@ export default function App() {
     // On mobile, switch to split view automatically when opening a file
     if (window.innerWidth < 768) {
       setMobileViewMode('split');
+    } else {
+      // v12.12: máy tính bảng / máy tính → mở sẵn khung dịch bên cạnh (trước đây máy tính bảng dọc chỉ thấy PDF, không biết dịch ở đâu)
+      setShowTranslationPanel(true);
     }
 
     setFile(null); // We don't have a local File object
@@ -3829,6 +3835,9 @@ export default function App() {
       // On mobile, switch to split view automatically when opening a file
       if (window.innerWidth < 768) {
         setMobileViewMode('split');
+      } else {
+        // v12.12: máy tính bảng / máy tính → mở sẵn khung dịch bên cạnh (trước đây máy tính bảng dọc chỉ thấy PDF, không biết dịch ở đâu)
+        setShowTranslationPanel(true);
       }
 
       // Small delay to allow UI to update and browser to settle after file picker
@@ -5546,7 +5555,7 @@ export default function App() {
                 <AnnouncementBell count={bellCount} onClick={() => setShowAnnouncements(true)} />
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
                   <span className="text-[10px] font-semibold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
-                  <span className="text-[8px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
+                  <span className="text-[10px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
                 </div>
                 <div className="relative">
                   <button
@@ -5587,7 +5596,7 @@ export default function App() {
                       <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[9px] font-semibold",
+                          "px-2 py-0.5 rounded-full text-[10px] font-semibold",
                           isStaff 
                             ? "bg-amber-100 text-amber-700" 
                             : (effectiveUserLevel >= 4
@@ -5600,7 +5609,7 @@ export default function App() {
                         </span>
                         {effectiveUserLevel < 5 && (
                           <span className={cn(
-                            "px-2 py-0.5 rounded-full text-[9px] font-semibold",
+                            "px-2 py-0.5 rounded-full text-[10px] font-semibold",
                             hasCloudStorage ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-100 text-slate-600"
                           )}>
                             {hasCloudStorage ? 'Lưu trữ: Đang bật' : `Lưu thử ${cloudKeys?.length ?? 0}/${capsFor(1).cloudSavePages} tr`}
@@ -5621,7 +5630,7 @@ export default function App() {
                             <span>Tóm tắt:</span>
                             <span className="font-medium text-amber-700 tabular-nums">{dailyQuota.summaryRemaining}/{dailyQuota.summaryLimit} tr</span>
                           </div>
-                          <div className="text-[9px] text-slate-400 text-right">Đặt lại lúc 0:00</div>
+                          <div className="text-[10px] text-slate-400 text-right">Đặt lại lúc 0:00</div>
                         </div>
                       )}
                       {effectiveUserLevel < 5 && (
@@ -5774,7 +5783,7 @@ export default function App() {
                         className="flex items-center gap-1.5 pl-2 pr-3 py-1 bg-white border border-slate-200 text-slate-700 text-[11px] font-medium rounded-full hover:border-indigo-300 hover:text-indigo-700 transition ml-2"
                         title="Tệp đang mở trên máy này, chưa lưu ở đâu. Bấm để lưu lên Google Drive và mở lại trên máy khác."
                       >
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px]"><Laptop className="w-3 h-3" />Chưa lưu</span>
+                        <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px]"><Laptop className="w-3 h-3" />Chưa lưu</span>
                         <CloudUpload className="w-3.5 h-3.5 text-indigo-600" />
                         <span>Lưu lên Drive</span>
                       </button>
@@ -5807,31 +5816,31 @@ export default function App() {
                     <div className="flex md:hidden items-center gap-0.5 mr-2">
                       <button aria-label="Tài khoản" type="button"
                         onClick={() => setShowMobileAccount(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Tài khoản, hạn mức, đăng xuất"
                       >
-                        <UserIcon className="w-3.5 h-3.5" />
+                        <UserIcon className="w-4 h-4" />
                       </button>
                       <button aria-label="Cài đặt hệ thống" 
                         onClick={() => setShowSettings(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Cài đặt hệ thống"
                       >
-                        <Settings className="w-3.5 h-3.5" />
+                        <Settings className="w-4 h-4" />
                       </button>
                       <button aria-label="Quản lý API Keys" 
                         onClick={() => setShowApiSettings(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Quản lý API Keys"
                       >
-                        <Key className="w-3.5 h-3.5" />
+                        <Key className="w-4 h-4" />
                       </button>
                       <button aria-label="Đóng PDF" 
                         onClick={clearFile}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Đóng PDF"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
 
@@ -5843,7 +5852,7 @@ export default function App() {
 
                   <div className="h-4 w-px bg-slate-200 hidden xs:block" />
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="hidden md:flex items-center gap-0.5">
                     <button aria-label="Trang trước" 
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                       disabled={currentPage === 1}
@@ -5865,7 +5874,7 @@ export default function App() {
                         }}
                         className="w-8 md:w-9 h-5 md:h-6 text-center text-[10px] md:text-[11px] font-semibold border border-slate-200 rounded bg-slate-50 focus:bg-white focus:ring-1 focus:ring-indigo-500 transition px-0"
                       />
-                      <span className="text-[9px] md:text-[10px] font-semibold text-slate-400">/ {numPages}</span>
+                      <span className="text-[10px] md:text-[10px] font-semibold text-slate-400">/ {numPages}</span>
                     </div>
                     <button aria-label="Trang sau" 
                       onClick={() => setCurrentPage(p => Math.min(numPages, p + 1))}
@@ -6037,33 +6046,33 @@ export default function App() {
                 onWheel={e => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
                 <div className="flex items-center gap-3 min-w-max">
                   <div className="flex items-center gap-2">
-                    <div className="flex md:hidden items-center gap-0.5 mr-1">
+                    <div className={cn("md:hidden items-center gap-0.5 mr-1", mobileViewMode === 'translation' ? "flex" : "hidden")}>
                       <button aria-label="Tài khoản" type="button"
                         onClick={() => setShowMobileAccount(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Tài khoản, hạn mức, đăng xuất"
                       >
-                        <UserIcon className="w-3.5 h-3.5" />
+                        <UserIcon className="w-4 h-4" />
                       </button>
                       <button aria-label="Cài đặt hệ thống" 
                         onClick={() => setShowSettings(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Cài đặt hệ thống"
                       >
-                        <Settings className="w-3.5 h-3.5" />
+                        <Settings className="w-4 h-4" />
                       </button>
                       <button aria-label="Quản lý API Keys" 
                         onClick={() => setShowApiSettings(true)}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                         title="Quản lý API Keys"
                       >
-                        <Key className="w-3.5 h-3.5" />
+                        <Key className="w-4 h-4" />
                       </button>
                       <button aria-label="Đóng tài liệu" 
                         onClick={clearFile}
-                        className="p-1.5 text-slate-400 active:text-indigo-600 transition-colors"
+                        className="p-2.5 text-slate-500 active:text-indigo-600 transition-colors"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="flex items-center gap-1 p-1 bg-slate-100/50 rounded-lg border border-slate-200/50">
@@ -6110,7 +6119,7 @@ export default function App() {
                       title="Dừng dịch thuật"
                     >
                       <Square className="w-2.5 h-2.5 fill-current" />
-                      <span className="text-[9px] font-semibold tracking-tight">Dừng</span>
+                      <span className="text-[10px] font-semibold tracking-tight">Dừng</span>
                     </button>
                   )}
 
@@ -6166,7 +6175,7 @@ export default function App() {
                       "w-1.5 h-1.5 rounded-full",
                       autoTranslate ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
                     )} />
-                    <span className="text-[9px] font-semibold tracking-tight">Auto</span>
+                    <span className="text-[10px] font-semibold tracking-tight">Auto</span>
                   </button>
 
                   <div className="h-4 w-px bg-slate-200" />
@@ -6240,7 +6249,7 @@ export default function App() {
                         onClick={() => handleSummarize('page')}
                         disabled={isSummarizing}
                         className={cn(
-                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
+                          "px-2 md:px-3 py-1.5 rounded-xl text-[10px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
                           isSummarizing 
                             ? "text-slate-400 opacity-50" 
                             : "bg-white text-indigo-600 shadow-sm hover:bg-indigo-50"
@@ -6294,7 +6303,7 @@ export default function App() {
                         onClick={() => handleSummarize('document')}
                         disabled={isSummarizing}
                         className={cn(
-                          "px-2 md:px-3 py-1.5 rounded-xl text-[9px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
+                          "px-2 md:px-3 py-1.5 rounded-xl text-[10px] md:text-[10px] font-semibold   transition flex items-center gap-1.5 md:gap-2",
                           isSummarizing 
                             ? "text-slate-400 opacity-50" 
                             : "bg-white text-indigo-600 shadow-sm hover:bg-indigo-50"
@@ -6330,15 +6339,15 @@ export default function App() {
                       >
                         <Zap className={cn("w-3 h-3", serviceStatus.activeKeys > 0 ? "text-amber-500" : "text-slate-400")} />
                         <div className="flex flex-col">
-                          <span className="text-[8px] leading-none font-semibold tracking-tight text-indigo-700 mb-0.5">
+                          <span className="text-[10px] leading-none font-semibold tracking-tight text-indigo-700 mb-0.5">
                             {serviceStatus.model.toLowerCase().includes('flash') ? "Gemini Flash" : "Gemini Pro"}
                           </span>
                           <div className="flex items-center gap-1">
-                            <span className="text-[7px] font-semibold text-indigo-400 leading-none">
+                            <span className="text-[10px] font-semibold text-indigo-400 leading-none">
                               {serviceStatus.activeKeys}/{serviceStatus.totalKeys} Keys
                             </span>
                             {serviceStatus.lastUsedSuffix !== '...' && (
-                              <span className="text-[7px] px-1 bg-white rounded-sm text-indigo-600 font-mono leading-none border border-indigo-100">
+                              <span className="text-[10px] px-1 bg-white rounded-sm text-indigo-600 font-mono leading-none border border-indigo-100">
                                 *{serviceStatus.lastUsedSuffix}
                               </span>
                             )}
@@ -6363,12 +6372,12 @@ export default function App() {
                         {copiedPage === currentPage ? (
                           <>
                             <Check className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-semibold">Đã chép</span>
+                            <span className="hidden xs:inline text-[10px] font-semibold">Đã chép</span>
                           </>
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-semibold text-slate-400">Chép</span>
+                            <span className="hidden xs:inline text-[10px] font-semibold text-slate-400">Chép</span>
                           </>
                         )}
                       </button>
@@ -6382,7 +6391,7 @@ export default function App() {
                             title="Lưu tóm tắt vào đám mây"
                           >
                             {isSavingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                            <span className="hidden xs:inline text-[9px] font-semibold">Lưu</span>
+                            <span className="hidden xs:inline text-[10px] font-semibold">Lưu</span>
                           </button>
                           <button 
                             onClick={handleDownloadSummary}
@@ -6390,7 +6399,7 @@ export default function App() {
                             title="Tải xuống tóm tắt"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span className="hidden xs:inline text-[9px] font-semibold text-slate-400">Tải</span>
+                            <span className="hidden xs:inline text-[10px] font-semibold text-slate-400">Tải</span>
                           </button>
                         </>
                       )}
@@ -6685,8 +6694,25 @@ export default function App() {
                         className="h-full flex flex-col items-center justify-center text-slate-400 text-center"
                       >
                         <Search className="w-12 h-12 mb-4 opacity-20" />
-                        <p className="text-sm font-medium">Chưa có bản dịch cho trang này.</p>
-                        <p className="text-xs">Nhấn "Dịch trang này" để bắt đầu.</p>
+                        <p className="text-sm font-medium">Chưa có bản dịch cho trang {currentPage}.</p>
+                        {hasValidKeysForFolder(activeKeyFolder) ? (
+                          <>
+                            <button type="button" onClick={() => translateCurrentPage(currentPage, true)}
+                              className="mt-4 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-2 shadow-sm">
+                              <Languages className="w-4 h-4" />Dịch trang này
+                            </button>
+                            <p className="mt-2 text-xs text-slate-400 max-w-[260px]">Hoặc bấm <b>Dịch toàn bộ</b> trên thanh công cụ để dịch cả tài liệu.</p>
+                          </>
+                        ) : (
+                          <div className="mt-4 max-w-[300px] text-slate-600">
+                            <p className="text-xs leading-relaxed">Để dịch, MedTran cần 1 key Google Gemini <b>miễn phí</b> của bạn. Lấy key mất khoảng 2 phút.</p>
+                            <button type="button" onClick={() => setShowApiSettings(true)}
+                              className="mt-3 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-2 shadow-sm">
+                              <Key className="w-4 h-4" />Thêm key miễn phí
+                            </button>
+                            <a href="/bai-viet/lay-api-key-google-gemini-mien-phi/" target="_blank" rel="noopener noreferrer" className="mt-1 inline-block py-2 text-xs text-indigo-600 underline">Cách lấy key Google Gemini</a>
+                          </div>
+                        )}
                       </motion.div>
                     )
                   ) : (translations[currentPage]?.status === 'loading' && !translations[currentPage].content && (!activeTranslation || activeTranslation.page !== currentPage)) ? (
@@ -6788,7 +6814,7 @@ export default function App() {
 
       {/* Tablet Navigation Buttons */}
       {pdfDoc && !showSettings && !showAuthModal && (
-        <div className="fixed bottom-6 md:bottom-8 left-0 right-0 pointer-events-none z-40 hidden md:flex justify-between px-4 md:px-12">
+        <div className={cn("fixed bottom-6 md:bottom-8 left-0 right-0 pointer-events-none z-40 hidden md:flex justify-between px-4 md:px-8", showTranslationPanel && !isFullScreen && "md:right-1/2")}>
           <button aria-label="Trang trước" 
             onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
             disabled={currentPage === 1 || isPdfLoading || isRendering}
@@ -6969,40 +6995,40 @@ export default function App() {
               <button 
                 onClick={() => setViewMode('pdf')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
+                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'pdf' 
                     ? "bg-white text-indigo-600 shadow-sm" 
                     : "text-slate-500"
                 )}
               >
-                <FileText className="w-2.5 h-2.5" />
+                <FileText className="w-3.5 h-3.5" />
                 PDF
               </button>
               <button 
                 onClick={() => setViewMode('split')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
+                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'split' 
                     ? "bg-white text-indigo-600 shadow-sm" 
                     : "text-slate-500"
                 )}
               >
-                <Layout className="w-2.5 h-2.5" />
+                <Layout className="w-3.5 h-3.5" />
                 Đôi
               </button>
               <button 
                 onClick={() => setViewMode('translation')}
                 className={cn(
-                  "flex items-center gap-0.5 px-1.5 py-1 rounded-full text-[7px] font-semibold   transition duration-300",
+                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'translation' 
                     ? "bg-white text-indigo-600 shadow-sm" 
                     : "text-slate-500"
                 )}
               >
-                <Languages className="w-2.5 h-2.5" />
+                <Languages className="w-3.5 h-3.5" />
                 Dịch
               </button>
             </div>
@@ -7017,12 +7043,12 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === 1}
-                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
+                className="p-2.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               
-              <span className="text-[10px] font-semibold text-slate-800 min-w-[30px] text-center">{currentPage}/{numPages}</span>
+              <span className="text-xs font-semibold text-slate-800 min-w-[34px] text-center tabular-nums">{currentPage}/{numPages}</span>
               
               <button aria-label="Trang sau" 
                 onClick={() => {
@@ -7030,7 +7056,7 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === numPages}
-                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
+                className="p-2.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -7086,7 +7112,8 @@ export default function App() {
                 aria-label="Tự dịch khi lật trang" title="Tự dịch khi lật trang"
                 onClick={toggleAutoTranslate}
                 className={cn(
-                  "p-2 rounded-full transition relative",
+                  // v12.12: màn hẹp ẩn nút này (đã có công tắc "Auto" ở thanh công cụ khung dịch) để thanh nổi không tràn
+                  "p-2 rounded-full transition relative hidden min-[400px]:inline-flex",
                   autoTranslate ? "text-emerald-600" : "text-slate-400"
                 )}
               >
@@ -7300,7 +7327,7 @@ export default function App() {
                         onChange={(e) => setAutoTranslateLookAhead(parseInt(e.target.value))}
                         className="w-full h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                       />
-                      <p className="text-[9px] text-slate-400 italic">
+                      <p className="text-[10px] text-slate-400 italic">
                         * Tự động dịch trước các trang tiếp theo để trải nghiệm đọc mượt mà hơn.
                       </p>
                     </div>
@@ -7619,7 +7646,7 @@ export default function App() {
                             <LayoutTemplate className="w-4 h-4" />
                             Dịch toàn bộ giữ định dạng
                           </button>
-                          <p className="text-[9px] text-slate-400 leading-snug px-1">
+                          <p className="text-[10px] text-slate-400 leading-snug px-1">
                             Giữ định dạng: trang đã dịch trước đó (kể cả trên máy khác) được dựng lại, không tốn token; trang scan được nhận dạng chữ (OCR) rồi dịch. Theo dõi tiến độ và xuất PDF ở tab "Giữ định dạng".
                           </p>
                           <button
@@ -7677,7 +7704,7 @@ export default function App() {
                     
                     {bulkTranslateStatus !== 'idle' && (
                       <div className="mt-3 space-y-1.5 px-1 animate-in fade-in slide-in-from-top-2">
-                        <div className="flex justify-between items-center text-[9px] font-semibold text-slate-500">
+                        <div className="flex justify-between items-center text-[10px] font-semibold text-slate-500">
                           <span>
                             {bulkTranslateStatus === 'translating' ? 'Tiến độ dịch thuật' : 
                              bulkTranslateStatus === 'completed' ? 'Hoàn tất dịch thuật' : 'Hết hạn mức API'}
@@ -7699,7 +7726,7 @@ export default function App() {
                             style={{ width: `${bulkTranslateProgress}%` }}
                           />
                         </div>
-                        <p className="text-[8px] text-slate-400 text-center italic">
+                        <p className="text-[10px] text-slate-400 text-center italic">
                           {bulkTranslateStatus === 'translating' 
                             ? `Đang sử dụng pool keys (${userKeys.length} keys) để dịch song song...`
                             : bulkTranslateStatus === 'completed'
@@ -7928,7 +7955,7 @@ export default function App() {
                     {rotatingKeyCount > 1 && (
                       <div className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100">
                         <RefreshCcw className="w-2.5 h-2.5" />
-                        <span className="text-[8px] font-semibold">Luân phiên: BẬT ({rotatingKeyCount})</span>
+                        <span className="text-[10px] font-semibold">Luân phiên: BẬT ({rotatingKeyCount})</span>
                       </div>
                     )}
                   </div>
@@ -8042,7 +8069,7 @@ export default function App() {
                                 ? 'Thêm nhiều key Google Gemini cùng lúc'
                                 : 'Thêm nhiều key cùng lúc (tự nhận diện hệ thống)'}
                             </span>
-                            <span className="text-[9px] text-violet-500">Tối đa 100 dòng</span>
+                            <span className="text-[10px] text-violet-500">Tối đa 100 dòng</span>
                           </div>
                           <textarea
                             value={bulkKeysText}
@@ -8232,27 +8259,27 @@ export default function App() {
                                   <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                     <span className="text-xs font-semibold text-slate-700">{key.name}</span>
                                     {isProxy ? (
-                                      <span className="text-[8px] bg-sky-100 text-sky-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                                      <span className="text-[10px] bg-sky-100 text-sky-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1">
                                         <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'Proxy Key'}
                                       </span>
                                     ) : (
-                                      <span className="text-[8px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 3.1 Flash-Lite">
+                                      <span className="text-[10px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 3.1 Flash-Lite">
                                         <Cpu className="w-2.5 h-2.5" /> Gemini Free · 3.1 Flash-Lite
                                       </span>
                                     )}
                                     {!allowed && !key.disabled && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700">
                                         {isProxy ? 'Cần Level 4+' : 'Cần Level 3+'}
                                       </span>
                                     )}
                                     {allowed || key.disabled ? (
                                       key.disabled ? (
-                                        <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ Key Hệ Thống">
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ Key Hệ Thống">
                                           Đã tắt
                                         </span>
                                       ) : keyTestResults[key.id] ? (
                                         <span className={cn(
-                                          "text-[8px] px-1.5 py-0.5 rounded-full font-semibold  ",
+                                          "text-[10px] px-1.5 py-0.5 rounded-full font-semibold  ",
                                           keyTestResults[key.id].success ? "bg-emerald-100 text-emerald-600"
                                             : (keyTestResults[key.id] as any).errorKind === 'quota' ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-600"
                                         )} title={keyLastTestAt[key.id] ? `Dịch thử lúc ${new Date(keyLastTestAt[key.id]).toLocaleTimeString('vi-VN')}` : undefined}>
@@ -8260,7 +8287,7 @@ export default function App() {
                                         </span>
                                       ) : key.status ? (
                                         <span className={cn(
-                                          "text-[8px] px-1.5 py-0.5 rounded-full font-semibold  ",
+                                          "text-[10px] px-1.5 py-0.5 rounded-full font-semibold  ",
                                           key.status === 'active' ? "bg-emerald-100 text-emerald-600" : "bg-rose-100 text-rose-600"
                                         )}>
                                           {key.status === 'active' ? 'Hoạt động' : 'Lỗi'}
@@ -8268,15 +8295,15 @@ export default function App() {
                                       ) : null
                                     ) : null}
                                     {allowed && !key.disabled && lastOkKey && (key.id === 'system_proxy' ? 'system_proxy' : (key.value || '').trim()) === lastOkKey && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-emerald-500 text-white flex items-center gap-1" title="Key vừa dịch thành công gần nhất">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-emerald-500 text-white flex items-center gap-1" title="Key vừa dịch thành công gần nhất">
                                         <span className="w-1.5 h-1.5 rounded-full bg-white"></span>Đang dùng
                                       </span>
                                     )}
                                     {selectedKeyId === key.id && allowed && !key.disabled && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-600 text-white">Ưu tiên</span>
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-600 text-white">Ưu tiên</span>
                                     )}
                                     {key.ownerId !== user.uid && !key.isSystem && (
-                                      <span className="text-[8px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-100 text-indigo-600 flex items-center gap-1">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-indigo-100 text-indigo-600 flex items-center gap-1">
                                         <Users className="w-2 h-2" />
                                         Được chia sẻ
                                       </span>
@@ -8292,7 +8319,7 @@ export default function App() {
                                     type="button"
                                     onClick={() => handleTestKey(key.id, key.value)}
                                     disabled={testingKeyId === key.id}
-                                    className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[9px] font-semibold flex items-center gap-1 transition disabled:opacity-50"
+                                    className="px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-semibold flex items-center gap-1 transition disabled:opacity-50"
                                     title="Chạy thử dịch 1 đoạn văn mẫu"
                                   >
                                     {testingKeyId === key.id ? (
@@ -8914,7 +8941,7 @@ export default function App() {
                           {diagnosticResults.auth.status !== 'ok' && (
                             <div className="mt-2 space-y-1">
                               {diagnosticResults.auth.advice && (
-                                <p className="text-[9px] text-rose-700 font-medium">{diagnosticResults.auth.advice}</p>
+                                <p className="text-[10px] text-rose-700 font-medium">{diagnosticResults.auth.advice}</p>
                               )}
                               <a 
                                 href={diagnosticResults.auth.link || `https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=${diagnosticResults.projectId}`}
@@ -8948,7 +8975,7 @@ export default function App() {
                           {diagnosticResults.firestore.status !== 'ok' && (
                             <div className="mt-2 space-y-2">
                               {diagnosticResults.firestore.advice && (
-                                <p className="text-[9px] text-rose-700 font-medium">{diagnosticResults.firestore.advice}</p>
+                                <p className="text-[10px] text-rose-700 font-medium">{diagnosticResults.firestore.advice}</p>
                               )}
                               <a 
                                 href={diagnosticResults.firestore.link || `https://console.cloud.google.com/apis/library/firestore.googleapis.com?project=${diagnosticResults.projectId}`}
@@ -8959,7 +8986,7 @@ export default function App() {
                                 {diagnosticResults.firestore.link ? "Mở Console ngay" : "Kích hoạt Firestore API"} <ExternalLink className="w-3 h-3" />
                               </a>
                               {!diagnosticResults.firestore.advice && (
-                                <p className="text-[9px] text-rose-500 italic">
+                                <p className="text-[10px] text-rose-500 italic">
                                   Gợi ý: Nếu API đã bật, hãy đảm bảo bạn đã "Tạo Database" trong Firebase Console.
                                 </p>
                               )}

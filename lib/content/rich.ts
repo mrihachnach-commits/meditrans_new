@@ -1,5 +1,3 @@
-import sanitizeHtml from "sanitize-html";
-import { toSanitizeHtmlOptions } from "@hnanh90/smooth-editor/policy";
 
 /**
  * v12.9: nội dung soạn bằng SmoothEditor — lưu trong `body` với dòng đánh dấu ở đầu (giống src/lib/richContent.ts).
@@ -10,14 +8,16 @@ export const RICH_MARKER = "<!--smooth-editor-->";
 export const isRich = (body: unknown): boolean => typeof body === "string" && body.trimStart().startsWith(RICH_MARKER);
 export const stripRich = (body: string) => (isRich(body) ? String(body).trimStart().slice(RICH_MARKER.length).replace(/^\s*\n/, "") : body);
 
-export function sanitizeRich(html: string): string {
+// v12.13: nạp thư viện lọc HTML khi cần (chỉ khi lưu nội dung trực quan) — lỗi thư viện không làm hỏng các chức năng khác
+export async function sanitizeRich(html: string): Promise<string> {
+  const [{ default: sanitizeHtml }, { toSanitizeHtmlOptions }] = await Promise.all([import("sanitize-html"), import("@hnanh90/smooth-editor/policy")]);
   return sanitizeHtml(String(html || ""), toSanitizeHtmlOptions({ outputMode: "classes" }) as any).trim();
 }
 
 /** Chuẩn hoá trường body trước khi lưu: HTML trực quan → lọc lại và giữ dấu; Markdown → giữ nguyên. */
-export function normalizeBody(body: string): string {
+export async function normalizeBody(body: string): Promise<string> {
   if (!isRich(body)) return body;
-  return `${RICH_MARKER}\n${sanitizeRich(stripRich(body))}`;
+  return `${RICH_MARKER}\n${await sanitizeRich(stripRich(body))}`;
 }
 
 /** Độ dài chữ thật (bỏ thẻ) — để kiểm tra "nội dung quá ngắn" đúng với cả HTML */

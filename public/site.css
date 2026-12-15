@@ -716,3 +716,7 @@ html.mt-launcher-on footer{padding-bottom:104px}
 /* v12.9: nội dung soạn bằng SmoothEditor — theo nhận diện MedTran */
 .se-content{--se-text:var(--ink);--se-muted:var(--ink-2);--se-border:var(--line);--se-surface:var(--white);--se-surface-alt:#f5f8fc;--se-accent:var(--accent);--se-radius:var(--r-card);font-family:var(--sans)}
 .prose .se-content h2,.prose .se-content h3{font-family:var(--serif)}
+/* v12.12: vùng bấm trên màn cảm ứng */
+@media (pointer:coarse){
+  .mode-more,.author-name,.byline a,.meta a{display:inline-flex;align-items:center;min-height:40px}
+}

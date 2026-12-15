@@ -1,3 +1,4 @@
+import { readApiJson } from '../../lib/apiError';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Plus,
@@ -68,8 +69,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data?.error || `Lỗi ${r.status}`);
+    const data = await readApiJson(r);
     return data;
   }, [getIdToken]);
 
@@ -355,7 +355,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                         ) : (
                           <div>
                             <span className="font-semibold text-slate-800 block text-xs">{k.name}</span>
-                            <span className="text-[9px] text-slate-400 font-mono">{k.provider || k.engine}{k.baseUrl ? ` · ${k.baseUrl}` : ''}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">{k.provider || k.engine}{k.baseUrl ? ` · ${k.baseUrl}` : ''}</span>
                           </div>
                         )}
                       </td>

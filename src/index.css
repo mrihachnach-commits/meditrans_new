@@ -273,3 +273,11 @@
 .medtran-rich .ProseMirror ul:not([class]), .se-content ul:not([class]) { list-style: disc; padding-left: 1.5em; }
 .medtran-rich .ProseMirror ol:not([class]), .se-content ol:not([class]) { list-style: decimal; padding-left: 1.5em; }
 .medtran-rich .ProseMirror a, .se-content a { color: #2340a8; text-decoration: underline; }
+
+
+/* v12.12: màn hình cảm ứng — vùng bấm tối thiểu 36px cho nút, ô nhập (hướng dẫn tiếp cận: ≥ 24px, khuyến nghị 44px) */
+@media (pointer: coarse) {
+  button, [role="button"], select { min-height: 36px; }
+  button:has(> svg:only-child), [role="button"]:has(> svg:only-child) { min-width: 36px; }
+  input[type="number"], input[type="text"], input[type="search"], input[type="email"], input:not([type]) { min-height: 36px; }
+}

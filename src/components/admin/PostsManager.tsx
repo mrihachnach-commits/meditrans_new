@@ -1,3 +1,4 @@
+import { readApiJson } from '../../lib/apiError';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText, Database } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
@@ -90,8 +91,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j?.error || `Lỗi ${r.status}`);
+    const j = await readApiJson(r);
     return j;
   }, [getIdToken]);
 

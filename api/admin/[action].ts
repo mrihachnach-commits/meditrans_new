@@ -2,32 +2,27 @@
 // (gói Vercel Hobby giới hạn 12 function mỗi deployment).
 // URL không đổi: /api/admin/create-user, /api/admin/list-users, ...
 // Mã xử lý từng route nằm ở lib/admin/*.ts (ngoài thư mục api/ nên không bị tính là function).
-import changePasswordHandler from "../../lib/admin/change-password.js";
-import createUserHandler from "../../lib/admin/create-user.js";
-import deleteUserHandler from "../../lib/admin/delete-user.js";
-import diagnosticsHandler from "../../lib/admin/diagnostics.js";
-import factoryResetHandler from "../../lib/admin/factory-reset.js";
-import listUsersHandler from "../../lib/admin/list-users.js";
-import systemKeysHandler from "../../lib/admin/system-keys.js";
-import userKeysHandler from "../../lib/admin/user-keys.js";
-import postsHandler from "../../lib/admin/posts.js";
-import { upgradeAdminHandler, notifyAdminHandler } from "../../lib/notify/events.js";
-import { paymentsAdminHandler } from "../../lib/pay/sepay.js";
+//
+// v12.13: mỗi route được nạp RIÊNG khi có yêu cầu (dynamic import). Trước đây mọi route nạp chung lúc khởi động:
+// chỉ cần MỘT thư viện của một route lỗi trên Vercel (ví dụ thư viện lọc HTML của Bài viết) là TOÀN BỘ /api/admin/*
+// trả "500" trống, kể cả Key người dùng và Kiểm tra hệ thống. Nay route lỗi chỉ ảnh hưởng chính nó và trả về JSON
+// có nội dung lỗi để quản trị viên đọc được.
 import { withAdminLog } from "../../lib/notify/adminLog.js";
 
-const ROUTES: Record<string, (req: any, res: any) => any> = {
-  "change-password": changePasswordHandler,
-  "create-user": createUserHandler,
-  "delete-user": deleteUserHandler,
-  "diagnostics": diagnosticsHandler,
-  "factory-reset": factoryResetHandler,
-  "list-users": listUsersHandler,
-  "system-keys": systemKeysHandler,
-  "user-keys": userKeysHandler,
-  "posts": postsHandler,
-  "upgrade-requests": upgradeAdminHandler,
-  "notify": notifyAdminHandler,
-  "payments": paymentsAdminHandler,
+type Handler = (req: any, res: any) => any;
+const ROUTES: Record<string, () => Promise<Handler>> = {
+  "change-password": async () => (await import("../../lib/admin/change-password.js")).default,
+  "create-user": async () => (await import("../../lib/admin/create-user.js")).default,
+  "delete-user": async () => (await import("../../lib/admin/delete-user.js")).default,
+  "diagnostics": async () => (await import("../../lib/admin/diagnostics.js")).default,
+  "factory-reset": async () => (await import("../../lib/admin/factory-reset.js")).default,
+  "list-users": async () => (await import("../../lib/admin/list-users.js")).default,
+  "system-keys": async () => (await import("../../lib/admin/system-keys.js")).default,
+  "user-keys": async () => (await import("../../lib/admin/user-keys.js")).default,
+  "posts": async () => (await import("../../lib/admin/posts.js")).default,
+  "upgrade-requests": async () => (await import("../../lib/notify/events.js")).upgradeAdminHandler,
+  "notify": async () => (await import("../../lib/notify/events.js")).notifyAdminHandler,
+  "payments": async () => (await import("../../lib/pay/sepay.js")).paymentsAdminHandler,
 };
 
 export default async function handler(req: any, res: any) {
@@ -38,8 +33,23 @@ export default async function handler(req: any, res: any) {
     const m = String(req.url || "").split("?")[0].match(/\/api\/admin\/([^/]+)\/?$/);
     action = m ? decodeURIComponent(m[1]) : "";
   }
-  const route = Object.prototype.hasOwnProperty.call(ROUTES, action) ? ROUTES[action] : undefined;
-  if (!route) return res.status(404).json({ error: "Not found" });
-  // v12.5: mọi thao tác thay đổi thành công đều ghi vào Nhật ký quản trị (adminLogs)
-  return withAdminLog(action, route)(req, res);
+  const load = Object.prototype.hasOwnProperty.call(ROUTES, action) ? ROUTES[action] : undefined;
+  if (!load) return res.status(404).json({ error: "Not found" });
+  let route: Handler;
+  try {
+    route = await load();
+    if (typeof route !== "function") throw new Error("route không phải hàm");
+  } catch (e: any) {
+    const msg = String(e?.message || e).slice(0, 300);
+    console.error(`[admin] Không nạp được mô-đun "${action}":`, msg);
+    return res.status(500).json({ error: `Máy chủ không nạp được chức năng "${action}": ${msg}` });
+  }
+  try {
+    // v12.5: mọi thao tác thay đổi thành công đều ghi vào Nhật ký quản trị (adminLogs)
+    return await withAdminLog(action, route)(req, res);
+  } catch (e: any) {
+    const msg = String(e?.message || e).slice(0, 300);
+    console.error(`[admin] Lỗi "${action}":`, msg);
+    if (!res.headersSent) return res.status(500).json({ error: `Lỗi máy chủ (${action}): ${msg}` });
+  }
 }

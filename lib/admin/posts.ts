@@ -124,7 +124,7 @@ export default async function handler(req: CustomRequest, res: any) {
       const title = str(p.title, 140);
       const description = str(p.description, 320);
       const date = str(p.date, 10) || vnToday();
-      const md = normalizeBody(typeof p.body === "string" ? p.body.replace(/\r\n/g, "\n") : "");
+      const md = await normalizeBody(typeof p.body === "string" ? p.body.replace(/\r\n/g, "\n") : "");
       if (!SLUG_RE.test(slug)) return res.status(400).json({ error: "Đường dẫn (slug) chỉ gồm chữ thường không dấu, số và dấu gạch ngang, ví dụ: thuat-ngu-tuyen-giap." });
       if (title.length < 5) return res.status(400).json({ error: "Tiêu đề quá ngắn." });
       if (description.length < 20) return res.status(400).json({ error: "Mô tả quá ngắn (nên 120–160 ký tự)." });
@@ -165,7 +165,7 @@ export default async function handler(req: CustomRequest, res: any) {
       if (!EDITABLE_PAGES.includes(id)) return res.status(400).json({ error: "Trang không hợp lệ." });
       const title = str(body.title, 140);
       const description = str(body.description, 320);
-      const md = normalizeBody(typeof body.body === "string" ? body.body.replace(/\r\n/g, "\n") : "");
+      const md = await normalizeBody(typeof body.body === "string" ? body.body.replace(/\r\n/g, "\n") : "");
       if (title.length < 3 || description.length < 20 || textLength(md) < 20) return res.status(400).json({ error: "Cần đủ tiêu đề, mô tả (≥ 20 ký tự) và nội dung." });
       if (md.length > MAX_BODY) return res.status(400).json({ error: "Nội dung quá dài." });
       await store.setDoc("pages", id, { title, description, body: md, updatedAt: nowIso(), ...who });
