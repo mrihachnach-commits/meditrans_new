@@ -7,7 +7,6 @@ import {
   FileText, 
   Plus, 
   FolderPlus, 
-  Upload, 
   ChevronRight, 
   Home, 
   MoreVertical, 
@@ -29,7 +28,9 @@ import {
   Zap,
   HardDrive,
   Bot,
-  BookOpen
+  BookOpen,
+  FileUp,
+  CloudUpload,
 } from 'lucide-react';
 import { 
   db, 
@@ -754,33 +755,38 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             </button>
           </div>
 
-          {onOpenGoogleDrive && (
-            <button 
-              onClick={onOpenGoogleDrive}
-              className="p-2.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-xl hover:bg-indigo-100 transition shadow-sm flex items-center gap-1.5"
-              title="Mở hoặc chọn tài liệu từ Google Drive"
-            >
-              <HardDrive className="w-5 h-5" />
-              <span className="text-xs font-semibold hidden md:inline">Google Drive</span>
-            </button>
-          )}
-
           <button 
             onClick={() => setShowNewFolderModal(true)}
             className="p-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition shadow-sm"
             title="Tạo thư mục mới"
+            aria-label="Tạo thư mục mới"
           >
             <FolderPlus className="w-5 h-5" />
           </button>
-          
-          <label className="p-2.5 bg-white border border-slate-200 text-indigo-600 rounded-xl hover:bg-slate-50 transition shadow-sm cursor-pointer" title="Mở tệp cục bộ (Không tải lên)">
-            <FileText className="w-5 h-5" />
-            <input type="file" className="hidden" accept=".pdf" onChange={handleLocalOpen} />
-          </label>
 
-          <label className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-lg cursor-pointer" title="Tải lên đám mây">
-            <Upload className="w-5 h-5" />
-            <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
+          {/* v12.10: nhóm Google Drive (lưu / mở tài liệu đã lưu) tách khỏi nút dịch ngay để không nhầm */}
+          <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden" role="group" aria-label="Google Drive">
+            <label className="h-10 px-3 flex items-center gap-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer text-xs font-medium" title="Lưu PDF vào thư mục MedTran trên Google Drive của bạn để mở lại trên máy khác, chia sẻ cho đồng nghiệp. Lần đầu sẽ hỏi quyền Drive.">
+              <CloudUpload className="w-4 h-4 text-indigo-600" />
+              <span>Lưu lên Drive</span>
+              <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
+            </label>
+            {onOpenGoogleDrive && (
+              <button
+                onClick={onOpenGoogleDrive}
+                className="h-10 px-3 flex items-center gap-1.5 border-l border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium"
+                title="Mở tài liệu đã có trên Google Drive"
+              >
+                <HardDrive className="w-4 h-4 text-slate-500" />
+                <span className="hidden sm:inline">Mở từ Drive</span>
+              </button>
+            )}
+          </div>
+
+          <label className="order-first md:order-none w-full sm:w-auto justify-center h-11 sm:h-10 px-4 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition shadow-lg cursor-pointer flex items-center gap-2 text-sm font-medium" title="Mở tệp PDF trên máy để dịch ngay. Không tải lên web hay Google Drive.">
+            <FileUp className="w-4 h-4" />
+            <span>Mở PDF để dịch</span>
+            <input type="file" className="hidden" accept=".pdf" onChange={handleLocalOpen} />
           </label>
         </div>
       </div>
@@ -793,11 +799,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             <p className="text-sm font-medium">Đang tải tài liệu...</p>
           </div>
         ) : (folders.length === 0 && files.length === 0) ? (
-          <div className="min-h-full flex flex-col items-center justify-center gap-6 sm:gap-8 py-6 sm:py-8">
+          <div className="min-h-full flex flex-col items-center justify-center gap-5 sm:gap-6 py-4 sm:py-6">
             {/* Minh hoạ: một trang tạp chí tiếng Anh và bản dịch tiếng Việt giữ nguyên bố cục, các dòng đánh dấu theo màu chức năng */}
             <div className="flex items-end gap-3 sm:gap-4" aria-hidden="true">
               {(['en', 'vi'] as const).map(side => (
-                <div key={side} className={`w-28 sm:w-44 aspect-[3/4] bg-white rounded-lg border border-slate-200 shadow-[0_8px_24px_rgba(29,26,22,0.06)] p-3 sm:p-4 flex flex-col gap-1.5 ${side === 'en' ? '-rotate-2' : 'rotate-1'}`}>
+                <div key={side} className={`w-20 sm:w-36 aspect-[3/4] bg-white rounded-lg border border-slate-200 shadow-[0_8px_24px_rgba(29,26,22,0.06)] p-3 sm:p-4 flex flex-col gap-1.5 ${side === 'en' ? '-rotate-2' : 'rotate-1'}`}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-mono text-[10px] text-slate-400">{side === 'en' ? 'EN' : 'VI'}</span>
                     <span className="font-mono text-[10px] text-slate-400">tr. 12</span>
@@ -820,21 +826,29 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               ))}
             </div>
             <div className="text-center space-y-1.5 max-w-sm">
-              <p className="text-base font-medium text-slate-800">Thư mục trống</p>
-              <p className="text-sm text-slate-500">Tải PDF lên để dịch song song Anh – Việt, giữ nguyên bố cục trang</p>
+              <p className="text-base font-medium text-slate-800">Bắt đầu với một tệp PDF</p>
+              <p className="text-sm text-slate-500">Dịch song song Anh – Việt, giữ nguyên bố cục trang. Muốn thử thì mở PDF trên máy, không cần lưu.</p>
             </div>
+            {viewMode === 'my' && (
+              <div className="grid sm:grid-cols-2 gap-3 w-full max-w-xl">
+                <label className="group text-left rounded-2xl border-2 border-indigo-600 bg-indigo-600 text-white p-4 cursor-pointer hover:bg-indigo-700 transition-colors">
+                  <span className="flex items-center gap-2 font-semibold"><FileUp className="w-5 h-5" />Mở PDF để dịch ngay</span>
+                  <span className="block mt-1.5 text-[13px] leading-relaxed text-indigo-100">Tệp chỉ mở trên trình duyệt này. Không tải lên, không cần quyền Google Drive.</span>
+                  <input type="file" className="hidden" accept=".pdf" onChange={handleLocalOpen} />
+                </label>
+                <label className="group text-left rounded-2xl border border-slate-200 bg-white p-4 cursor-pointer hover:border-indigo-300 transition-colors">
+                  <span className="flex items-center gap-2 font-semibold text-slate-800"><CloudUpload className="w-5 h-5 text-indigo-600" />Lưu lên Google Drive</span>
+                  <span className="block mt-1.5 text-[13px] leading-relaxed text-slate-500">Mở lại trên máy khác, chia sẻ cho đồng nghiệp. Lần đầu MedTran sẽ hỏi quyền Drive.</span>
+                  <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
+                </label>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-center gap-2 text-[12px]">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700"><span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />Dịch thường</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-700"><span className="w-1.5 h-1.5 rounded-full bg-teal-600" />Giữ định dạng</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Tóm tắt</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700"><span className="w-1.5 h-1.5 rounded-full bg-fuchsia-600" />Thuật ngữ</span>
             </div>
-            {viewMode === 'my' && (
-              <label className="inline-flex items-center gap-2 h-10 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer active:scale-[0.98]">
-                <Upload className="w-4 h-4" /> Tải PDF lên
-                <input type="file" className="hidden" accept=".pdf" onChange={handleUploadFile} />
-              </label>
-            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">

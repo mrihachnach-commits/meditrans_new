@@ -15,7 +15,8 @@ import { isDemoActive, announcementSeenKey, effectivePricing } from './services/
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
-import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMedTranFolder, clearCachedMedTranFolderId, DriveFileMetadata } from './services/googleDriveService';
+import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, clearGoogleOAuthToken, connectGoogleDrive, clearCachedMedTranFolderId, DriveFileMetadata, hasDriveAccess } from './services/googleDriveService';
+import { DriveConsentModal, type DriveConsentReason } from './components/DriveConsentModal';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
 import { logAdminAction } from './services/adminLog';
@@ -86,7 +87,6 @@ const isSafeDownloadUrl = (url: string): boolean => {
 };
 
 import { 
-  Upload, 
   FileText, 
   ChevronLeft, 
   ChevronRight, 
@@ -152,6 +152,8 @@ import {
   LayoutTemplate,
   Gauge,
   Info,
+  Laptop,
+  CloudUpload,
 } from 'lucide-react';
 import {
   canTranslatePages,
@@ -1203,7 +1205,12 @@ export default function App() {
 
     const user = auth.currentUser;
     if (!user) {
-      showToast("Vui lòng đăng nhập để tải tệp lên Google Drive.", "info");
+      showToast("Vui lòng đăng nhập để lưu tệp lên Google Drive.", "info");
+      return;
+    }
+    // v12.10: chỉ lúc này mới hỏi quyền Google Drive
+    if (!(await ensureDriveAccess('save'))) {
+      showToast("Chưa lưu lên Drive. Bạn vẫn có thể mở PDF trên máy để dịch ngay.", "info");
       return;
     }
 
@@ -1356,6 +1363,12 @@ export default function App() {
   // v10.0: mở tài liệu Google Drive khi chưa cấp quyền → tự mở cửa sổ xin quyền; trình duyệt chặn cửa sổ bật lên thì
   // hiện nút "Cấp quyền Google Drive" ngay trong hộp lỗi. Cấp xong tự tải lại đúng tài liệu đó.
   const [driveReauth, setDriveReauth] = useState<{ retry: () => void; busy: boolean } | null>(null);
+  // v12.10: hỏi quyền Google Drive đúng lúc (lưu / mở tài liệu đã lưu / chia sẻ) bằng hộp giải thích của MedTran
+  const [driveConsent, setDriveConsent] = useState<{ reason: DriveConsentReason; resolve: (ok: boolean) => void } | null>(null);
+  const ensureDriveAccess = async (reason: DriveConsentReason): Promise<boolean> => {
+    if (await hasDriveAccess()) return true;
+    return new Promise<boolean>(resolve => setDriveConsent({ reason, resolve }));
+  };
   const requestDriveAccess = async (retry: () => void, auto: boolean) => {
     setDriveReauth({ retry, busy: true });
     try {
@@ -2464,9 +2477,9 @@ export default function App() {
     setAuthError(null);
     try {
       const provider = new GoogleAuthProvider();
-      // Chỉ drive.file (không nhạy cảm) — tệp ngoài web tạo được mở qua Google Picker
-      provider.addScope('https://www.googleapis.com/auth/drive.file');
-      // v11.12.5: không gộp quyền đã cấp trước đây (drive.readonly của bản cũ) — xem googleDriveService.connectGoogleDrive
+      // v12.10: đăng nhập CHỈ lấy tên + email. Quyền Google Drive chỉ hỏi khi người dùng chọn lưu tài liệu
+      // (DriveConsentModal) — khách chỉ muốn dịch thử không phải cấp quyền gì thêm.
+      provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 
@@ -2482,17 +2495,6 @@ export default function App() {
         await createProfileIfMissing(user, isAdminUser);
       } catch (fsErr) {
         console.error("Firestore user creation error:", fsErr);
-      }
-
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      if (credential?.accessToken) {
-        setGoogleOAuthToken(credential.accessToken);
-        try {
-          await getOrCreateMedTranFolder(credential.accessToken);
-          dlog('[MedTran] MedTran folder verified/created on Google Drive.');
-        } catch (folderErr) {
-          console.warn('[MedTran] Could not verify/create MedTran folder on Drive during login:', folderErr);
-        }
       }
 
       setShowAuthModal(false);
@@ -3640,8 +3642,8 @@ export default function App() {
         showToast("Tài liệu phiên trước không thể tải từ Google Drive (Mã lỗi 404). Đã về trang chủ.", "info");
       } else {
         if (error.message === 'CHUA_KET_NOI_DRIVE') {
-          setPdfError('Chưa kết nối tài khoản Google Drive. Đang mở cửa sổ cấp quyền… Nếu cửa sổ không hiện (trình duyệt chặn), bấm "Cấp quyền Google Drive" bên dưới.');
-          requestDriveAccess(() => handleFileSelectFromExplorer(fileData, false), true);
+          setPdfError('Tài liệu này lưu trên Google Drive của bạn. Kết nối Google Drive để mở lại (bấm "Cấp quyền Google Drive" bên dưới nếu bạn đã đóng hộp hỏi quyền).');
+          ensureDriveAccess('open').then(ok => { if (ok) { setDriveReauth(null); setPdfError(null); handleFileSelectFromExplorer(fileData, false); } else setDriveReauth({ retry: () => handleFileSelectFromExplorer(fileData, false), busy: false }); });
         } else if (error.message?.includes('404')) {
           setPdfError('Tệp PDF này không còn tồn tại trên Google Drive (Mã lỗi 404). Vui lòng chọn tài liệu khác.');
         } else {
@@ -3722,8 +3724,8 @@ export default function App() {
         showToast("Tài liệu phiên trước không thể tải từ Google Drive (Mã lỗi 404). Đã về trang chủ.", "info");
       } else {
         if (error.message === 'CHUA_KET_NOI_DRIVE') {
-          setPdfError('Chưa kết nối tài khoản Google Drive. Đang mở cửa sổ cấp quyền… Nếu cửa sổ không hiện (trình duyệt chặn), bấm "Cấp quyền Google Drive" bên dưới.');
-          requestDriveAccess(() => handleOpenDriveFile(driveFile, false), true);
+          setPdfError('Tài liệu này lưu trên Google Drive của bạn. Kết nối Google Drive để mở lại (bấm "Cấp quyền Google Drive" bên dưới nếu bạn đã đóng hộp hỏi quyền).');
+          ensureDriveAccess('open').then(ok => { if (ok) { setDriveReauth(null); setPdfError(null); handleOpenDriveFile(driveFile, false); } else setDriveReauth({ retry: () => handleOpenDriveFile(driveFile, false), busy: false }); });
         } else if (error.message?.includes('404')) {
           setPdfError('Tệp PDF này không còn tồn tại trên Google Drive (Mã lỗi 404). Vui lòng chọn tài liệu khác.');
         } else {
@@ -5769,11 +5771,12 @@ export default function App() {
                     {isLocalOnly && (
                       <button 
                         onClick={() => setShowFolderSelectModal(true)}
-                        className="flex items-center gap-1.5 px-3 py-1 bg-amber-500 text-white text-[10px] font-semibold rounded-full hover:bg-amber-600 transition shadow-sm ml-2"
-                        title="Tải tệp này lên đám mây để lưu trữ"
+                        className="flex items-center gap-1.5 pl-2 pr-3 py-1 bg-white border border-slate-200 text-slate-700 text-[11px] font-medium rounded-full hover:border-indigo-300 hover:text-indigo-700 transition ml-2"
+                        title="Tệp đang mở trên máy này, chưa lưu ở đâu. Bấm để lưu lên Google Drive và mở lại trên máy khác."
                       >
-                        <Upload className="w-3 h-3" />
-                        <span>TẢI LÊN ĐÁM MÂY</span>
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px]"><Laptop className="w-3 h-3" />Chưa lưu</span>
+                        <CloudUpload className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Lưu lên Drive</span>
                       </button>
                     )}
 
@@ -7120,7 +7123,7 @@ export default function App() {
                   <div className="bg-amber-100 p-2 rounded-xl">
                     <Folder className="text-amber-600 w-5 h-5" />
                   </div>
-                  <h3 className="text-xl font-display font-semibold text-slate-800">Chọn thư mục tải lên</h3>
+                  <h3 className="text-xl font-display font-semibold text-slate-800">Lưu lên Google Drive: chọn thư mục</h3>
                 </div>
                 <button aria-label="Đóng" 
                   onClick={() => setShowFolderSelectModal(false)}
@@ -9136,6 +9139,9 @@ export default function App() {
       )}
     </AnimatePresence>
 
+    {driveConsent && (
+      <DriveConsentModal reason={driveConsent.reason} onDone={ok => { driveConsent.resolve(ok); setDriveConsent(null); }} />
+    )}
     {/* Google Drive Picker Modal */}
     <GoogleDrivePickerModal 
       isOpen={showDrivePickerModal}

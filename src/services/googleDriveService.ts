@@ -99,6 +99,7 @@ function formatDriveAuthError(error: any): string {
  * triggering provider-already-linked, credential-already-in-use, or user-mismatch,
  * and without altering the signed-in user's UID or Firestore session.
  */
+const DRIVE_CONNECTED_FLAG = 'medtran_drive_connected';
 export async function connectGoogleDrive(): Promise<string> {
   const provider = new GoogleAuthProvider();
   // Chỉ xin quyền drive.file (không nhạy cảm): web chỉ thấy tệp do chính nó tạo
@@ -106,7 +107,10 @@ export async function connectGoogleDrive(): Promise<string> {
   provider.addScope('https://www.googleapis.com/auth/drive.file');
   // v11.12.5: KHÔNG dùng include_granted_scopes — tham số này gộp cả các quyền đã cấp trước đây
   // (vd. drive.readonly của bản cũ) vào yêu cầu, khiến Google hiện màn hình "chưa xác minh ứng dụng".
-  provider.setCustomParameters({ prompt: 'consent' });
+  // v12.10: lần đầu hiện màn hình đồng ý của Google; đã từng kết nối trên máy này thì chỉ chọn tài khoản (nhanh hơn)
+  let connectedBefore = false;
+  try { connectedBefore = localStorage.getItem(DRIVE_CONNECTED_FLAG) === '1'; } catch {}
+  provider.setCustomParameters(connectedBefore ? {} : { prompt: 'consent' });
 
   const activeUser = auth.currentUser;
 
@@ -131,6 +135,7 @@ export async function connectGoogleDrive(): Promise<string> {
     }
 
     setGoogleOAuthToken(token);
+    try { localStorage.setItem(DRIVE_CONNECTED_FLAG, '1'); } catch {}
     return token;
   } catch (error: any) {
     console.error('[GoogleDriveService] OAuth Popup error:', error?.code || '', error);
@@ -141,6 +146,11 @@ export async function connectGoogleDrive(): Promise<string> {
     }
     throw new Error(formatDriveAuthError(error));
   }
+}
+
+/** v12.10: đã có quyền Drive còn hạn trong phiên này chưa (không mở cửa sổ Google) */
+export async function hasDriveAccess(): Promise<boolean> {
+  try { return !!(await getGoogleOAuthToken(false)); } catch { return false; }
 }
 
 /**

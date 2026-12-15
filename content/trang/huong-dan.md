@@ -47,10 +47,11 @@ Khi key đã lưu, thẻ key hiện nhãn **Hoạt động** và **Ưu tiên**. 
 
 Sau khi đăng nhập, bạn vào màn hình **Quản lý tài liệu**. Từ đây có thể:
 
-- **Tải PDF lên** bằng nút xanh ở góc phải.
+- **Mở PDF để dịch** (nút xanh ở góc phải): mở tệp trên máy và dịch ngay. Tệp **không tải lên** web hay Google Drive, không cần cấp quyền gì thêm. Phù hợp khi bạn chỉ muốn dịch thử.
+- **Lưu lên Drive**: lưu PDF vào thư mục "MedTran" trên Google Drive của bạn để mở lại trên máy khác và chia sẻ cho đồng nghiệp. **Chỉ lần đầu** bấm nút này, MedTran mới hỏi quyền Google Drive (quyền hẹp nhất: chỉ thấy tệp do MedTran tạo hoặc bạn tự chọn).
+- **Mở từ Drive**: mở tài liệu đã lưu trên Google Drive.
 - **Tạo thư mục** để sắp xếp tài liệu theo chuyên đề.
 - **Tìm kiếm** theo tên, **sắp xếp** theo tên, thời gian hoặc dung lượng.
-- Mở tài liệu trong **Google Drive** của bạn.
 - Xem tài liệu người khác chia sẻ trong thẻ **Được chia sẻ**.
 
 ![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
@@ -145,7 +146,7 @@ Bản dịch luôn được lưu trên máy bạn. Để mở lại ở máy kh�
 
 ![Hộp thoại chọn thư mục để tải tài liệu lên đám mây](/huong-dan/anh/19-luu-dam-may.webp "Tải lên đám mây: chọn thư mục lưu.")
 
-Nút **Google Drive** kết nối thư mục "MedTran" trong Drive của bạn: mở PDF có sẵn trên Drive hoặc tải tệp mới lên Drive.
+Đăng nhập **không** xin quyền Google Drive. MedTran chỉ hỏi khi bạn bấm **Lưu lên Drive**, **Mở từ Drive** hoặc chia sẻ tài liệu đã lưu. Tệp nằm trong thư mục "MedTran" trên Drive của chính bạn. Đang mở một tệp chưa lưu, bấm **Lưu lên Drive** ở thanh trên trang PDF (cạnh nhãn **Chưa lưu**).
 
 ![Hộp thoại Google Drive với nút Kết nối và cấp quyền](/huong-dan/anh/18-google-drive.webp "Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.")
 
@@ -173,9 +174,9 @@ MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), khôn
 
 Ở màn hình **Quản lý tài liệu**, hàng nút phía trên có:
 
-- Nút **tài liệu** (trang giấy): mở PDF có sẵn trong điện thoại, không tải lên máy chủ.
-- Nút **mũi tên lên** màu xanh: tải PDF lên đám mây để mở lại trên máy khác (Level 1 lưu thử 5 trang).
-- Nút **ổ đĩa**: mở PDF từ Google Drive.
+- Nút xanh **Mở PDF để dịch**: mở PDF có sẵn trong điện thoại và dịch ngay, không tải lên đâu cả.
+- Nút **Lưu lên Drive**: lưu PDF vào Google Drive của bạn để mở lại trên máy khác (lần đầu sẽ hỏi quyền Drive).
+- Nút **ổ đĩa** cạnh đó: mở PDF đã lưu trên Google Drive.
 
 ![Quản lý tài liệu trên điện thoại](/huong-dan/anh/22-dt-tai-lieu.webp "Hàng nút: Drive, thư mục, mở tệp, tải lên") ![Tài liệu PDF vừa mở trên điện thoại](/huong-dan/anh/23-dt-mo-pdf.webp "PDF vừa mở")
 

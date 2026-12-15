@@ -53,6 +53,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Tạo thư mục, tìm kiếm, sắp xếp theo tên/thời gian/dung lượng, thẻ **Của tôi** và **Được chia sẻ**.
 - Nút **⋮** ở mỗi tệp: Dịch toàn bộ, Chia sẻ, Di chuyển, Đổi tên, Xoá.
 - **Chia sẻ**: nhập email tài khoản MedTran của người nhận; người nhận thấy trong thẻ **Được chia sẻ**.
+- Đăng nhập Google KHÔNG xin quyền Drive. Quyền Drive chỉ hỏi khi bấm **Lưu lên Drive** / **Mở từ Drive** / chia sẻ tài liệu đã lưu. Muốn dịch thử: **Mở PDF để dịch** (không lưu ở đâu).
 - Nút **Google Drive**: kết nối thư mục "MedTran" trong Drive để mở PDF có sẵn hoặc tải tệp lên Drive. MedTran chỉ truy cập tệp do MedTran
   tạo hoặc tệp người dùng chọn.
 
@@ -114,7 +115,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Biểu tượng **chuông**: thông báo từ MedTran (ưu đãi, chạy thử, tính năng mới).
 - Trên điện thoại (Chrome/Safari, không cần cài ứng dụng; chi tiết có ảnh: /huong-dan/#13-dung-tren-dien-thoai):
   · Thêm key: bấm **ảnh đại diện** góc phải trên → **Quản lý API Key** → **Thêm Key mới** → dán key AIza… → **Dịch thử 1 đoạn** → lưu.
-  · Mở PDF ở màn Quản lý tài liệu: nút **trang giấy** = mở PDF trong máy (không tải lên); nút **mũi tên lên** xanh = tải lên đám mây; nút **ổ đĩa** = Google Drive.
+  · Mở PDF ở màn Quản lý tài liệu: nút xanh **Mở PDF để dịch** = mở PDF trong máy, dịch ngay, không tải lên; **Lưu lên Drive** = lưu vào Google Drive (lần đầu hỏi quyền); nút **ổ đĩa** = mở từ Drive.
   · Thanh dưới cùng: **PDF / Đôi / Dịch** (chế độ xem), **‹ 1/3 ›** lật trang, **✦** Dịch toàn bộ, **↻** dịch (lại) trang đang xem, **文A** tự dịch khi lật trang.
   · Dịch giữ định dạng: chọn chế độ **Dịch** ở thanh dưới → thẻ **Giữ định dạng** ở thanh trên → **Dịch trang này** (hoặc ✦ → Dịch toàn bộ giữ định dạng)
     → vuốt thanh trên cùng sang trái, bấm nút xanh lá **PDF (số trang)** để tải PDF.
