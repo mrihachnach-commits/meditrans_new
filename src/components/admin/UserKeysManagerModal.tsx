@@ -238,7 +238,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                       }`}>
                         {k.engine === 'gemini' ? 'Gemini miễn phí' : (k.provider || 'Key hệ thống khác')}
                       </span>
-                      <span className="font-semibold text-slate-800 text-xs">{k.name}</span>
+                      <span className="font-semibold text-slate-800 text-xs">{String(k.name || '').replace(/\s*\((?:Gemini\s*)?\d+(?:\.\d+)?\s*Flash[- ]?Lite\)\s*$/i, '')}</span>
                     </div>
                     {isFull && (
                       <button

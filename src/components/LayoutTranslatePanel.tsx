@@ -1053,8 +1053,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   </label>
                 ) : (
                   <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
-                    <span className="font-semibold text-emerald-800 block">Model kiểm duyệt: Gemini 3.1 Flash-Lite</span>
-                    <span className="text-slate-500">Tài khoản Level 1–3 sử dụng cố định Gemini 3.1 Flash-Lite qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Chuyên gia (Level 4) trở lên.</span>
+                    <span className="font-semibold text-emerald-800 block">Model kiểm duyệt: Gemini</span>
+                    <span className="text-slate-500">Tài khoản Level 1–3 dùng Gemini qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Chuyên gia (Level 4) trở lên.</span>
                   </div>
                 )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">

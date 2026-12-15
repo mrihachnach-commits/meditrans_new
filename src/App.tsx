@@ -255,6 +255,9 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
   }
 }
 
+// v12.16.3: tên key cũ tự đặt kèm tên model ("Gemini Free (3.1 Flash-Lite)") → chỉ hiện "Gemini Free"
+const keyDisplayName = (n: unknown) => String(n || '').replace(/\s*\((?:Gemini\s*)?\d+(?:\.\d+)?\s*Flash[- ]?Lite\)\s*$/i, '').trim() || 'Gemini Free';
+
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
@@ -786,7 +789,7 @@ export default function App() {
     return () => clearInterval(t);
   }, [showSettings, showApiSettings]);
 
-  const keyLabel = (k: any) => k.id === 'system_proxy' ? k.name : `${k.name} (${maskKey(k.value)})`;
+  const keyLabel = (k: any) => k.id === 'system_proxy' ? k.name : `${keyDisplayName(k.name)} (${maskKey(k.value)})`;
 
   const renderActiveKeyInfo = () => {
     const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()));
@@ -812,7 +815,7 @@ export default function App() {
         </p>
         <p className="text-slate-500">
           {effectiveUserLevel <= 2
-            ? `${usable.length} key Google Gemini miễn phí khả dụng (Gemini 3.1 Flash-Lite)${errors ? `, ${errors} key đang lỗi` : ''}.`
+            ? `${usable.length} key Google Gemini miễn phí khả dụng${errors ? `, ${errors} key đang lỗi` : ''}.`
             : effectiveUserLevel === 3
             ? `${usable.length} key Google Gemini miễn phí khả dụng${errors ? `, ${errors} key đang lỗi` : ''}. Tự đảo key khi hết lượt (phụ thuộc token free do Google cấp).`
             : `${usable.length} API Key khả dụng${errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.`}
@@ -1927,7 +1930,7 @@ export default function App() {
         return;
       }
       showToast(
-        effectiveUserLevel < 4 ? 'Đã bật Tự Động Dịch (Gemini 3.1 Flash-Lite)' : 'Đã bật Tự Động Dịch',
+        'Đã bật Tự Động Dịch',
         'success'
       );
     }
@@ -2692,7 +2695,7 @@ export default function App() {
       const keyData = {
         ownerId: user.uid,
         ownerEmail: user.email,
-        name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free (3.1 Flash-Lite)' : 'Proxy Key'),
+        name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free' : 'Proxy Key'),
         engine: isGoogleFreeKey ? 'gemini' : 'shopaikey',
         // Level 4+: ghi nhớ nhà cung cấp của key để gọi đúng điểm gọi (OpenRouter, Coarena...)
         ...(!isGoogleFreeKey && detected.provider !== 'shopaikey' ? { provider: detected.provider } : {}),
@@ -2705,7 +2708,7 @@ export default function App() {
       await addDoc(collection(db, 'apiKeys'), keyData);
       showToast(
         isGoogleFreeKey
-          ? "Đã thêm Key Google Gemini miễn phí (dùng qua Gemini 3.1 Flash-Lite)!"
+          ? "Đã thêm Key Google Gemini miễn phí!"
           : "Đã thêm API Key",
         "success"
       );
@@ -5811,7 +5814,7 @@ export default function App() {
                 : cn(showTranslationPanel || mobileViewMode !== 'pdf' ? "w-full md:w-1/2" : "w-full",
                   mobileViewMode === 'pdf' ? "flex h-full" : (mobileViewMode === 'split' ? "flex h-[45%] shrink-0 md:h-full" : "hidden md:flex"))
             )}>
-              <div className="h-11 bg-white border-b border-slate-200 flex items-center justify-between px-3 shrink-0 z-20 shadow-sm overflow-x-auto no-scrollbar">
+              <div className={cn("h-11 bg-white border-b border-slate-200 flex items-center justify-between px-3 shrink-0 z-20 shadow-sm overflow-x-auto no-scrollbar", isFullScreen && "max-md:hidden")}>
                 <div className="flex items-center gap-3 min-w-max">
                   <div className="flex items-center gap-1.5">
                     {isLocalOnly && (
@@ -5830,10 +5833,11 @@ export default function App() {
                     {isFullScreen && (
                       <button 
                         onClick={toggleFullScreen}
-                        className="flex items-center gap-1 px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-semibold rounded-full hover:bg-indigo-700 transition shadow-sm ml-2"
+                        aria-label="Thoát toàn màn hình" title="Thoát toàn màn hình"
+                        className="flex items-center gap-1 px-2 py-0.5 border border-slate-200 bg-white text-slate-600 text-[10px] font-medium rounded-full hover:bg-slate-50 transition ml-2"
                       >
                         <Minimize2 className="w-3 h-3" />
-                        <span>THOÁT TOÀN MÀN HÌNH</span>
+                        <span>Thoát</span>
                       </button>
                     )}
 
@@ -5974,10 +5978,16 @@ export default function App() {
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
+                    {/* v12.16.3: điện thoại — nút Toàn màn hình thật (trước đây chỉ có "Vừa khít chiều rộng" trông giống nút toàn màn hình) */}
+                    <button type="button" aria-label={isFullScreen ? "Thoát toàn màn hình" : "Toàn màn hình"} title={isFullScreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+                      onClick={toggleFullScreen}
+                      className="sm:hidden p-1.5 rounded transition text-slate-500 hover:bg-white">
+                      {isFullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    </button>
                     <button aria-label="Vừa khít chiều rộng" 
                       onClick={fitToWidthAction} 
                       className={cn(
-                        "p-1.5 rounded transition ml-0.5",
+                        "hidden sm:inline-flex p-1.5 rounded transition ml-0.5",
                         isAutoFit ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-slate-500"
                       )}
                       title="Vừa khít chiều rộng"
@@ -6080,7 +6090,7 @@ export default function App() {
             >
               {/* v10.7: thanh công cụ khung dịch cuộn ngang được (thanh cuộn mảnh, kéo / lăn chuột) — trước đây ẩn thanh cuộn
                   nên nút cuối (PDF) bị khuất mà không kéo ra được */}
-              <div className={cn("min-h-11 md:h-11 py-1 md:py-0 border-b border-slate-200 flex md:flex-nowrap items-center justify-between max-md:justify-start gap-x-1.5 gap-y-1 px-2 md:px-3 shrink-0 z-20 shadow-sm overflow-x-auto overflow-y-hidden [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full", "max-md:flex-wrap", !showMobileTools && "mt-collapsed")}
+              <div className={cn("min-h-11 md:h-11 py-1 md:py-0 border-b border-slate-200 flex md:flex-nowrap items-center justify-between max-md:justify-start gap-x-1.5 gap-y-1 px-2 md:px-3 shrink-0 z-20 shadow-sm overflow-x-auto overflow-y-hidden [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full", "max-md:flex-wrap", !showMobileTools && "mt-collapsed", isFullScreen && "max-md:!hidden")}
                 onWheel={e => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
                 <div className="max-md:contents flex items-center gap-3 md:min-w-max">
                   <div className="max-md:contents flex items-center gap-2">
@@ -6282,7 +6292,7 @@ export default function App() {
                             ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none" 
                             : "bg-indigo-600 text-white hover:bg-indigo-700 active:scale-[0.98]"
                         )}
-                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu ${effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || '3.1 Flash-Lite')})` : `Dịch chuyên sâu (${effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || '3.1 Flash-Lite')})`)}
+                        title={isTranslating ? 'Đang dịch chuyên sâu...' : (translations[currentPage] ? `Dịch lại (Chuyên sâu)` : 'Dịch chuyên sâu')}
                       >
                         {isTranslating ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -6388,7 +6398,7 @@ export default function App() {
                         <Zap className={cn("w-3 h-3", serviceStatus.activeKeys > 0 ? "text-amber-500" : "text-slate-400")} />
                         <div className="flex flex-col">
                           <span className="text-[10px] leading-none font-semibold tracking-tight text-indigo-700 mb-0.5">
-                            {serviceStatus.model.toLowerCase().includes('flash') ? "Gemini Flash" : "Gemini Pro"}
+                            Gemini
                           </span>
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] font-semibold text-indigo-400 leading-none">
@@ -6598,7 +6608,7 @@ export default function App() {
                           >
                             <span className="flex items-center gap-2">
                               <Sparkles className="w-4 h-4" />
-                              Dịch chuyên sâu ({effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite')})
+                              Dịch chuyên sâu
                             </span>
                             <span className="text-[10px] font-normal text-indigo-100">Chất lượng cao</span>
                           </button>
@@ -7007,14 +7017,7 @@ export default function App() {
                   <span className="text-[10px] font-semibold text-amber-600">Thông tin hạn mức (Free Tier)</span>
                 </div>
                 <ul className="space-y-1.5">
-                  <li className="text-[11px] text-amber-700 leading-relaxed flex justify-between">
-                    <span>• Gemini Flash (3.0):</span>
-                    <span className="font-semibold">RPM: 15 / RPD: 1500+</span>
-                  </li>
-                  <li className="text-[11px] text-amber-700 leading-relaxed flex justify-between">
-                    <span>• Gemini Pro (3.1):</span>
-                    <span className="font-semibold">RPM: 2 / RPD: 50+</span>
-                  </li>
+                  <li className="text-[11px] text-amber-700 leading-relaxed">• Key Gemini miễn phí có giới hạn số yêu cầu mỗi phút và mỗi ngày do Google đặt.</li>
                 </ul>
                 <p className="mt-2 pt-2 border-t border-amber-200 text-[10px] text-amber-600 italic leading-tight">
                   * Google hiện không cung cấp API để kiểm tra số lượng yêu cầu còn lại chính xác trong ngày.
@@ -7045,17 +7048,17 @@ export default function App() {
 
       {/* Mobile View Toggle & Navigation Floating Bar */}
       {pdfDoc && (
-        <div className={cn("fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-3 w-[95%] max-w-[420px]",
+        <div className={cn("fixed bottom-3 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-3 w-[95%] max-w-[420px]",
           // v11.4.1: toàn màn hình → thanh chuyển chế độ hiện cả trên máy tính bảng / máy tính (to hơn cho dễ chạm)
           isFullScreen ? "md:max-w-[560px] md:bottom-4" : "md:hidden")}>
           {/* Main Action Bar */}
-          <div className="w-full flex items-center bg-white/95 backdrop-blur-xl rounded-full shadow-[0_20px_50px_rgba(0,0,0,0.3)] border border-slate-200 p-1 gap-0.5 ring-1 ring-slate-900/5 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="w-full flex items-center bg-white/95 backdrop-blur-xl rounded-full shadow-[0_12px_32px_rgba(0,0,0,0.25)] border border-slate-200 p-0.5 gap-0.5 ring-1 ring-slate-900/5 animate-in fade-in slide-in-from-bottom-4 duration-300 [&_button]:!min-h-0">
             {/* View Toggle */}
             <div className="flex bg-slate-100/80 rounded-full p-0.5 gap-0.5 shrink-0 ml-1">
               <button 
                 onClick={() => setViewMode('pdf')}
                 className={cn(
-                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
+                  "flex items-center gap-1 px-2.5 h-7 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'pdf' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -7068,7 +7071,7 @@ export default function App() {
               <button 
                 onClick={() => setViewMode('split')}
                 className={cn(
-                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
+                  "flex items-center gap-1 px-2.5 h-7 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'split' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -7081,7 +7084,7 @@ export default function App() {
               <button 
                 onClick={() => setViewMode('translation')}
                 className={cn(
-                  "flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition duration-300",
+                  "flex items-center gap-1 px-2.5 h-7 rounded-full text-[11px] font-semibold transition duration-300",
                   isFullScreen && "md:px-3 md:py-1.5 md:text-[11px] md:gap-1",
                   viewMode === 'translation' 
                     ? "bg-white text-indigo-600 shadow-sm" 
@@ -7103,7 +7106,7 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === 1}
-                className="p-2.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
+                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -7116,7 +7119,7 @@ export default function App() {
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 disabled={currentPage === numPages}
-                className="p-2.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
+                className="p-1.5 text-slate-600 disabled:opacity-20 active:scale-75 transition"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -7129,7 +7132,7 @@ export default function App() {
               {isFullScreen && (
                 <button aria-label="Thoát toàn màn hình" title="Thoát toàn màn hình"
                   onClick={toggleFullScreen}
-                  className="p-2 rounded-full text-slate-600 active:bg-slate-100 transition"
+                  className="p-1.5 rounded-full text-slate-600 active:bg-slate-100 transition"
                 >
                   <Minimize2 className="w-4 h-4" />
                 </button>
@@ -7141,7 +7144,7 @@ export default function App() {
                   setShowToolbarBulkMenu(v => !v);
                 }}
                 className={cn(
-                  "p-2 rounded-full transition",
+                  "p-1.5 rounded-full transition",
                   (isBulkTranslating || layoutBulkState.running)
                     ? "text-amber-600 bg-amber-50"
                     : showToolbarBulkMenu
@@ -7165,7 +7168,7 @@ export default function App() {
                     handleSummarize('page');
                   }}
                   disabled={isSummarizing}
-                  className={cn("p-2 rounded-full transition", isSummarizing ? "text-slate-300" : "text-fn-summary active:bg-amber-50")}
+                  className={cn("p-1.5 rounded-full transition", isSummarizing ? "text-slate-300" : "text-fn-summary active:bg-amber-50")}
                 >
                   <RefreshCcw className={cn("w-4 h-4", isSummarizing && "animate-spin")} />
                 </button>
@@ -7177,7 +7180,7 @@ export default function App() {
                     setLayoutBulkRequest({ id: Date.now(), docKey: layoutDocKey, pages: [currentPage], force: true });
                   }}
                   disabled={layoutBulkState.running}
-                  className={cn("p-2 rounded-full transition", layoutBulkState.running ? "text-slate-300" : "text-fn-layout active:bg-emerald-50")}
+                  className={cn("p-1.5 rounded-full transition", layoutBulkState.running ? "text-slate-300" : "text-fn-layout active:bg-emerald-50")}
                 >
                   <RefreshCcw className={cn("w-4 h-4", layoutBulkState.running && "animate-spin")} />
                 </button>
@@ -7186,7 +7189,7 @@ export default function App() {
                   onClick={() => translateCurrentPage(currentPage, true)}
                   disabled={isTranslating}
                   className={cn(
-                    "p-2 rounded-full transition",
+                    "p-1.5 rounded-full transition",
                     isTranslating
                       ? "text-slate-300"
                       : "text-indigo-600 active:bg-indigo-50"
@@ -7351,8 +7354,8 @@ export default function App() {
                       onChange={(e) => setSelectedEngine(e.target.value as TranslationEngine)}
                       className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
                     >
-                      <option value="gemini-2.5-flash-lite">{effectiveUserLevel < 4 ? 'Cơ bản (Gemini 3.1 Flash-Lite)' : `Cơ bản (${customOpenAIModelNormal.trim() || 'GPT-4.1 mini'})`}</option>
-                      <option value="gemini-3.6-flash">{effectiveUserLevel < 4 ? 'Chuyên sâu (Gemini 3.1 Flash-Lite)' : `Chuyên sâu (${customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite'})`}</option>
+                      <option value="gemini-2.5-flash-lite">Cơ bản</option>
+                      <option value="gemini-3.6-flash">Chuyên sâu</option>
                     </select>
                   </div>
                 </div>
@@ -7469,7 +7472,7 @@ export default function App() {
                     {!hasValidKeysForFolder(activeKeyFolder) && (
                       <p className="text-[10px] text-amber-600 font-medium pt-1 flex items-center gap-1">
                         {effectiveUserLevel < 4
-                          ? 'Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key dùng qua Gemini 3.1 Flash-Lite.'
+                          ? 'Chưa có Key Google Gemini miễn phí. Mở Kho API Key để thêm key.'
                           : 'Chưa có API Key khả dụng. Mở Kho API Key để thêm key hoặc kiểm tra Key hệ thống.'}
                       </p>
                     )}
@@ -7694,7 +7697,7 @@ export default function App() {
                             className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2"
                           >
                             <Sparkles className="w-4 h-4" />
-                            Dịch chuyên sâu ({effectiveUserLevel < 4 ? 'Gemini 3.1 Flash-Lite' : (customOpenAIModelDeep.trim() || 'Gemini 3.1 Flash-Lite')})
+                            Dịch chuyên sâu
                           </button>
                           <button
                             onClick={() => {
@@ -8022,7 +8025,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-xs font-semibold text-slate-400">
                       {effectiveUserLevel < 4
-                        ? 'Key Google Gemini Miễn Phí (Gemini 3.1 Flash-Lite)'
+                        ? 'Key Google Gemini miễn phí'
                         : 'API Keys (Gemini Free & Đa Hệ Thống AI)'}
                     </label>
                     {rotatingKeyCount > 1 && (
@@ -8238,7 +8241,7 @@ export default function App() {
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                                 )}
                               >
-                                Gemini Free (3.1 Flash-Lite)
+                                Gemini Free
                               </button>
                             </div>
                           )}
@@ -8330,14 +8333,14 @@ export default function App() {
                                   onClick={() => { if (allowed) setSelectedKeyId(key.id); }}
                                 >
                                   <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                                    <span className="text-xs font-semibold text-slate-700">{key.name}</span>
+                                    <span className="text-xs font-semibold text-slate-700">{keyDisplayName(key.name)}</span>
                                     {isProxy ? (
                                       <span className="text-[10px] bg-sky-100 text-sky-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1">
                                         <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'Proxy Key'}
                                       </span>
                                     ) : (
-                                      <span className="text-[10px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí chạy qua Gemini 3.1 Flash-Lite">
-                                        <Cpu className="w-2.5 h-2.5" /> Gemini Free · 3.1 Flash-Lite
+                                      <span className="text-[10px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí">
+                                        <Cpu className="w-2.5 h-2.5" /> Gemini Free
                                       </span>
                                     )}
                                     {!allowed && !key.disabled && (
@@ -8616,7 +8619,7 @@ export default function App() {
                     </select>
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Dành cho chế độ dịch Cơ bản (Flash Lite) / tự động dịch. Tốc độ xử lý cực nhanh.
+                    Dành cho chế độ dịch Cơ bản / tự động dịch. Tốc độ xử lý cực nhanh.
                   </p>
                 </div>
 
@@ -8718,7 +8721,7 @@ export default function App() {
                       const v = e.target.value.trim();
                       if (v && !/^[\w.\-:/]{2,80}$/.test(v)) { showToast('Tên model không hợp lệ (chỉ chữ, số, dấu . - _ : /).', 'error'); return; }
                       void saveProxyEngineConfig({ modelOcr: v });
-                      showToast(`OCR giữ định dạng dùng ${v || 'gemini-3.1-flash-lite (mặc định)'}.`, 'success');
+                      showToast(`OCR giữ định dạng dùng ${v || 'model mặc định'}.`, 'success');
                     }}
                     onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                     className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500 outline-none text-slate-800"
@@ -9209,7 +9212,7 @@ export default function App() {
                 <label className="block text-[10px] font-semibold text-slate-400 mb-1.5 ml-1">Tên Key mới</label>
                 <input 
                   type="text" 
-                  placeholder="Ví dụ: Gemini Pro Key mới" 
+                  placeholder="Ví dụ: Gemini key mới" 
                   value={renameKeyName}
                   onChange={(e) => setRenameKeyName(e.target.value)}
                   autoFocus

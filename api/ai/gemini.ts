@@ -14,7 +14,7 @@ const THINKING_LEVEL_MAP: Record<string, ThinkingLevel> = {
 };
 
 const safeGeminiError = (msg: unknown): string =>
-  String(msg || "Lỗi khi gọi Gemini 3.1 Flash-Lite.")
+  String(msg || "Lỗi khi gọi Gemini.")
     .replace(/AIza[A-Za-z0-9_\-]{8,}/g, "AIza***")
     .replace(/AQ\.[A-Za-z0-9_\-.]{8,}/g, "AQ.***")
     .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, "$1-***")

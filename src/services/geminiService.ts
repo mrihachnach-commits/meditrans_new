@@ -565,7 +565,7 @@ export class GeminiService implements TranslationService {
     await this.waitForKeyRateLimit(key);
     
     const isProxy = this.isCurrentKeyProxy(key);
-    dlog(`[MedTran] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini 3.1 Flash-Lite'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+    dlog(`[MedTran] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
     return { ai: null, key };
   }
 
@@ -724,7 +724,7 @@ export class GeminiService implements TranslationService {
   ): AsyncGenerator<string> {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 3.1 Flash-Lite).");
+      throw new Error("Vui lòng đăng nhập để sử dụng key Google Gemini.");
     }
     const token = await currentUser.getIdToken();
     const t0 = Date.now();
@@ -771,7 +771,7 @@ export class GeminiService implements TranslationService {
         const j = JSON.parse(errText);
         if (j?.error) msg = String(j.error);
       } catch { /* ignore */ }
-      throw new Error(`Gemini 3.1 Flash-Lite (${response.status}): ${msg}`);
+      throw new Error(`Gemini (${response.status}): ${msg}`);
     }
 
     if (!response.body) throw new Error('Response body is empty');
@@ -825,7 +825,7 @@ export class GeminiService implements TranslationService {
   ): Promise<string> {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      throw new Error("Vui lòng đăng nhập để sử dụng Google Gemini Key (Gemini 3.1 Flash-Lite).");
+      throw new Error("Vui lòng đăng nhập để sử dụng key Google Gemini.");
     }
     const token = await currentUser.getIdToken();
     const t0 = Date.now();
@@ -876,7 +876,7 @@ export class GeminiService implements TranslationService {
         if (j?.error) msg = String(j.error);
         if (j?.upstreamStatus) upstreamStatus = Number(j.upstreamStatus);
       } catch { /* ignore */ }
-      throw new Error(`Gemini 3.1 Flash-Lite (${upstreamStatus || response.status}): ${msg}`);
+      throw new Error(`Gemini (${upstreamStatus || response.status}): ${msg}`);
     }
 
     let data: any = null;
@@ -1225,7 +1225,7 @@ export class GeminiService implements TranslationService {
           kind: 'kiem-tra-key',
         });
         if (!text || !text.trim()) {
-          return { success: false, error: 'Gemini 3.1 Flash-Lite trả về nội dung trống', errorKind: 'other', latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
+          return { success: false, error: 'Gemini trả về nội dung trống', errorKind: 'other', latencyMs: Date.now() - startTime, model: GeminiService.GEMINI_FREE_MODEL };
         }
         GeminiService.deadKeys.delete(cleanKey);
         GeminiService.lastSuccessfulKey = cleanKey;
