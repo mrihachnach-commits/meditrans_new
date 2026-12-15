@@ -65,7 +65,7 @@ interface LayoutTranslatePanelProps {
   fullScreen?: boolean;
   /** Yêu cầu dịch hàng loạt từ Cài đặt ("Dịch toàn bộ giữ định dạng"). Đổi id để kích hoạt.
    *  v10.3: kèm docKey — yêu cầu của tài liệu khác bị bỏ qua. */
-  bulkRequest?: { id: number; pages: number[]; docKey?: string } | null;
+  bulkRequest?: { id: number; pages: number[]; docKey?: string; force?: boolean } | null;
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
   /** Cho phép cấu hình model Proxy (chỉ Gói Chuyên gia Level 4+ và Quản trị). Level 1–3 dùng cố định Gemini 3.1 Flash-Lite. */
   canConfigureProxy?: boolean;
@@ -474,7 +474,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     if (abortRef.current) { showToast('Đang có tiến trình dịch giữ định dạng chạy.', 'info'); return; }
     // v10.3: kẹp số trang trong phạm vi tài liệu hiện tại
     const pages = Array.from(new Set(bulkRequest.pages.filter(p => Number.isInteger(p) && p >= 1 && p <= numPages)));
-    if (pages.length) runPages(pages);
+    if (pages.length) runPages(pages, !!bulkRequest.force); // v12.15: nút "dịch lại trang này" ở thanh nổi điện thoại
   }, [bulkRequest, loadingCache, cloudLoading, runPages, showToast, docKey, numPages]);
 
   useEffect(() => {
@@ -870,7 +870,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     : cloud ? 'Bạn chỉ có quyền xem: bản dịch mới chỉ lưu trên máy này' : 'File chưa lưu lên tài khoản: bản dịch chỉ lưu trên máy này';
 
   const toolbar = (
-    <div className="flex items-center gap-1 min-w-0 max-w-full shrink-0">
+    <div className="flex flex-wrap md:flex-nowrap items-center gap-1 min-w-0 max-w-full shrink-0">
       {running ? (
         <button onClick={() => { setStopping(true); abortRef.current?.abort(); }} disabled={stopping}
           className={`${iconBtn} bg-rose-50 text-rose-600 border border-rose-100 hover:bg-rose-100`} title="Dừng dịch">
@@ -908,7 +908,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       <button onClick={() => setAutoFollow(v => !v)}
         className={`${iconBtn} border ${autoFollow ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'border-slate-200 text-slate-400 hover:text-slate-600'}`}
         title={autoFollow ? `Đang bật: tự dịch trang đang xem và dịch trước ${lookAhead} trang tiếp theo (tốn thêm token)` : 'Tự dịch khi lật trang + dịch trước (đang tắt)'}>
-        <Repeat className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold">AUTO</span>
+        <Repeat className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold hidden sm:inline">AUTO</span>
       </button>
       {autoFollow && (
         <select value={lookAhead} onChange={e => setLookAhead(parseInt(e.target.value, 10))}
@@ -925,7 +925,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       </button>
       {effectiveUserLevel < 2 && (
         <span
-          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 inline-flex items-center gap-1"
+          className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-1 rounded-lg shrink-0 hidden sm:inline-flex items-center gap-1"
           title={`Hạn mức Dịch giữ định dạng của Level 1: Tối đa ${dailyQuota.layoutLimit} trang/ngày (tự làm mới lúc 00:00)`}
         >
           <span>Còn {dailyQuota.layoutRemaining}/{dailyQuota.layoutLimit} tr</span>
