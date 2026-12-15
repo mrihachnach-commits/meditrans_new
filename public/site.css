@@ -1,7 +1,33 @@
+/* @fonts v12.8 */
+@font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/inter-vietnamese-400-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/inter-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/inter-latin-ext-500-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/inter-vietnamese-500-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-latin-ext-600-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(/fonts/inter-vietnamese-600-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/newsreader-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/newsreader-latin-ext-500-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/newsreader-vietnamese-500-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/tinos-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/tinos-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/tinos-vietnamese-400-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/tinos-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/tinos-latin-ext-700-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Tinos";font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/tinos-vietnamese-700-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/jetbrains-mono-latin-ext-400-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/jetbrains-mono-vietnamese-400-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/jetbrains-mono-latin-ext-500-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/jetbrains-mono-vietnamese-500-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+/* @fonts end */
 /* MedTran — trang giới thiệu, bài viết, sơ đồ trang. Giấy in tài liệu + mực cobalt; màu chức năng chỉ dùng cho nội dung. */
 :root{
   --paper:#f5f8fc; --paper-2:#eaf0f8; --card:#fbfdff; --white:#ffffff;
-  --ink:#172033; --ink-2:#4d5970; --ink-3:#66738a;
+  --ink:#172033; --ink-2:#4d5970; --ink-3:#5d6a80;
   --line:rgba(23,32,51,.09); --line-2:rgba(23,32,51,.15);
   --accent:#2642a8; --accent-ink:#1d3488; --accent-soft:#eaeefa;
   --teal:#0f766e; --teal-soft:#e4f3f0;
@@ -632,7 +658,7 @@ html.mt-launcher-on footer{padding-bottom:104px}
 .journey b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px}
 .journey span{display:block;color:var(--ink-2);font-size:14px;line-height:1.55}
 .journey-cta{margin:0 0 40px}
-.lv-more{margin:16px 0 0;font-size:14px;color:var(--ink-3)}
+.lv-more{margin:16px 0 0;font-size:14px;color:var(--ink-2)}
 @media (max-width:860px){.journey{grid-template-columns:1fr;margin-top:-24px}.journey-cta .btn{width:100%;justify-content:center}}
 /* thẻ "thử ngay" dùng chung cho bài viết, trang phụ */
 .try-box{margin:40px 0;padding:24px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r-card);background:var(--card)}
@@ -650,3 +676,39 @@ html.mt-launcher-on footer{padding-bottom:104px}
 .sticky-app{transition:opacity .2s var(--ease),transform .2s var(--ease)}
 .sticky-app.is-hidden{opacity:0;transform:translateY(12px);pointer-events:none}
 @media (max-width:560px){.prose table th,.prose table td{min-width:104px}.prose table th:first-child,.prose table td:first-child{min-width:48px}}
+
+/* v12.8: dùng trên mọi thiết bị (thay khối ảnh điện thoại) */
+.devices{margin-top:24px;background:var(--white);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:var(--r-card);padding:24px 28px}
+.devices h3{font-size:19px;margin:0 0 4px}
+.devices>p{margin:0 0 16px;color:var(--ink-2)}
+.device-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.device-list li{display:grid;grid-template-columns:22px 1fr;column-gap:12px;row-gap:4px;align-items:start}
+.device-list svg{color:var(--teal);grid-row:span 2;margin-top:2px}
+.device-list b{color:var(--ink);font-weight:600}
+.device-list span{color:var(--ink-2);font-size:14px;line-height:1.55}
+.device-note{margin:16px 0 0;font-size:14px;color:var(--ink-2)}
+@media (max-width:860px){.devices{padding:20px 16px}.device-list{grid-template-columns:1fr}}
+
+/* v12.8: Level 1 miễn phí được dùng gì */
+.free-title{font-size:19px;margin:0 0 12px}
+.free-list{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.free-list li{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:var(--r-card);padding:16px 18px}
+.free-list b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px}
+.free-list span{display:block;color:var(--ink-2);font-size:14px;line-height:1.55}
+.free-note{margin:0 0 20px;color:var(--ink-2);font-size:14px}
+@media (max-width:960px){.free-list{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.free-list{grid-template-columns:1fr}}
+
+/* v12.8: nâng cấp được gì (không ghi giá ở trang chủ) */
+.up-head{margin:40px 0 16px}
+.up-head h3{font-size:22px;margin:0 0 8px}
+.up-head p{margin:0;color:var(--ink-2);max-width:760px}
+.up-list{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.up-list li{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:var(--r-card);padding:20px}
+.up-list .k{display:block;font:500 12px/1.4 var(--mono);color:var(--ink-2);margin-bottom:8px}
+.up-list b{display:block;font-family:var(--serif);font-weight:500;font-size:20px;line-height:1.25;color:var(--ink);margin-bottom:8px}
+.up-list li>span:last-child{display:block;color:var(--ink-2);font-size:14px;line-height:1.55}
+.up-list .up-amber{border-top-color:#c2620e}.up-list .up-blue{border-top-color:var(--accent)}.up-list .up-plum{border-top-color:#7c3aed}.up-list .up-teal{border-top-color:var(--teal)}
+.up-note{margin:0 0 16px;font-size:14px;color:var(--ink-2)}
+@media (max-width:960px){.up-list{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.up-list{grid-template-columns:1fr}}

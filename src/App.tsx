@@ -1442,7 +1442,7 @@ export default function App() {
     if (!document.getElementById('medtran-assistant-js')) {
       const sc = document.createElement('script');
       sc.id = 'medtran-assistant-js';
-      sc.src = '/medtran-assistant.js?v=12.5.5';
+      sc.src = '/medtran-assistant.js?v=12.8.0';
       sc.defer = true;
       sc.dataset.where = 'app';
       sc.dataset.launcher = '0';
