@@ -1,6 +1,5 @@
+import { BodyEditor } from './BodyEditor';
 import React, { useCallback, useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Loader2, Save, Plus, Trash2, Check, EyeOff, Mail, RefreshCcw, ExternalLink } from 'lucide-react';
 import { PostsManager, loadAuthors, AuthorRow } from './PostsManager';
 import { askConfirm } from '../ConfirmDialog';
@@ -68,7 +67,6 @@ const PagesEditor: React.FC<Props> = ({ showToast, getIdToken, staffLevel }) => 
   const [cur, setCur] = useState('nang-cap');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [preview, setPreview] = useState(false);
   const canEdit = staffLevel >= 5;
 
   useEffect(() => {
@@ -99,7 +97,7 @@ const PagesEditor: React.FC<Props> = ({ showToast, getIdToken, staffLevel }) => 
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-center">
         {Object.keys(PAGE_NAMES).map(id => (
-          <button key={id} onClick={() => { setCur(id); setPreview(false); }} className={`h-9 px-3 rounded-lg text-sm border ${cur === id ? 'border-indigo-300 bg-indigo-50 text-indigo-700 font-medium' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>Trang {PAGE_NAMES[id]}</button>
+          <button key={id} onClick={() => { setCur(id); }} className={`h-9 px-3 rounded-lg text-sm border ${cur === id ? 'border-indigo-300 bg-indigo-50 text-indigo-700 font-medium' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>Trang {PAGE_NAMES[id]}</button>
         ))}
         <a href={`/${cur}/`} target="_blank" rel="noopener noreferrer" className={`${btnQuiet} ml-auto`}><ExternalLink className="w-4 h-4" />Xem trên web</a>
       </div>
@@ -107,13 +105,8 @@ const PagesEditor: React.FC<Props> = ({ showToast, getIdToken, staffLevel }) => 
       <label className="block"><span className="block text-xs font-medium text-slate-600 mb-1">Tiêu đề</span><input className={input} value={p.title} onChange={e => set({ title: e.target.value })} disabled={!canEdit} /></label>
       <label className="block"><span className="flex justify-between text-xs font-medium text-slate-600 mb-1">Mô tả (Google) <span>{p.description.length}/160</span></span>
         <textarea className={`${input} h-auto py-2`} rows={2} value={p.description} onChange={e => set({ description: e.target.value })} disabled={!canEdit} /></label>
-      <div className="flex gap-1 border-b border-slate-200">
-        <button onClick={() => setPreview(false)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${!preview ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-500'}`}>Soạn (Markdown)</button>
-        <button onClick={() => setPreview(true)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${preview ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-500'}`}>Xem trước</button>
-      </div>
-      {preview
-        ? <div className="prose prose-slate max-w-none text-sm rounded-lg border border-slate-100 p-4 [&_table]:w-full [&_td]:border-b [&_td]:border-slate-100 [&_td]:p-2 [&_th]:p-2 [&_th]:text-left [&_th]:bg-slate-50"><ReactMarkdown remarkPlugins={[remarkGfm]}>{p.body}</ReactMarkdown></div>
-        : <textarea className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono leading-relaxed" rows={20} value={p.body} onChange={e => set({ body: e.target.value })} disabled={!canEdit} spellCheck={false} />}
+      <BodyEditor value={p.body} onChange={body => set({ body })} disabled={!canEdit} previewTitle={p.title}
+        mdHint={<><code>## Tiêu đề mục</code> · <code>**đậm**</code> · <code>[chữ](/duong-dan/)</code> · <code>- danh sách</code> · bảng <code>| a | b |</code></>} />
       {cur === 'lien-he' && <p className="text-xs text-slate-500">Biểu mẫu gửi tin nhắn luôn nằm dưới nội dung trang Liên hệ; tin nhắn xem ở tab "Tin nhắn liên hệ".</p>}
       {canEdit && <button onClick={save} disabled={saving} className={btnPrimary}>{saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}Lưu trang</button>}
     </div>

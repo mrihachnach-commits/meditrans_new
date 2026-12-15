@@ -28,6 +28,8 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
+import sanitizeHtml from "sanitize-html";
+import { toSanitizeHtmlOptions } from "@hnanh90/smooth-editor/policy";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = "https://www.medtran.top";
@@ -40,6 +42,17 @@ const assetVer = (f) => { try { return crypto.createHash("sha1").update(fs.readF
 const CSS_V = assetVer("site.css");
 const JS_V = assetVer("site.js");
 const AS_V = assetVer("medtran-assistant.js");
+// v12.9: slider của nội dung SmoothEditor (chỉ nạp ở trang có slider)
+{
+  const src = path.join(ROOT, "node_modules/@hnanh90/smooth-editor/dist/content.js");
+  if (fs.existsSync(src)) fs.writeFileSync(path.join(PUB, "smooth-slider.js"), `/* SmoothEditor content script — Apache-2.0, github.com/hnanh90/smooth-editor */\n${fs.readFileSync(src, "utf8")}\nenhanceSliders(document, { labels: "vi" });\n`);
+}
+{
+  const css = path.join(ROOT, "node_modules/@hnanh90/smooth-editor/dist/styles/smooth-content.css");
+  if (fs.existsSync(css)) fs.writeFileSync(path.join(PUB, "smooth-content.css"), fs.readFileSync(css, "utf8"));
+}
+const RICH_CSS_V = fs.existsSync(path.join(PUB, "smooth-content.css")) ? assetVer("smooth-content.css") : "0";
+const SLIDER_V = fs.existsSync(path.join(PUB, "smooth-slider.js")) ? assetVer("smooth-slider.js") : "0";
 const versionAssets = (html) => html
   .replace(/\/site\.css(\?v=[0-9a-f]+)?"/g, `/site.css?v=${CSS_V}"`)
   .replace(/\/site\.js(\?v=[0-9a-f]+)?"/g, `/site.js?v=${JS_V}"`)
@@ -102,7 +115,36 @@ function imageSize(src) {
 }
 
 // Markdown → HTML: tiêu đề có id (mục lục), chỉ cho liên kết an toàn, liên kết ngoài mở tab mới, bỏ HTML thô
+
+// v12.9: nội dung soạn bằng SmoothEditor (dòng đánh dấu ở đầu body) → lọc lại theo danh sách cho phép rồi chuẩn hoá cho SEO:
+// h1 → h2 (trang chỉ có một h1), id cho tiêu đề + mục lục, liên kết ngoài mở tab mới, ảnh tải lười.
+const RICH_MARKER = "<!--smooth-editor-->";
+const isRichBody = (b) => typeof b === "string" && b.trimStart().startsWith(RICH_MARKER);
+function renderRich(body) {
+  const raw = body.trimStart().slice(RICH_MARKER.length);
+  // trang chỉ có một h1 (tiêu đề bài) → h1 trong nội dung thành h2 trước khi lọc (danh sách cho phép không có h1)
+  let html = sanitizeHtml(raw.replace(/<(\/?)h1(\s|>)/gi, "<$1h2$2"), toSanitizeHtmlOptions({ outputMode: "classes" }));
+  html = html.replace(/<img\b(?![^>]*\bsrc=)[^>]*>/g, ""); // ảnh không có nguồn hợp lệ (đã bị lọc) → bỏ
+  const toc = [];
+  const used = new Set();
+  html = html.replace(/<h([1-6])(\s[^>]*)?>([\s\S]*?)<\/h\1>/g, (m, d, attrs = "", inner) => {
+    const depth = Math.min(Math.max(Number(d), 2), 4);
+    const plain = inner.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim();
+    let id = slugify(plain) || `muc-${toc.length + 1}`;
+    while (used.has(id)) id += "-2";
+    used.add(id);
+    if (depth === 2 && plain) toc.push({ id, text: plain });
+    const cls = /class="([^"]*)"/.exec(attrs);
+    return `<h${depth} id="${id}"${cls ? ` class="${cls[1]}"` : ""}>${inner}</h${depth}>`;
+  });
+  html = html.replace(/<a\s([^>]*?)href="(https?:\/\/[^"]+)"([^>]*)>/g, (m, a, href, b) =>
+    href.startsWith(SITE) || /target=/.test(a + b) ? m : `<a ${a}href="${href}"${b} target="_blank" rel="noopener">`);
+  html = html.replace(/<img\b(?![^>]*\bloading=)/g, '<img loading="lazy" decoding="async"');
+  const slider = /\bse-slider\b/.test(html) ? `\n<script type="module" src="/smooth-slider.js?v=${SLIDER_V}"></script>` : "";
+  return { html: `<link rel="stylesheet" href="/smooth-content.css?v=${RICH_CSS_V}" />\n<div class="se-content">${html}</div>${slider}\n`, toc };
+}
 function renderMarkdown(md) {
+  if (isRichBody(md)) return renderRich(md);
   const toc = [];
   const used = new Set();
   const renderer = new marked.Renderer();

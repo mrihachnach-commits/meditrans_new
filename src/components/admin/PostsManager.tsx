@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText, Database } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
+import { BodyEditor, countWords } from './BodyEditor';
 
 /**
  * Trang quản lý bài viết (/bai-viet/). Bài lưu ở Firestore qua /api/admin/posts; trang công khai là HTML tĩnh
@@ -77,7 +76,6 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   const [edit, setEdit] = useState<PostRow | null>(null);
   const [originalSlug, setOriginalSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
-  const [tab, setTab] = useState<'write' | 'preview'>('write');
   const [authors, setAuthors] = useState<AuthorRow[]>([]);
   const isFull = staffLevel >= 5;
 
@@ -124,7 +122,6 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   const pending = Boolean(state.lastChangeAt && (!state.lastPublishAt || state.lastChangeAt > state.lastPublishAt));
 
   const open = (p: PostRow | null) => {
-    setTab('write');
     if (!p) { setEdit({ ...EMPTY, date: vnToday(), body: TEMPLATE }); setOriginalSlug(''); setSlugTouched(false); return; }
     setEdit({ ...p }); setOriginalSlug(p.slug); setSlugTouched(true);
   };
@@ -188,7 +185,7 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
   const titleLen = edit?.title.length || 0;
   const descLen = edit?.description.length || 0;
   const counter = (n: number, lo: number, hi: number) => (n >= lo && n <= hi ? 'text-emerald-700' : 'text-amber-700');
-  const words = useMemo(() => (edit?.body || '').split(/\s+/).filter(Boolean).length, [edit?.body]);
+  const words = useMemo(() => countWords(edit?.body || ''), [edit?.body]);
 
   return (
     <div className="space-y-4">
@@ -307,27 +304,9 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
 
             {/* Nội dung */}
             <div>
-              <div className="flex items-center gap-1 border-b border-slate-200 mb-2">
-                {(['write', 'preview'] as const).map(t => (
-                  <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm -mb-px border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-                    {t === 'write' ? 'Soạn (Markdown)' : 'Xem trước'}
-                  </button>
-                ))}
-                <span className="ml-auto text-xs text-slate-400">{words} từ · ~{Math.max(1, Math.round(words / 220))} phút đọc</span>
-              </div>
-              {tab === 'write' ? (
-                <>
-                  <textarea value={edit.body} onChange={e => set({ body: e.target.value })} rows={20} spellCheck={false} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-200" />
-                  <p className="text-xs text-slate-500 mt-1">
-                    <code>## Tiêu đề mục</code> · <code>**đậm**</code> · <code>[chữ](/duong-dan/)</code> · <code>- danh sách</code> · bảng <code>| a | b |</code> · <code>&gt; ghi chú</code>. Không dùng <code>#</code> (một dấu) vì tiêu đề bài đã là tiêu đề lớn nhất.
-                  </p>
-                </>
-              ) : (
-                <div className="prose prose-slate max-w-none text-sm rounded-lg border border-slate-100 p-4 [&_table]:w-full [&_td]:border-b [&_td]:border-slate-100 [&_td]:p-2 [&_th]:p-2 [&_th]:text-left [&_th]:bg-slate-50">
-                  <h1 className="text-2xl font-semibold mb-2">{edit.title}</h1>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{edit.body}</ReactMarkdown>
-                </div>
-              )}
+              <div className="flex justify-end text-xs text-slate-400 mb-1">{words} từ · ~{Math.max(1, Math.round(words / 220))} phút đọc</div>
+              <BodyEditor value={edit.body} onChange={body => set({ body })} previewTitle={edit.title}
+                mdHint={<><code>## Tiêu đề mục</code> · <code>**đậm**</code> · <code>[chữ](/duong-dan/)</code> · <code>- danh sách</code> · bảng <code>| a | b |</code> · <code>&gt; ghi chú</code>. Không dùng <code>#</code> (một dấu) vì tiêu đề bài đã là tiêu đề lớn nhất.</>} />
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
