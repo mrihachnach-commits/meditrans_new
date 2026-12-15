@@ -7,6 +7,7 @@ import React from 'react';
 import { doc, getDoc, setDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { Bot, Save, Loader2, MessageCircleQuestion, KeyRound, BarChart3, ShieldCheck, Plus, X } from 'lucide-react';
 import { db, auth } from '../../firebase';
+import { logAdminAction } from '../../services/adminLog';
 import { normalizeAssistant, DEFAULT_ASSISTANT, ASSISTANT_MODELS, type AssistantConfig } from '../../../lib/assistant/config';
 
 const KEY_OWNER = 'hoanghiep1296@gmail.com';
@@ -63,6 +64,7 @@ export const AssistantManager: React.FC<{ currentUserEmail?: string; showToast: 
       const n = normalizeAssistant(cfg);
       await setDoc(doc(db, 'assistantConfig', 'main'), { ...n, updatedAt: new Date().toISOString(), updatedBy: currentUserEmail || '' });
       setCfg(n); setDirty(false);
+      logAdminAction('assistant-config', `Lưu cấu hình trợ lý MedTran (${n.enabled ? 'bật' : 'tắt'}; web ${n.landing ? 'bật' : 'tắt'}, ứng dụng ${n.app ? 'bật' : 'tắt'}; model ${n.model}; ${n.keyIds.length ? `${n.keyIds.length} key chọn riêng` : 'mọi key Gemini'}; lưu hội thoại ${n.logChats ? 'bật' : 'tắt'}; góp ý ${n.feedback ? 'bật' : 'tắt'})`);
       showToast('Đã lưu cấu hình trợ lý MedTran. Máy chủ áp dụng trong khoảng 1 phút.', 'success');
     } catch {
       showToast('Không lưu được. Cần đăng quy tắc Firestore v12.2 và đăng nhập bằng Quản trị viên chính.', 'error');

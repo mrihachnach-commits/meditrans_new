@@ -10,7 +10,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
-import { AnnouncementBell, AnnouncementModal, useAnnouncements } from './components/AnnouncementCenter';
+import { AnnouncementBell, AnnouncementModal, useAnnouncements, usePersonalNotices } from './components/AnnouncementCenter';
 import { isDemoActive, announcementSeenKey, effectivePricing } from './services/appSettings';
 import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
@@ -18,6 +18,7 @@ import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, setGoogleOAuthToken, clearGoogleOAuthToken, connectGoogleDrive, getOrCreateMedTranFolder, clearCachedMedTranFolderId, DriveFileMetadata } from './services/googleDriveService';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
+import { logAdminAction } from './services/adminLog';
 import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, getCloudSlots, deleteDocRemote, clearUserPermissionCache } from './services/translationStore';
 import * as docStore from './services/docStore';
 import { startErrorReporting } from './services/errorReport';
@@ -1425,7 +1426,17 @@ export default function App() {
   }, [assistantOn, file, user?.uid]);
 
   const announcements = useAnnouncements(appSettings);
+  const personalNotices = usePersonalNotices(user?.uid);
+  const bellCount = announcements.unreadCount + personalNotices.unreadCount;
   const [showAnnouncements, setShowAnnouncements] = useState(false);
+  // v12.5.2: có kết quả duyệt nâng cấp chưa đọc → tự mở chuông thông báo (một lần mỗi thông báo)
+  const noticeShownRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = personalNotices.unread.filter(n => (n.status === 'approved' || n.status === 'rejected') && !noticeShownRef.current.has(n.id));
+    if (!fresh.length) return;
+    fresh.forEach(n => noticeShownRef.current.add(n.id));
+    setShowAnnouncements(true);
+  }, [personalNotices.unread]);
   const annAutoShownRef = useRef(false);
   useEffect(() => {
     if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current) return;
@@ -1435,7 +1446,7 @@ export default function App() {
     }
   }, [user?.uid, isUserProfileLoaded, announcements.unread]);
   const unreadAnnouncementKeys = useMemo(() => new Set(announcements.unread.map(announcementSeenKey)), [announcements.unread]);
-  const closeAnnouncements = () => { announcements.markAllSeen(); setShowAnnouncements(false); };
+  const closeAnnouncements = () => { announcements.markAllSeen(); void personalNotices.markAllRead(); setShowAnnouncements(false); };
 
   // v11.21: đang chạy thử → máy chủ tặng Level ưu đãi (một lần mỗi tài khoản); người dùng không phải làm gì
   const launchGiftTriedRef = useRef<string | null>(null);
@@ -2224,6 +2235,11 @@ export default function App() {
     } catch (e: any) {
       console.warn('[history] Không ghi được nhật ký:', e?.code || e?.message);
     }
+    // v12.5: Nhật ký quản trị (tạo tài khoản & đổi mật khẩu do máy chủ ghi qua /api/admin/*)
+    if (entry.type !== 'create' && entry.type !== 'password') {
+      const t = allUsers.find(u => u.uid === targetUid);
+      logAdminAction(`user-${entry.type}`, `${t?.email || targetUid}: ${entry.summary}`, { uid: targetUid, email: t?.email || undefined });
+    }
   };
 
   /**
@@ -2362,6 +2378,13 @@ export default function App() {
       photoURL: u.photoURL || null, createdAt: serverTimestamp(),
       role: isAdminUser ? 'admin' : 'user', isBlocked: false,
     });
+    // v12.5: báo quản trị có tài khoản mới (Telegram). Máy chủ tự kiểm tra hồ sơ vừa tạo; lỗi thì bỏ qua.
+    void (async () => {
+      try {
+        const t = await auth.currentUser?.getIdToken();
+        if (t) await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'signup' }) });
+      } catch { /* không bắt buộc */ }
+    })();
   };
 
   const handleGoogleAuth = async () => {
@@ -2737,6 +2760,22 @@ export default function App() {
     }
   };
 
+  // v12.5: liên kết từ Telegram (/app/?admin=upgrade|users|inbox|notify) mở thẳng mục quản trị
+  const [adminInitialGroup, setAdminInitialGroup] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!isAuthReady || !user || !isStaff) return;
+    const sp = new URLSearchParams(window.location.search);
+    const g = sp.get('admin');
+    if (!g) return;
+    sp.delete('admin');
+    const qs = sp.toString();
+    window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    setAdminInitialGroup(g);
+    setShowAdminPanel(true);
+    void fetchAllUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthReady, user, isStaff]);
+
   const fetchAllUsers = async () => {
     if (!isStaff || !user) return;
     fetchUserKeysMap();
@@ -2863,6 +2902,7 @@ export default function App() {
     if (!isStaff || !email) return;
     try {
       await sendPasswordResetEmail(auth, email);
+      logAdminAction('password-reset-email', `Gửi email đặt lại mật khẩu tới ${email}`, { email });
       showToast(`Đã gửi email đặt lại mật khẩu tới ${email}.`, 'success');
     } catch (e: any) {
       showToast('Không gửi được email đặt lại mật khẩu: ' + (e?.code || e?.message || ''), 'error');
@@ -5215,7 +5255,7 @@ export default function App() {
               </div>
             )}
             <div className="mt-3 flex flex-col">
-              <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{announcements.unreadCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{announcements.unreadCount}</span>}</button>
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{bellCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{bellCount}</span>}</button>
               {assistantOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.open(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageCircleQuestion className="w-4 h-4 text-slate-400" />Hỏi MedTran (trợ lý)</button>}
               <a href="/huong-dan/" target="_blank" rel="noopener" onClick={() => setShowMobileAccount(false)} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><BookOpen className="w-4 h-4 text-slate-400" />Hướng dẫn sử dụng</a>
               {feedbackOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.openFeedback(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageSquarePlus className="w-4 h-4 text-slate-400" />Góp ý cho MedTran</button>}
@@ -5229,7 +5269,7 @@ export default function App() {
         </div>
       )}
       {showAnnouncements && user && (
-        <AnnouncementModal settings={appSettings} list={announcements.list} unreadKeys={unreadAnnouncementKeys} onClose={closeAnnouncements} />
+        <AnnouncementModal settings={appSettings} list={announcements.list} unreadKeys={unreadAnnouncementKeys} onClose={closeAnnouncements} personal={personalNotices.list} />
       )}
       {/* Key Check Notification */}
       <AnimatePresence>
@@ -5412,7 +5452,7 @@ export default function App() {
           {isAuthReady && (
             user ? (
               <div className="flex items-center gap-2 pl-1 shrink-0 relative">
-                <AnnouncementBell count={announcements.unreadCount} onClick={() => setShowAnnouncements(true)} />
+                <AnnouncementBell count={bellCount} onClick={() => setShowAnnouncements(true)} />
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
                   <span className="text-[10px] font-semibold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>
                   <span className="text-[8px] text-slate-400 font-medium truncate max-w-full">{user.email}</span>
@@ -8897,7 +8937,7 @@ export default function App() {
         <AdminPanelModal
           allUsers={allUsers}
           userKeysMap={userKeysMap}
-          onClose={() => setShowAdminPanel(false)}
+          onClose={() => { setShowAdminPanel(false); setAdminInitialGroup(undefined); }}
           onUpdateLevel={updateUserLevelAndDuration}
           onUpdateCloudStorage={updateUserCloudStorage}
           onToggleBlock={toggleBlockUser}
@@ -8908,6 +8948,7 @@ export default function App() {
           appSettings={appSettings}
           currentUserEmail={user?.email || ''}
           getIdToken={() => user ? user.getIdToken() : Promise.resolve('')}
+          initialGroup={adminInitialGroup}
           onChangePasswordDirect={async (uid, email, newPass) => {
             await adminChangeUserPassword(uid, email, newPass);
             void logUserHistory(uid, { type: 'password', summary: 'Quản trị đặt mật khẩu mới' });

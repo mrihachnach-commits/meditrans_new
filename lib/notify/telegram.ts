@@ -1,0 +1,114 @@
+/**
+ * v12.5: Thông báo cho quản trị qua bot Telegram.
+ *
+ * - Mã bot: biến môi trường TELEGRAM_BOT_TOKEN (chỉ ở máy chủ; không bao giờ trả về trình duyệt, không ghi log).
+ * - Cuộc trò chuyện nhận tin + bật/tắt từng loại: Firestore notifyConfig/main (chỉ máy chủ đọc/ghi; quy tắc chặn trình duyệt).
+ * - Mọi lỗi gửi Telegram đều nuốt (không làm hỏng việc chính như đăng ký, gửi liên hệ…), chờ tối đa 5 giây.
+ */
+export type NotifyEvent = "signup" | "upgrade" | "contact" | "feedback" | "daily";
+export interface NotifyConfig {
+  chatId: string;
+  chatTitle: string;
+  events: Record<NotifyEvent, boolean>;
+  connectedAt?: string;
+  connectedBy?: string;
+}
+export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = { signup: true, upgrade: true, contact: true, feedback: true, daily: true };
+export const APP_URL = (process.env.APP_BASE_URL || "https://www.medtran.top").replace(/\/+$/, "");
+
+const token = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
+export const telegramTokenSet = () => /^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(token());
+
+/** Ẩn mã bot trong mọi chuỗi lỗi trước khi ghi log / trả về */
+const hideToken = (s: string) => { const t = token(); return t ? s.split(t).join("[bot-token]") : s; };
+
+export const tgEsc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function normalizeNotify(raw: any): NotifyConfig {
+  const ev = raw?.events || {};
+  const events = { ...DEFAULT_EVENTS };
+  (Object.keys(DEFAULT_EVENTS) as NotifyEvent[]).forEach(k => { if (typeof ev[k] === "boolean") events[k] = ev[k]; });
+  return {
+    chatId: /^-?\d{3,20}$/.test(String(raw?.chatId || "")) ? String(raw.chatId) : "",
+    chatTitle: String(raw?.chatTitle || "").slice(0, 120),
+    events,
+    connectedAt: raw?.connectedAt ? String(raw.connectedAt) : undefined,
+    connectedBy: raw?.connectedBy ? String(raw.connectedBy) : undefined,
+  };
+}
+
+let cfgCache: { at: number; cfg: NotifyConfig } | null = null;
+export const clearNotifyCache = () => { cfgCache = null; };
+export async function loadNotifyConfig(db: any): Promise<NotifyConfig> {
+  if (cfgCache && Date.now() - cfgCache.at < 60_000) return cfgCache.cfg;
+  const snap = await db.collection("notifyConfig").doc("main").get();
+  const cfg = normalizeNotify(snap.exists ? snap.data() : null);
+  cfgCache = { at: Date.now(), cfg };
+  return cfg;
+}
+
+async function tgCall(method: string, body: any, timeoutMs = 5000): Promise<any> {
+  const t = token();
+  if (!t) throw new Error("Chưa đặt TELEGRAM_BOT_TOKEN trên máy chủ.");
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${t}/${method}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal,
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.ok) throw new Error(hideToken(String(j?.description || `Telegram HTTP ${r.status}`)));
+    return j.result;
+  } catch (e: any) {
+    throw new Error(hideToken(e?.name === "AbortError" ? "Telegram không phản hồi (quá 5 giây)." : String(e?.message || e)));
+  } finally { clearTimeout(timer); }
+}
+
+export type TgButton = { text: string; url: string };
+
+/** Gửi một tin vào cuộc trò chuyện đã kết nối. Trả true nếu gửi được. Không bao giờ ném lỗi. */
+export async function notify(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = []): Promise<boolean> {
+  try {
+    if (!telegramTokenSet()) return false;
+    const cfg = await loadNotifyConfig(db);
+    if (!cfg.chatId || !cfg.events[event]) return false;
+    await sendTo(cfg.chatId, html, buttons);
+    return true;
+  } catch (e: any) {
+    console.warn(`[notify:${event}]`, hideToken(String(e?.message || e)));
+    return false;
+  }
+}
+
+export async function sendTo(chatId: string, html: string, buttons: TgButton[] = []) {
+  return tgCall("sendMessage", {
+    chat_id: chatId,
+    text: html.slice(0, 4000),
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    ...(buttons.length ? { reply_markup: { inline_keyboard: [buttons.map(b => ({ text: b.text, url: b.url }))] } } : {}),
+  });
+}
+
+/** Tìm cuộc trò chuyện gần nhất đã nhắn cho bot (riêng hoặc nhóm có bot). */
+export async function findLatestChat(): Promise<{ id: string; title: string; type: string } | null> {
+  const updates: any[] = await tgCall("getUpdates", { limit: 50, allowed_updates: ["message", "my_chat_member", "channel_post"] }, 8000);
+  for (let i = updates.length - 1; i >= 0; i--) {
+    const u = updates[i];
+    const chat = u?.message?.chat || u?.my_chat_member?.chat || u?.channel_post?.chat;
+    if (chat?.id !== undefined) {
+      const title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(" ") || chat.username || "Telegram";
+      return { id: String(chat.id), title: String(title).slice(0, 120), type: String(chat.type || "") };
+    }
+  }
+  return null;
+}
+
+export async function botInfo(): Promise<{ username: string; name: string } | null> {
+  try { const me = await tgCall("getMe", {}); return { username: String(me?.username || ""), name: String(me?.first_name || "") }; }
+  catch { return null; }
+}
+
+export const vnTime = (d: Date = new Date()) =>
+  d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
+export const vnd = (n: number) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;

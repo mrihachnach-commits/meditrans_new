@@ -1,0 +1,131 @@
+/**
+ * v12.5: Quản trị → Yêu cầu nâng hạng (Level 5+).
+ * Người dùng bấm "Báo đã chuyển khoản" trong ứng dụng → upgradeRequests (máy chủ ghi) → Telegram báo quản trị.
+ * Duyệt / từ chối gọi /api/admin/upgrade-requests: máy chủ cộng Level hoặc gói Lưu trữ đúng thời hạn và ghi nhật ký tài khoản.
+ */
+import React from 'react';
+import { collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
+import { CreditCard, Check, X, Loader2, RefreshCw, Clock } from 'lucide-react';
+import { db } from '../../firebase';
+import { clearUserPermissionCache } from '../../services/translationStore';
+
+type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
+const PKG: Record<string, string> = { level2: 'Level 2 · Cơ bản', level3: 'Level 3 · Nâng cao', level4: 'Level 4 · Chuyên gia', storage: 'Gói Lưu trữ bản dịch' };
+const PERIOD: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
+const vnd = (n: number) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
+const fmt = (v: any) => { const d = v?.toDate ? v.toDate() : null; return d ? d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; };
+const STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: 'Chờ duyệt', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  approved: { label: 'Đã duyệt', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  rejected: { label: 'Đã từ chối', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+};
+
+export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; onChanged?: () => void }> = ({ showToast, getIdToken, onChanged }) => {
+  const [rows, setRows] = React.useState<any[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [filter, setFilter] = React.useState<'pending' | 'all'>('pending');
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [rejecting, setRejecting] = React.useState<string | null>(null);
+  const [reason, setReason] = React.useState('');
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const snap = await getDocs(query(collection(db, 'upgradeRequests'), orderBy('createdAt', 'desc'), limit(100)));
+      setRows(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch {
+      showToast('Không đọc được yêu cầu nâng hạng (cần đăng quy tắc Firestore v12.5).', 'error');
+    } finally { setLoading(false); }
+  }, [showToast]);
+  React.useEffect(() => { load(); }, [load]);
+
+  const decide = async (r: any, decision: 'approve' | 'reject') => {
+    const paid = !r.mode || r.mode === 'transfer';
+    if (decision === 'approve' && !window.confirm(paid
+      ? `Bạn đã thấy ${vnd(r.amount)} về tài khoản${r.memo ? ` với nội dung "${r.memo}"` : ''}?\n\nDuyệt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${PERIOD[r.period] || r.period}.`
+      : `Yêu cầu này CHƯA chuyển khoản (${r.mode === 'demo' ? 'đang chạy thử' : 'chưa có số tài khoản'}).\n\nVẫn kích hoạt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${PERIOD[r.period] || r.period}?`)) return;
+    setBusy(r.id);
+    try {
+      const token = await getIdToken();
+      const res = await fetch('/api/admin/upgrade-requests', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: r.id, decision, reason: decision === 'reject' ? reason.trim() : '' }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error || 'Không xử lý được yêu cầu.');
+      if (decision === 'approve') { void clearUserPermissionCache(r.uid); showToast(`Đã duyệt: ${j.summary || ''}`, 'success'); }
+      else showToast('Đã từ chối yêu cầu.', 'info');
+      setRejecting(null); setReason('');
+      await load(); onChanged?.();
+    } catch (e: any) { showToast(e?.message || 'Không xử lý được yêu cầu.', 'error'); }
+    finally { setBusy(null); }
+  };
+
+  const shown = rows.filter(r => filter === 'all' || r.status === 'pending');
+  const pendingCount = rows.filter(r => r.status === 'pending').length;
+
+  return (
+    <div className="space-y-4 max-w-4xl">
+      <div>
+        <h3 className="text-base font-semibold text-slate-900">Yêu cầu nâng hạng</h3>
+        <p className="mt-1 text-xs text-slate-500">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {([['pending', `Chờ duyệt (${pendingCount})`], ['all', 'Tất cả']] as const).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setFilter(k)}
+            className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${filter === k ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{l}</button>
+        ))}
+        <span className="flex-1" />
+        <button type="button" onClick={load} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"><RefreshCw className="w-3.5 h-3.5" />Tải lại</button>
+      </div>
+
+      {loading && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải…</div>}
+      {!loading && !shown.length && <div className="rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">{filter === 'pending' ? 'Không có yêu cầu nào đang chờ.' : 'Chưa có yêu cầu nào.'}</div>}
+
+      <ul className="space-y-2">
+        {shown.map(r => {
+          const st = STATUS[r.status] || STATUS.pending;
+          return (
+            <li key={r.id} className={`rounded-2xl border bg-white p-4 ${r.status === 'pending' ? 'border-amber-200' : 'border-slate-200'}`}>
+              <div className="flex flex-wrap items-start gap-3">
+                <span className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><CreditCard className="w-4 h-4" /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900 break-all">{r.email}</span>
+                    {r.name && <span className="text-xs text-slate-500">{r.name}</span>}
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${st.cls}`}>{st.label}</span>
+                    {r.mode && r.mode !== 'transfer' && <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 text-sky-800 px-2 py-0.5 text-[11px] font-medium">{r.mode === 'demo' ? 'Chạy thử · chưa chuyển khoản' : 'Chưa có số tài khoản · chưa chuyển khoản'}</span>}
+                  </div>
+                  <p className="mt-1 text-sm text-slate-700">Level {r.currentLevel} → <b>{PKG[r.pkg] || r.pkg}</b>, {PERIOD[r.period] || r.period} · {r.mode && r.mode !== 'transfer' ? 'giá gói ' : ''}<b className="tabular-nums">{vnd(r.amount)}</b>{r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%, giá gốc {vnd(r.listAmount)})</span> : null}</p>
+                  {r.memo && <p className="mt-1 text-xs text-slate-600">Nội dung CK: <span className="font-mono select-all">{r.memo}</span></p>}
+                  {r.note && <p className="mt-1 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
+                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500"><Clock className="w-3 h-3" />{fmt(r.updatedAt || r.createdAt)}{r.decidedBy ? ` · xử lý bởi ${r.decidedBy}` : ''}</p>
+                  {r.status === 'approved' && r.resultSummary && <p className="mt-1 text-xs text-emerald-700">{r.resultSummary}</p>}
+                  {r.status === 'rejected' && r.reason && <p className="mt-1 text-xs text-slate-600">Lý do từ chối: {r.reason}</p>}
+                </div>
+                {r.status === 'pending' && (
+                  <div className="flex gap-2 shrink-0">
+                    <button type="button" disabled={busy === r.id} onClick={() => decide(r, 'approve')}
+                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold">
+                      {busy === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Duyệt
+                    </button>
+                    <button type="button" disabled={busy === r.id} onClick={() => { setRejecting(rejecting === r.id ? null : r.id); setReason(''); }}
+                      className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"><X className="w-3.5 h-3.5" />Từ chối</button>
+                  </div>
+                )}
+              </div>
+              {rejecting === r.id && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input autoFocus maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="Lý do (ví dụ: chưa thấy tiền về, sai nội dung chuyển khoản)"
+                    className="h-9 flex-1 min-w-[220px] rounded-xl border border-slate-200 px-3 text-sm" />
+                  <button type="button" disabled={reason.trim().length < 3 || busy === r.id} onClick={() => decide(r, 'reject')}
+                    className="h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-semibold">Gửi từ chối</button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};

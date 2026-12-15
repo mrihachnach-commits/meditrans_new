@@ -99,7 +99,9 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 
 [Nâng cấp và thanh toán]
 - Bấm ảnh đại diện → **Nâng cấp & Lưu trữ** (hoặc trang /nang-cap/). Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), chuyển khoản theo
-  mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Báo đã chuyển khoản**. Quản trị viên đối chiếu và kích hoạt; cần hỗ trợ → /lien-he/.
+  mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Tôi đã chuyển khoản** (một lần là gửi; "+ Thêm ghi chú" nếu cần). Người dùng nhận ngay thông báo "Đã gửi yêu cầu,
+  đang chờ duyệt" ở biểu tượng chuông; khi quản trị viên kích hoạt (thường trong ngày) chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
+  hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
 - Thời hạn cộng dồn khi gia hạn. Khi hết hạn, tài khoản tự về Level 1, dữ liệu không mất.
 
 [Thông báo, điện thoại]
@@ -144,7 +146,7 @@ export function liveFacts(cfg: AppSettingsConfig): string {
   }
   if (isDemoActive(cfg)) {
     const d = cfg.launch.demo;
-    lines.push(`- MedTran đang CHẠY THỬ${d.endsAt ? ` đến hết ${formatDateVN(d.endsAt)}` : ""}: CHƯA nhận chuyển khoản; muốn nâng cấp thì gửi email ${d.contactEmail || "qua trang /lien-he/"}.` +
+    lines.push(`- MedTran đang CHẠY THỬ${d.endsAt ? ` đến hết ${formatDateVN(d.endsAt)}` : ""}: CHƯA nhận chuyển khoản; muốn nâng cấp thì mở **Nâng cấp & Lưu trữ**, chọn gói rồi bấm **Gửi yêu cầu nâng cấp** ngay trong ứng dụng (không cần chuyển khoản); có thông báo ở chuông khi gửi và khi được kích hoạt; hoặc gửi email ${d.contactEmail || "qua trang /lien-he/"}.` +
       (d.giftDays > 0 ? ` Mỗi tài khoản đăng nhập trong thời gian này được tặng Level ${d.giftLevel} trong ${d.giftDays} ngày (một lần, tự động).` : ""));
   }
   const anns = (cfg.announcements || []).filter((a) => a.active).slice(0, 5);

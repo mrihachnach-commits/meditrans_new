@@ -9,8 +9,13 @@ import { SystemConfigManager } from './admin/SystemConfigManager';
 import { LaunchManager } from './admin/LaunchManager';
 import { AssistantManager } from './admin/AssistantManager';
 import { AssistantInbox } from './admin/AssistantInbox';
+import { UpgradeRequestsManager } from './admin/UpgradeRequestsManager';
+import { TelegramManager } from './admin/TelegramManager';
+import { AdminLogViewer } from './admin/AdminLogViewer';
+import { collection, query, where, getCountFromServer } from 'firebase/firestore';
+import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -32,6 +37,8 @@ interface AdminPanelModalProps {
   appSettings: AppSettingsConfig;
   currentUserEmail?: string;
   getIdToken: () => Promise<string>;
+  /** v12.5: mở thẳng một nhóm (liên kết từ Telegram: /app/?admin=upgrade) */
+  initialGroup?: string;
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -52,21 +59,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   isPrimaryAdmin,
   appSettings,
   currentUserEmail,
-  getIdToken
+  getIdToken,
+  initialGroup
 }) => {
   const isFull = staffLevel >= 5;
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'pricing' | 'launch' | 'assistant' | 'inbox' | 'site' | 'system';
+  type Group = 'users' | 'upgrade' | 'pricing' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
-  const [group, setGroup] = useState<Group>('users');
+  const [group, setGroup] = useState<Group>(() => {
+    const ok = ['users', 'upgrade', 'pricing', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'system'];
+    return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
+  });
+  const [pendingUpgrades, setPendingUpgrades] = useState(0);
+  const refreshPending = React.useCallback(() => {
+    if (!isFull) return;
+    getCountFromServer(query(collection(db, 'upgradeRequests'), where('status', '==', 'pending')))
+      .then(s => setPendingUpgrades(s.data().count)).catch(() => { /* chưa đăng quy tắc v12.5 */ });
+  }, [isFull]);
+  React.useEffect(() => { refreshPending(); }, [refreshPending]);
   const [sysTab, setSysTab] = useState<SysTab>('health');
 
-  const groups: Array<{ id: Group; label: string; hint: string; icon: React.ElementType; show: boolean }> = [
+  const groups: Array<{ id: Group; label: string; hint: string; icon: React.ElementType; show: boolean; badge?: number }> = [
     { id: 'users', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
+    { id: 'upgrade', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản', icon: CreditCard, show: isFull, badge: pendingUpgrades },
     { id: 'pricing', label: 'Gói & bảng giá', hint: 'Giới hạn Level 1, giá, chuyển khoản', icon: Sliders, show: isFull },
     { id: 'launch', label: 'Ra mắt & thông báo', hint: 'Chạy thử, khuyến mãi, thông báo', icon: Megaphone, show: isFull },
     { id: 'assistant', label: 'Trợ lý MedTran', hint: 'AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
     { id: 'inbox', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
+    { id: 'logs', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: isFull },
+    { id: 'notify', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
     { id: 'site', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
     { id: 'system', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
   ];
@@ -105,7 +126,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
                 <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
                 <span className="min-w-0">
-                  <span className={`block text-[13px] font-medium whitespace-nowrap ${current === g.id ? 'text-slate-900' : 'text-slate-700'}`}>{g.label}</span>
+                  <span className={`flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap ${current === g.id ? 'text-slate-900' : 'text-slate-700'}`}>{g.label}{!!g.badge && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">{g.badge}</span>}</span>
                   <span className="hidden md:block text-[11px] text-slate-500 leading-snug">{g.hint}</span>
                 </span>
               </button>
@@ -152,6 +173,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
             )}
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
+            {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
+            {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
+            {current === 'notify' && isPrimaryAdmin && <TelegramManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'assistant' && isPrimaryAdmin && (
               <AssistantManager currentUserEmail={currentUserEmail} showToast={showToast} />
             )}

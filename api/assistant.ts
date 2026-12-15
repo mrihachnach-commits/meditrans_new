@@ -18,6 +18,7 @@ import { verifyUserToken, requireAdminDb, PRIMARY_ADMIN_EMAILS } from "./_utils.
 import { getAdminApp } from "../lib/firebaseAdmin.js";
 import { normalizeAppSettings } from "../src/services/appSettings.js";
 import { normalizeAssistant, type AssistantConfig } from "../lib/assistant/config.js";
+import { notify, tgEsc } from "../lib/notify/telegram.js";
 import { buildSystemPrompt } from "../lib/assistant/knowledge.js";
 
 const KEY_OWNER_EMAIL = (process.env.ASSISTANT_KEY_OWNER_EMAIL || PRIMARY_ADMIN_EMAILS[0] || "hoanghiep1296@gmail.com").toLowerCase();
@@ -143,6 +144,12 @@ async function handleFeedback(db: any, req: any, res: any, body: any, cfg: Assis
     uid: ctx.uid || null, email: ctx.email || null, chatId: chatId || null, turn: turnIdx >= 0 ? turnIdx : null, q, a,
     status: "new", adminNote: "", createdAt: FieldValue.serverTimestamp(),
   });
+  if (kind === "idea" || rating === "down") {
+    await notify(db, "feedback", kind === "idea"
+      ? `💬 <b>Góp ý mới</b> (${body.where === "app" ? "ứng dụng" : "trang web"})\n${tgEsc(ctx.email || "Khách")}${contact ? ` · liên hệ: ${tgEsc(contact)}` : ""}\n\n${tgEsc(scrub(text).slice(0, 1200))}`
+      : `👎 <b>Câu trả lời bị chấm "Chưa đúng"</b>\nHỏi: ${tgEsc(q.slice(0, 300))}\nMedTran: ${tgEsc(a.slice(0, 500))}`,
+      [{ text: "Xem trong quản trị", url: "https://www.medtran.top/app/?admin=inbox" }]);
+  }
   return res.status(200).json({ ok: true });
 }
 

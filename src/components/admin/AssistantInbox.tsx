@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { MessagesSquare, MessageSquarePlus, ThumbsUp, ThumbsDown, Trash2, Loader2, CheckCircle2, Circle, ChevronDown, ChevronRight, RefreshCw, Globe, AppWindow } from 'lucide-react';
 import { db, auth } from '../../firebase';
+import { logAdminAction } from '../../services/adminLog';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 const PAGE = 30;
@@ -76,12 +77,13 @@ const Chats: React.FC<{ showToast: Toast; focusId: string | null; onFocused: () 
   const patch = async (id: string, p: any) => {
     try {
       await updateDoc(doc(db, 'assistantChats', id), p);
+      logAdminAction('assistant-chat', 'reviewed' in p ? `Đánh dấu hội thoại ${id} ${p.reviewed ? 'đã xem' : 'chưa xem'}` : `Ghi chú hội thoại ${id}`);
       setRows(rs => rs.map(r => (r.id === id ? ({ ...r, data: () => ({ ...r.data(), ...p }) } as any) : r)));
     } catch { showToast('Không lưu được.', 'error'); }
   };
   const remove = async (id: string) => {
     if (!window.confirm('Xoá hội thoại này?')) return;
-    try { await deleteDoc(doc(db, 'assistantChats', id)); setRows(rs => rs.filter(r => r.id !== id)); showToast('Đã xoá hội thoại.', 'success'); }
+    try { await deleteDoc(doc(db, 'assistantChats', id)); logAdminAction('assistant-chat', `Xoá hội thoại ${id}`); setRows(rs => rs.filter(r => r.id !== id)); showToast('Đã xoá hội thoại.', 'success'); }
     catch { showToast('Không xoá được.', 'error'); }
   };
   const purgeOld = async () => {
@@ -96,6 +98,7 @@ const Chats: React.FC<{ showToast: Toast; focusId: string | null; onFocused: () 
         const b = writeBatch(db); snap.docs.forEach(d => b.delete(d.ref)); await b.commit();
         total += snap.size;
       }
+      if (total) logAdminAction('assistant-chat', `Xoá ${total} hội thoại cũ hơn 90 ngày`);
       showToast(total ? `Đã xoá ${total} hội thoại cũ.` : 'Không có hội thoại nào cũ hơn 90 ngày.', 'success');
       load(true);
     } catch { showToast('Không xoá được hội thoại cũ.', 'error'); }
@@ -210,12 +213,13 @@ const Feedback: React.FC<{ showToast: Toast; onOpenChat: (id: string) => void }>
   const patch = async (id: string, p: any) => {
     try {
       await updateDoc(doc(db, 'feedback', id), { ...p, handledBy: auth.currentUser?.email || '', handledAt: new Date().toISOString() });
+      logAdminAction('feedback', p.status ? `Góp ý ${id}: trạng thái → ${({ new: 'mới', seen: 'đã xem', done: 'đã xử lý' } as any)[p.status] || p.status}` : `Ghi chú góp ý ${id}`);
       setRows(rs => rs.map(r => (r.id === id ? { ...r, ...p } : r)));
     } catch { showToast('Không lưu được.', 'error'); }
   };
   const remove = async (id: string) => {
     if (!window.confirm('Xoá góp ý này?')) return;
-    try { await deleteDoc(doc(db, 'feedback', id)); setRows(rs => rs.filter(r => r.id !== id)); } catch { showToast('Không xoá được.', 'error'); }
+    try { await deleteDoc(doc(db, 'feedback', id)); logAdminAction('feedback', `Xoá góp ý ${id}`); setRows(rs => rs.filter(r => r.id !== id)); } catch { showToast('Không xoá được.', 'error'); }
   };
 
   const shown = rows.filter(r => filter === 'all' ? true : filter === 'open' ? r.status !== 'done' : filter === 'idea' ? r.kind === 'idea' : r.rating === 'down');

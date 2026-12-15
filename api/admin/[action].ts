@@ -11,6 +11,8 @@ import listUsersHandler from "../../lib/admin/list-users.js";
 import systemKeysHandler from "../../lib/admin/system-keys.js";
 import userKeysHandler from "../../lib/admin/user-keys.js";
 import postsHandler from "../../lib/admin/posts.js";
+import { upgradeAdminHandler, notifyAdminHandler } from "../../lib/notify/events.js";
+import { withAdminLog } from "../../lib/notify/adminLog.js";
 
 const ROUTES: Record<string, (req: any, res: any) => any> = {
   "change-password": changePasswordHandler,
@@ -22,6 +24,8 @@ const ROUTES: Record<string, (req: any, res: any) => any> = {
   "system-keys": systemKeysHandler,
   "user-keys": userKeysHandler,
   "posts": postsHandler,
+  "upgrade-requests": upgradeAdminHandler,
+  "notify": notifyAdminHandler,
 };
 
 export default async function handler(req: any, res: any) {
@@ -34,5 +38,6 @@ export default async function handler(req: any, res: any) {
   }
   const route = Object.prototype.hasOwnProperty.call(ROUTES, action) ? ROUTES[action] : undefined;
   if (!route) return res.status(404).json({ error: "Not found" });
-  return route(req, res);
+  // v12.5: mọi thao tác thay đổi thành công đều ghi vào Nhật ký quản trị (adminLogs)
+  return withAdminLog(action, route)(req, res);
 }

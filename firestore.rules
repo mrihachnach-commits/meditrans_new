@@ -346,6 +346,14 @@ service cloud.firestore {
       allow list: if isStaff();
 
       // v11.20: nhật ký thay đổi tài khoản (Level, thời hạn, gói Lưu trữ, khoá, vai trò) — Quản trị ghi/đọc, không sửa/xoá
+      // v12.5.2: thông báo riêng (máy chủ tạo khi gửi / duyệt / từ chối yêu cầu nâng cấp); chủ tài khoản chỉ đánh dấu đã đọc hoặc xoá
+      match /notifications/{noticeId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow update: if isOwner(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read is bool;
+        allow delete: if isOwner(userId);
+        allow create: if false;
+      }
       match /history/{entryId} {
         allow read: if isStaff();
         allow create: if isStaff() &&
@@ -511,6 +519,27 @@ service cloud.firestore {
         request.resource.data.get('reviewed', false) is bool &&
         request.resource.data.get('adminNote', '') is string && request.resource.data.get('adminNote', '').size() <= 2000;
       allow create: if false;
+    }
+    // v12.5: yêu cầu nâng hạng — chỉ máy chủ tạo/duyệt (api/site, api/admin/upgrade-requests); người dùng xem yêu cầu của mình
+    match /upgradeRequests/{docId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+    // v12.5: Nhật ký quản trị — append-only; ứng dụng chỉ ghi tên chính người thao tác; máy chủ ghi thao tác qua /api/admin/*
+    match /adminLogs/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'summary', 'targetUid', 'targetEmail', 'source', 'at']) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().action is string && incoming().action.size() <= 60 &&
+        incoming().summary is string && incoming().summary.size() <= 400 &&
+        incoming().source == 'app' && incoming().at == request.time;
+      allow update: if false;
+      allow delete: if isPrimaryAdmin();
+    }
+    // v12.5: cấu hình Telegram (cuộc trò chuyện nhận tin) — chỉ máy chủ đọc/ghi
+    match /notifyConfig/{docId} {
+      allow read, write: if false;
     }
     match /feedback/{docId} {
       allow read, delete: if isAdmin();

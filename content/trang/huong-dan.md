@@ -208,7 +208,7 @@ Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang m�
 
 ## 14. Nâng cấp lên Level 2
 
-Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Sau khi chuyển, bấm **Báo đã chuyển khoản**; tài khoản được kích hoạt sau khi quản trị viên đối chiếu.
+Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm **Tôi đã chuyển khoản** (có thể bấm "+ Thêm ghi chú" trước nếu cần). Bạn nhận ngay thông báo "Đã gửi yêu cầu nâng cấp, đang chờ duyệt" ở biểu tượng **chuông**. Khi quản trị viên kích hoạt (thường trong ngày), chuông tự mở thông báo **Nâng cấp thành công** kèm ngày hết hạn, Level mới áp dụng ngay. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là **Gửi yêu cầu nâng cấp**, không cần chuyển tiền.
 
 ![Cửa sổ Nâng cấp tài khoản với các gói và mã QR minh hoạ](/huong-dan/anh/21-nang-cap.webp "Cửa sổ Nâng cấp. Mã QR và số tài khoản trong ảnh chỉ để minh hoạ; số thật hiện trong ứng dụng.")
 

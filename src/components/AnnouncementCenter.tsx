@@ -5,7 +5,9 @@
  * sửa nội dung một thông báo thì nó hiện lại như thông báo mới.
  */
 import React from 'react';
-import { Bell, X, Megaphone, Tag, AlertTriangle, CheckCircle2, Info, Pin, FlaskConical, Mail } from 'lucide-react';
+import { Bell, X, Megaphone, Tag, AlertTriangle, CheckCircle2, Info, Pin, FlaskConical, Mail, Clock, XCircle, PartyPopper } from 'lucide-react';
+import { collection, query, orderBy, limit, onSnapshot, writeBatch, doc } from 'firebase/firestore';
+import { db } from '../firebase';
 import {
   type Announcement,
   type AppSettingsConfig,
@@ -17,6 +19,32 @@ import {
 } from '../services/appSettings';
 
 const SEEN_KEY = 'medtran_announcements_seen_v1';
+
+/** v12.5.2: thông báo riêng của tài khoản (users/{uid}/notifications) — do máy chủ tạo khi gửi / duyệt / từ chối yêu cầu nâng cấp */
+export interface PersonalNotice { id: string; kind: string; status: string; title: string; body: string; read: boolean; createdAt?: any }
+export function usePersonalNotices(uid: string | null | undefined) {
+  const [list, setList] = React.useState<PersonalNotice[]>([]);
+  React.useEffect(() => {
+    if (!uid) { setList([]); return; }
+    const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(20));
+    return onSnapshot(q, snap => setList(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))), () => setList([]));
+  }, [uid]);
+  const unread = React.useMemo(() => list.filter(n => !n.read), [list]);
+  const markAllRead = React.useCallback(async () => {
+    if (!uid || !unread.length) return;
+    try {
+      const b = writeBatch(db);
+      unread.forEach(n => b.update(doc(db, 'users', uid, 'notifications', n.id), { read: true }));
+      await b.commit();
+    } catch { /* chưa đăng quy tắc v12.5.2 */ }
+  }, [uid, unread]);
+  return { list, unread, unreadCount: unread.length, markAllRead };
+}
+const NOTICE_STYLE: Record<string, { icon: React.ElementType; cls: string; border: string }> = {
+  pending: { icon: Clock, cls: 'bg-amber-50 text-amber-600', border: 'border-amber-200' },
+  approved: { icon: PartyPopper, cls: 'bg-emerald-50 text-emerald-600', border: 'border-emerald-300 bg-emerald-50/40' },
+  rejected: { icon: XCircle, cls: 'bg-slate-100 text-slate-600', border: 'border-slate-200' },
+};
 
 function readSeen(): Set<string> {
   try {
@@ -84,7 +112,8 @@ export const AnnouncementModal: React.FC<{
   list: Announcement[];
   unreadKeys: Set<string>;
   onClose: () => void;
-}> = ({ settings, list, unreadKeys, onClose }) => {
+  personal?: PersonalNotice[];
+}> = ({ settings, list, unreadKeys, onClose, personal = [] }) => {
   const demo = isDemoActive(settings);
   const promo = isPromoActive(settings);
   React.useEffect(() => {
@@ -109,6 +138,32 @@ export const AnnouncementModal: React.FC<{
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-3">
+          {personal.length > 0 && (
+            <section className="space-y-2" aria-label="Thông báo của bạn">
+              <h3 className="text-[11px] font-semibold text-slate-500">Của bạn</h3>
+              {personal.slice(0, 5).map(n => {
+                const st = NOTICE_STYLE[n.status] || NOTICE_STYLE.pending;
+                const Icon = st.icon;
+                const t = n.createdAt?.toDate ? n.createdAt.toDate() : null;
+                return (
+                  <article key={n.id} className={`rounded-xl border p-4 ${st.border}`}>
+                    <div className="flex items-start gap-3">
+                      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${st.cls}`}><Icon className="w-4 h-4" /></span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-semibold text-slate-900">{n.title}</h4>
+                          {!n.read && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-semibold">Mới</span>}
+                        </div>
+                        {t && <div className="mt-0.5 text-[11px] text-slate-400">{t.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>}
+                        <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{n.body}</p>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+              {(list.length > 0 || demo || promo) && <h3 className="pt-2 text-[11px] font-semibold text-slate-500">Từ MedTran</h3>}
+            </section>
+          )}
           {(demo || promo) && (
             <div className="space-y-2">
               {demo && (
@@ -116,8 +171,8 @@ export const AnnouncementModal: React.FC<{
                   <FlaskConical className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <span>
                     <strong className="text-slate-900">Đang chạy thử{settings.launch.demo.endsAt ? ` đến hết ${formatDateVN(settings.launch.demo.endsAt)}` : ''}.</strong>{' '}
-                    Chưa nhận chuyển khoản; cần nâng cấp vui lòng gửi email
-                    {settings.launch.demo.contactEmail ? <> tới <a href={`mailto:${settings.launch.demo.contactEmail}`} className="text-indigo-700 font-semibold inline-flex items-center gap-0.5"><Mail className="w-3 h-3" />{settings.launch.demo.contactEmail}</a></> : ' qua trang Liên hệ'}.
+                    Chưa nhận chuyển khoản; cần nâng cấp, mở <b>Nâng cấp & Lưu trữ</b> và bấm <b>Gửi yêu cầu nâng cấp</b>
+                    {settings.launch.demo.contactEmail ? <>, hoặc gửi email tới <a href={`mailto:${settings.launch.demo.contactEmail}`} className="text-indigo-700 font-semibold inline-flex items-center gap-0.5"><Mail className="w-3 h-3" />{settings.launch.demo.contactEmail}</a></> : ''}.
                     {settings.launch.demo.giftDays > 0 && ` Tài khoản đăng nhập trong thời gian này được tặng Level ${settings.launch.demo.giftLevel} trong ${settings.launch.demo.giftDays} ngày.`}
                   </span>
                 </div>
@@ -131,7 +186,7 @@ export const AnnouncementModal: React.FC<{
             </div>
           )}
 
-          {list.length === 0 && !demo && !promo && (
+          {list.length === 0 && !demo && !promo && personal.length === 0 && (
             <div className="py-10 text-center text-sm text-slate-500">Chưa có thông báo nào.</div>
           )}
 

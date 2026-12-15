@@ -181,5 +181,11 @@
       "destination": "https://www.medtran.top/:path*",
       "permanent": true
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/site?daily=1",
+      "schedule": "0 14 * * *"
+    }
   ]
 }

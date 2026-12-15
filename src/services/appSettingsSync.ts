@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { db, doc, onSnapshot, setDoc, handleFirestoreError, OperationType } from '../firebase';
+import { logAdminAction } from './adminLog';
 import {
   APP_SETTINGS_UPDATED_EVENT,
   type AppSettingsConfig,
@@ -39,7 +40,14 @@ export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string
   });
   const path = 'appConfig/settings';
   try {
+    const before = getAppSettings();
     await setDoc(doc(db, 'appConfig', 'settings'), normalized, { merge: true });
+    const changed = (['level1Limits', 'pricing', 'bankTransfer', 'launch', 'announcements'] as const)
+      .filter(k => JSON.stringify((before as any)[k]) !== JSON.stringify((normalized as any)[k]));
+    const NAMES: Record<string, string> = { level1Limits: 'giới hạn Level 1', pricing: 'bảng giá', bankTransfer: 'thông tin chuyển khoản', launch: 'chạy thử / khuyến mãi', announcements: 'thông báo' };
+    const extra = changed.includes('launch')
+      ? ` (chạy thử: ${normalized.launch.demo.enabled ? 'bật' : 'tắt'}; khuyến mãi: ${normalized.launch.promo.enabled ? `bật ${normalized.launch.promo.percent}%` : 'tắt'})` : '';
+    logAdminAction('app-settings', changed.length ? `Lưu cấu hình: ${changed.map(k => NAMES[k]).join(', ')}${extra}` : 'Lưu cấu hình (không đổi gì)');
     return setAppSettingsCache(normalized);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -75,7 +83,14 @@ export async function saveLaunchSettings(
     updatedBy: updatedBy || live.updatedBy || '',
   });
   try {
+    const before = getAppSettings();
     await setDoc(doc(db, 'appConfig', 'settings'), normalized, { merge: true });
+    const changed = (['level1Limits', 'pricing', 'bankTransfer', 'launch', 'announcements'] as const)
+      .filter(k => JSON.stringify((before as any)[k]) !== JSON.stringify((normalized as any)[k]));
+    const NAMES: Record<string, string> = { level1Limits: 'giới hạn Level 1', pricing: 'bảng giá', bankTransfer: 'thông tin chuyển khoản', launch: 'chạy thử / khuyến mãi', announcements: 'thông báo' };
+    const extra = changed.includes('launch')
+      ? ` (chạy thử: ${normalized.launch.demo.enabled ? 'bật' : 'tắt'}; khuyến mãi: ${normalized.launch.promo.enabled ? `bật ${normalized.launch.promo.percent}%` : 'tắt'})` : '';
+    logAdminAction('app-settings', changed.length ? `Lưu cấu hình: ${changed.map(k => NAMES[k]).join(', ')}${extra}` : 'Lưu cấu hình (không đổi gì)');
     return setAppSettingsCache(normalized);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'appConfig/settings');

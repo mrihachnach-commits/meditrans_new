@@ -14,11 +14,17 @@ import {
   Mail,
   Gift,
   Tag,
+  Loader2,
+  Clock,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { UserProfile, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration } from '../types';
 import { levelName } from '../services/levels';
 import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDateVN } from '../services/appSettings';
 import { useAppSettings } from '../services/appSettingsSync';
+import { collection, query, where, getDocs } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 
 interface UpgradeModalProps {
   userProfile: UserProfile | null;
@@ -78,6 +84,25 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [pkg, setPkg] = useState<Pkg>('level2');
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const transferRef = React.useRef<HTMLDivElement>(null);
+  // v12.5: "Báo đã chuyển khoản" gửi yêu cầu ngay trong ứng dụng (máy chủ báo Telegram cho quản trị)
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [justSent, setJustSent] = useState(false);
+  React.useEffect(() => { setJustSent(false); }, [pkg, period]);
+  const [reportNote, setReportNote] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportErr, setReportErr] = useState('');
+  const [lastReq, setLastReq] = useState<any | null>(null);
+  const loadLastReq = React.useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    try {
+      const snap = await getDocs(query(collection(db, 'upgradeRequests'), where('uid', '==', uid)));
+      const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+        .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+      setLastReq(list[0] || null);
+    } catch { /* chưa đăng quy tắc v12.5 */ }
+  }, []);
+  React.useEffect(() => { void loadLastReq(); }, [loadLastReq]);
 
   const effLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
   const storageActive = hasCloudStorageAccess(userProfile, effLevel);
@@ -108,6 +133,65 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     : `${rawNote} ${pkgShort} ${periodShort}`;
   const qrUrl = buildBankQrUrl(settings.bankTransfer, { amount, addInfo: memo });
   const hasBank = !!(settings.bankTransfer.accountNumber || qrUrl);
+
+  const sendReport = async () => {
+    setReportBusy(true); setReportErr('');
+    try {
+      const t = await auth.currentUser?.getIdToken();
+      if (!t) throw new Error('Bạn cần đăng nhập lại.');
+      const r = await fetch('/api/site', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
+        body: JSON.stringify({ type: 'upgradeRequest', pkg, period, memo: demo || !hasBank ? '' : memo, note: reportNote.trim() }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
+      setReportNote(''); setNoteOpen(false); setJustSent(true);
+      await loadLastReq();
+    } catch (e: any) { setReportErr(e?.message || 'Chưa gửi được.'); }
+    finally { setReportBusy(false); }
+  };
+  const PKG_NAME: Record<string, string> = { level2: 'Level 2', level3: 'Level 3', level4: 'Level 4', storage: 'Gói Lưu trữ' };
+  const PERIOD_NAME: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
+  // v12.5.2: một nút là gửi — trạng thái + ghi chú (tuỳ chọn, thu gọn) + nút chính, dùng chung cho chuyển khoản / chạy thử
+  const actionLabel = demo || !hasBank ? 'Gửi yêu cầu nâng cấp' : 'Tôi đã chuyển khoản';
+  const requestStatusAndForm = (
+    <div className="space-y-2">
+      {justSent ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900" role="status">
+          <div className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span><b>Đã gửi.</b> Quản trị viên nhận thông báo ngay và kích hoạt, thường trong ngày. Khi xong, MedTran báo cho bạn ở biểu tượng chuông và Level mới tự áp dụng.</span></div>
+        </div>
+      ) : lastReq && (lastReq.status === 'pending' || (lastReq.updatedAt?.toMillis?.() || 0) > Date.now() - 14 * 86400_000) && (
+        <div className={`rounded-xl border p-3 text-xs leading-relaxed ${lastReq.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-900' : lastReq.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700'}`} role="status">
+          <div className="flex items-start gap-2">
+            {lastReq.status === 'pending' ? <Clock className="w-4 h-4 shrink-0 mt-0.5" /> : lastReq.status === 'approved' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+            <span>
+              {lastReq.status === 'pending' && <>Đang chờ kích hoạt: <b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b>. Bạn sẽ nhận thông báo trong MedTran khi xong. Gửi lại sẽ cập nhật yêu cầu này.</>}
+              {lastReq.status === 'approved' && <>Đã kích hoạt <b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b>.</>}
+              {lastReq.status === 'rejected' && <>Yêu cầu <b>{PKG_NAME[lastReq.pkg]}</b> chưa được duyệt{lastReq.reason ? <>: {lastReq.reason}</> : ''}. Cần hỗ trợ, gửi tin qua <a href="/lien-he/" className="underline">trang Liên hệ</a>.</>}
+            </span>
+          </div>
+        </div>
+      )}
+      {!justSent && (
+        <>
+          {noteOpen ? (
+            <textarea aria-label="Ghi chú cho quản trị" rows={2} maxLength={500} value={reportNote} onChange={e => setReportNote(e.target.value)}
+              placeholder={demo || !hasBank ? 'Ghi chú (không bắt buộc): bạn cần nâng cấp để làm gì' : 'Ghi chú (không bắt buộc): giờ chuyển, tên người chuyển nếu khác tên tài khoản'}
+              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30" />
+          ) : (
+            <button type="button" onClick={() => setNoteOpen(true)} className="text-[11px] font-medium text-indigo-700 hover:underline">+ Thêm ghi chú cho quản trị</button>
+          )}
+          <button type="button" onClick={sendReport} disabled={reportBusy}
+            className="h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors">
+            {reportBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : demo || !hasBank ? <Sparkles className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+            {lastReq?.status === 'pending' ? `${actionLabel} (cập nhật)` : actionLabel}
+          </button>
+          {reportErr && <p className="text-xs text-rose-700" role="alert">{reportErr}</p>}
+        </>
+      )}
+    </div>
+  );
 
   const copy = async (text: string, field: string) => {
     try {
@@ -242,26 +326,30 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
             {/* Bước 2: chuyển khoản */}
             {demo ? (
             <div ref={transferRef} className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-4 scroll-mt-2">
-              <h3 className="text-sm font-semibold text-slate-900">2. Liên hệ nâng cấp</h3>
+              <h3 className="text-sm font-semibold text-slate-900">2. Gửi yêu cầu nâng cấp</h3>
               <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
                 <p className="text-[13px] leading-relaxed text-slate-700">
                   <strong className="text-slate-900">MedTran đang chạy thử{settings.launch.demo.endsAt ? ` đến hết ${formatDateVN(settings.launch.demo.endsAt)}` : ''}.</strong>{' '}
-                  Trong thời gian này chưa nhận chuyển khoản. Cần nâng cấp, vui lòng gửi email kèm email tài khoản và gói muốn dùng.
+                  Trong thời gian này chưa nhận chuyển khoản. Bạn vẫn gửi được yêu cầu nâng cấp ngay tại đây; quản trị viên nhận thông báo và kích hoạt cho bạn.
                 </p>
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={`w-2 h-2 rounded-full ${pkgInfo.dot}`} aria-hidden="true" />
                   {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label} · <span className="tabular-nums">{formatVnd(amount)}</span>
                 </div>
+              </div>
+              {requestStatusAndForm}
+              <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                <p className="text-[11px] text-slate-500">Hoặc liên hệ trực tiếp:</p>
                 {settings.launch.demo.contactEmail ? (
                   <>
                     <Row label="Email nhận yêu cầu" value={settings.launch.demo.contactEmail} copyText={settings.launch.demo.contactEmail} field="mail" />
                     <a href={`mailto:${settings.launch.demo.contactEmail}?subject=${encodeURIComponent(`Nâng cấp MedTran ${pkgInfo.level} ${periodInfo.label}`)}&body=${encodeURIComponent(`Email tài khoản: ${userProfile?.email || ''}\nGói: ${pkgInfo.level} · ${pkgInfo.title}\nThời hạn: ${periodInfo.label}\n`)}`}
-                      className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
+                      className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors">
                       <Mail className="w-4 h-4" />Gửi email yêu cầu nâng cấp
                     </a>
                   </>
                 ) : (
-                  <a href="/lien-he/" className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
+                  <a href="/lien-he/" className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors">
                     <Mail className="w-4 h-4" />Gửi yêu cầu qua trang Liên hệ
                   </a>
                 )}
@@ -278,7 +366,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
             </div>
             ) : (
             <div ref={transferRef} className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-4 scroll-mt-2">
-              <h3 className="text-sm font-semibold text-slate-900">2. Chuyển khoản</h3>
+              <h3 className="text-sm font-semibold text-slate-900">2. Chuyển khoản rồi bấm “Tôi đã chuyển khoản”</h3>
 
               <div className="rounded-2xl bg-white border border-slate-200 p-4">
                 <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -321,13 +409,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
               <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-600">
                 <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                <span>Giữ đúng nội dung chuyển khoản để quản trị viên đối chiếu và nâng cấp cho email <strong className="text-slate-800 break-all">{userProfile?.email || 'tài khoản'}</strong>. Sau khi chuyển, bấm “Báo đã chuyển khoản” để được kích hoạt nhanh.</span>
+                <span>Giữ đúng nội dung chuyển khoản để quản trị viên đối chiếu và nâng cấp cho email <strong className="text-slate-800 break-all">{userProfile?.email || 'tài khoản'}</strong>. Chuyển xong, bấm <b>Tôi đã chuyển khoản</b> bên dưới. Bạn sẽ nhận thông báo khi tài khoản được kích hoạt.</span>
               </div>
 
+              {requestStatusAndForm}
+
               <div className="flex flex-col sm:flex-row lg:flex-col gap-2">
-                <a href="/lien-he/" className="h-10 px-4 inline-flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">
-                  Báo đã chuyển khoản
-                </a>
                 <a href="/nang-cap/" className="h-10 px-4 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors">
                   So sánh chi tiết các gói <ExternalLink className="w-3.5 h-3.5" />
                 </a>
@@ -341,7 +428,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="min-w-0 text-xs text-slate-600 truncate">{pkgInfo.title} · {periodInfo.label}</div>
           <button type="button" onClick={() => transferRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="shrink-0 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold tabular-nums transition-colors">
-            {demo ? 'Liên hệ nâng cấp' : `Chuyển khoản ${formatVnd(amount)}`}
+            {demo ? 'Gửi yêu cầu nâng cấp' : `Chuyển khoản ${formatVnd(amount)}`}
           </button>
         </div>
       </div>

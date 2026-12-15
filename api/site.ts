@@ -3,6 +3,9 @@ import { getSiteStore, type SiteStore } from "./_siteStore.js";
 import { getAdminApp, getAdminFirestore, firebaseConfig } from "../lib/firebaseAdmin.js";
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, activeAnnouncements } from "../src/services/appSettings.js";
 import { launchGiftHandler } from "../lib/launchGift.js";
+import { signupNotifyHandler, upgradeRequestHandler, dailySummaryHandler } from "../lib/notify/events.js";
+import { notify, tgEsc, vnTime } from "../lib/notify/telegram.js";
+import { requireAdminDb } from "./_utils.js";
 
 /**
  * API công khai của trang web (không cần đăng nhập):
@@ -10,7 +13,9 @@ import { launchGiftHandler } from "../lib/launchGift.js";
  *   GET  /api/site?comments=<slug>          → { comments: [{ id, name, content, reply, createdAt }] } (chỉ bình luận đã duyệt)
  *   POST /api/site { type: 'comment', slug, name, content, website, t }   → bình luận mới ở trạng thái CHỜ DUYỆT
  *   POST /api/site { type: 'launchGift' } (+ Bearer token) → v11.21: nhận ưu đãi chạy thử (lib/launchGift.ts)
- *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ
+ *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ (v12.5: báo Telegram)
+ *   POST /api/site { type: 'signup' } / { type: 'upgradeRequest', ... } (+ Bearer) → v12.5: lib/notify/events.ts
+ *   GET  /api/site?daily=1 (Vercel Cron)    → v12.5: tổng kết cuối ngày gửi Telegram
  *
  * Chống spam: ô bẫy `website` phải trống; biểu mẫu phải mở ≥ 3 giây (`t` = thời điểm mở); tối đa 2 liên kết;
  * Lưu ở MySQL trên hosting khi đã cấu hình, nếu chưa thì Firestore (api/_siteStore.ts).
@@ -84,6 +89,15 @@ export default async function handler(req: any, res: any) {
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "launchGift") {
     return launchGiftHandler(req, res);
   }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "signup") {
+    return signupNotifyHandler(req, res);
+  }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
+    return upgradeRequestHandler(req, res);
+  }
+  if (req.method === "GET" && String(req.query?.daily || "") === "1") {
+    return dailySummaryHandler(req, res);
+  }
 
   let store: SiteStore;
   try { store = getSiteStore(); } catch { return res.status(503).json({ error: "Tính năng tạm thời chưa sẵn sàng." }); }
@@ -134,6 +148,10 @@ export default async function handler(req: any, res: any) {
       if (linkCount(message) > 3) return res.status(400).json({ error: "Nội dung chứa quá nhiều liên kết." });
       if (!(await rateOk(store, req, "contact", 3))) return res.status(429).json({ error: "Bạn gửi quá nhiều tin nhắn. Vui lòng thử lại sau." });
       await store.addMessage({ name, email, phone, topic, message });
+      try {
+        await notify(requireAdminDb(), "contact",
+          `✉️ <b>Liên hệ mới</b>${topic ? ` · ${tgEsc(topic)}` : ""}\n${tgEsc(name)} · ${tgEsc(email)}${phone ? ` · ${tgEsc(phone)}` : ""}\n\n${tgEsc(message.slice(0, 1200))}${message.length > 1200 ? "…" : ""}\n\n${vnTime()}`);
+      } catch { /* Telegram không bắt buộc */ }
       return res.status(200).json({ success: true });
     }
 

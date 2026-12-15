@@ -1,0 +1,341 @@
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { verifyUserToken, requireAdminDb, isPrimaryAdminToken, checkStaff, sendApiError } from "../../api/_utils.js";
+import { normalizeAppSettings, effectivePricing, isPromoActive, isDemoActive } from "../../src/services/appSettings.js";
+import {
+  notify, sendTo, findLatestChat, botInfo, loadNotifyConfig, clearNotifyCache, normalizeNotify, telegramTokenSet,
+  tgEsc, vnTime, vnd, APP_URL, DEFAULT_EVENTS, type NotifyEvent,
+} from "./telegram.js";
+
+/**
+ * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
+ *
+ *  POST /api/site { type:'signup' } + Bearer           → báo "tài khoản mới" (một lần / tài khoản, chỉ trong 30 phút đầu)
+ *  POST /api/site { type:'upgradeRequest', pkg, period, memo?, note? } + Bearer → tạo / cập nhật yêu cầu nâng hạng, báo Telegram
+ *  GET  /api/site?daily=1 (Vercel Cron, Authorization: Bearer CRON_SECRET)       → tổng kết trong ngày
+ *  /api/admin/upgrade-requests  POST { id, decision:'approve'|'reject', reason? } (Level 5+) → duyệt / từ chối
+ *  /api/admin/notify            GET trạng thái · POST { op:'connect'|'test'|'events'|'disconnect', events? } (Level 6)
+ */
+
+const ADMIN_ACTION_SHORT: Record<string, string> = {
+  "user-level": "đổi Level", "user-storage": "gói Lưu trữ", "user-block": "khoá/mở khoá", "user-role": "đổi vai trò",
+  "password-reset-email": "email đặt lại MK", "create-user": "tạo tài khoản", "delete-user": "xoá tài khoản", "change-password": "đặt mật khẩu",
+  "factory-reset": "đặt lại hệ thống", "system-keys": "key hệ thống", "user-keys": "key thành viên", "posts": "trang web",
+  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "notify": "Telegram", "app-settings": "cấu hình",
+  "assistant-config": "cấu hình trợ lý", "assistant-chat": "hội thoại", "feedback": "góp ý",
+};
+
+type Pkg = "level2" | "level3" | "level4" | "storage";
+type Period = "m1" | "m3" | "y1";
+const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch" };
+const PKG_LEVEL: Record<Pkg, number> = { level2: 2, level3: 3, level4: 4, storage: 0 };
+const PERIOD: Record<Period, { label: string; days: number; months: number }> = {
+  m1: { label: "1 tháng", days: 30, months: 1 },
+  m3: { label: "3 tháng", days: 90, months: 3 },
+  y1: { label: "1 năm", days: 365, months: 12 },
+};
+const clean = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max) : "";
+const toMillis = (v: any): number | null => {
+  if (v == null) return null;
+  if (typeof v?.toMillis === "function") return v.toMillis();
+  if (typeof v === "string") { const t = Date.parse(v); return Number.isFinite(t) ? t : null; }
+  if (typeof v?._seconds === "number") return v._seconds * 1000;
+  if (typeof v?.seconds === "number") return v.seconds * 1000;
+  return null;
+};
+const effLevel = (u: any, now = Date.now()) => {
+  const lv = Math.min(4, Math.max(1, Math.floor(Number(u?.level ?? 1)) || 1));
+  const exp = toMillis(u?.levelExpiresAt);
+  return lv > 1 && exp !== null && exp < now ? 1 : lv;
+};
+const adminButton = (tab: string) => [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=${tab}` }];
+const vnDayStart = (now = Date.now()) => {
+  const d = new Date(now + 7 * 3600_000); d.setUTCHours(0, 0, 0, 0);
+  return new Date(d.getTime() - 7 * 3600_000);
+};
+
+/* ------------------------------ Thông báo riêng cho tài khoản ------------------------------ */
+/** users/{uid}/notifications — hiện ở chuông thông báo của chính người đó (chỉ máy chủ tạo; người dùng chỉ đánh dấu đã đọc) */
+export function userNoticeData(n: { kind: string; status: string; title: string; body: string; requestId?: string }) {
+  return {
+    kind: n.kind, status: n.status, title: n.title.slice(0, 120), body: n.body.slice(0, 600),
+    ...(n.requestId ? { requestId: n.requestId } : {}), read: false, createdAt: FieldValue.serverTimestamp(),
+  };
+}
+
+/* ------------------------------ Tài khoản mới ------------------------------ */
+export async function signupNotifyHandler(req: any, res: any) {
+  try {
+    const decoded: any = await verifyUserToken(req);
+    const uid = String(decoded?.uid || "");
+    const db = requireAdminDb();
+    const ref = db.collection("users").doc(uid);
+    const info = await db.runTransaction(async (tx: any) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const u = s.data() || {};
+      const created = toMillis(u.createdAt);
+      if (u.signupNotifiedAt || created === null || Date.now() - created > 30 * 60_000) return null;
+      tx.update(ref, { signupNotifiedAt: FieldValue.serverTimestamp() });
+      return { email: String(u.email || decoded.email || ""), name: String(u.displayName || "") };
+    });
+    if (!info) return res.status(200).json({ ok: true, skipped: true });
+    let total = "";
+    try { const c = await db.collection("users").count().get(); total = ` · tổng <b>${c.data().count}</b> tài khoản`; } catch { /* */ }
+    await notify(db, "signup",
+      `🆕 <b>Tài khoản mới</b>\n${tgEsc(info.email)}${info.name ? ` (${tgEsc(info.name)})` : ""}\nLevel 1 · ${vnTime()}${total}`,
+      adminButton("users"));
+    return res.status(200).json({ ok: true });
+  } catch (err: any) { return sendApiError(res, err); }
+}
+
+/* ------------------------------ Yêu cầu nâng hạng ------------------------------ */
+export async function upgradeRequestHandler(req: any, res: any) {
+  try {
+    const decoded: any = await verifyUserToken(req);
+    const uid = String(decoded?.uid || "");
+    const b = req.body || {};
+    const pkg = String(b.pkg) as Pkg;
+    const period = String(b.period) as Period;
+    if (!PKG_LABEL[pkg] || !PERIOD[period]) return res.status(400).json({ error: "Gói hoặc thời hạn không hợp lệ." });
+    const note = clean(b.note, 500);
+    const memo = clean(b.memo, 80);
+
+    const db = requireAdminDb();
+    const [userSnap, cfgSnap] = await Promise.all([db.collection("users").doc(uid).get(), db.collection("appConfig").doc("settings").get()]);
+    if (!userSnap.exists) return res.status(400).json({ error: "Chưa có hồ sơ tài khoản. Bạn tải lại trang rồi thử lại." });
+    const u = userSnap.data() || {};
+    if (u.isBlocked === true) return res.status(403).json({ error: "Tài khoản đang bị khoá." });
+    const cfg = normalizeAppSettings(cfgSnap.exists ? cfgSnap.data() : null);
+    // v12.5.1: đang chạy thử (chưa nhận chuyển khoản) hoặc chưa có số tài khoản vẫn gửi được yêu cầu — đánh dấu "chưa chuyển khoản"
+    const hasBank = !!(cfg.bankTransfer?.accountNumber || cfg.bankTransfer?.qrImageUrl);
+    const mode: "transfer" | "demo" | "nobank" = isDemoActive(cfg) ? "demo" : hasBank ? "transfer" : "nobank";
+    const amount = Number((effectivePricing(cfg) as any)[pkg]?.[period] || 0);
+    const listAmount = Number((cfg.pricing as any)[pkg]?.[period] || 0);
+
+    const col = db.collection("upgradeRequests");
+    const mine = await col.where("uid", "==", uid).get();
+    const now = Date.now();
+    const pending = mine.docs.find((d: any) => d.data()?.status === "pending");
+    const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart(now).getTime()).length;
+    if (pending && now - (toMillis(pending.data()?.updatedAt) || 0) < 60_000) {
+      return res.status(429).json({ error: "Bạn vừa gửi yêu cầu. Chờ khoảng một phút rồi gửi lại nhé." });
+    }
+    if (!pending && todayCount >= 5) return res.status(429).json({ error: "Hôm nay bạn đã gửi nhiều yêu cầu. Vui lòng liên hệ qua trang Liên hệ." });
+
+    const data = {
+      uid, email: String(u.email || decoded.email || "").toLowerCase(), name: String(u.displayName || ""),
+      currentLevel: effLevel(u, now), pkg, period, months: PERIOD[period].months,
+      amount, listAmount, promo: isPromoActive(cfg) ? cfg.launch.promo.percent : 0,
+      memo: mode === "transfer" ? memo : "", note, mode, status: "pending", updatedAt: FieldValue.serverTimestamp(),
+    };
+    let id: string;
+    if (pending) { id = pending.id; await pending.ref.update(data); }
+    else { const r = await col.add({ ...data, createdAt: FieldValue.serverTimestamp() }); id = r.id; }
+
+    // Báo cho chính người gửi: đã gửi, đang chờ duyệt
+    try {
+      await db.collection("users").doc(uid).collection("notifications").add(userNoticeData({
+        kind: "upgrade", status: "pending", requestId: id,
+        title: pending ? "Đã cập nhật yêu cầu nâng cấp" : "Đã gửi yêu cầu nâng cấp",
+        body: `Yêu cầu ${PKG_LABEL[pkg]}, ${PERIOD[period].label} đã được gửi tới quản trị viên${mode === "transfer" ? " cùng xác nhận chuyển khoản" : ""}. ` +
+          `Yêu cầu đang chờ duyệt, thường trong ngày. Bạn sẽ nhận thông báo tại đây khi có kết quả.`,
+      }));
+    } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
+    const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
+    await notify(db, "upgrade",
+      `${mode === "transfer" ? "💳" : "🙋"} <b>${mode === "transfer" ? "Yêu cầu nâng hạng" : "Yêu cầu nâng cấp (chưa chuyển khoản)"}${pending ? " (cập nhật)" : ""}</b>\n` +
+      (mode === "demo" ? `<i>Đang chạy thử: người dùng chưa phải chuyển khoản.</i>\n` : mode === "nobank" ? `<i>Chưa cấu hình số tài khoản nhận tiền.</i>\n` : "") +
+      `${tgEsc(data.email)}${data.name ? ` (${tgEsc(data.name)})` : ""}\n` +
+      `Level ${data.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg])}</b>, ${PERIOD[period].label}\n` +
+      `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(amount)}</b>${data.promo ? ` (đã giảm ${data.promo}%, giá gốc ${vnd(listAmount)})` : ""}\n` +
+      (data.memo ? `Nội dung CK: <code>${tgEsc(data.memo)}</code>\n` : "") +
+      (note ? `Ghi chú: ${tgEsc(note)}\n` : "") +
+      `${vnTime()}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`,
+      adminButton("upgrade"));
+    return res.status(200).json({ ok: true, id, amount, mode });
+  } catch (err: any) { return sendApiError(res, err); }
+}
+
+/** Quản trị duyệt / từ chối yêu cầu (Admin SDK: cập nhật Level/Lưu trữ + nhật ký tài khoản) */
+export async function upgradeAdminHandler(req: any, res: any) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  try {
+    const staff: any = await checkStaff(req);
+    const b = req.body || {};
+    const id = clean(b.id, 60);
+    const decision = b.decision === "approve" ? "approve" : b.decision === "reject" ? "reject" : "";
+    const reason = clean(b.reason, 300);
+    if (!id || !decision) return res.status(400).json({ error: "Thiếu yêu cầu hoặc quyết định." });
+    if (decision === "reject" && reason.length < 3) return res.status(400).json({ error: "Nhập lý do từ chối để người dùng biết." });
+
+    const db = requireAdminDb();
+    const reqRef = db.collection("upgradeRequests").doc(id);
+    const byEmail = String(staff.user?.email || "");
+    const result = await db.runTransaction(async (tx: any) => {
+      const rs = await tx.get(reqRef);
+      if (!rs.exists) throw { status: 404, error: "Yêu cầu không còn tồn tại." };
+      const r = rs.data() || {};
+      if (r.status !== "pending") throw { status: 409, error: "Yêu cầu này đã được xử lý." };
+      if (decision === "reject") {
+        tx.update(reqRef, { status: "rejected", reason, decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp() });
+        tx.create(db.collection("users").doc(String(r.uid)).collection("notifications").doc(), userNoticeData({
+          kind: "upgrade", status: "rejected", requestId: id,
+          title: "Yêu cầu nâng cấp chưa được duyệt",
+          body: `Yêu cầu ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""} chưa được duyệt. Lý do: ${reason}. Bạn có thể gửi lại yêu cầu trong cửa sổ Nâng cấp hoặc liên hệ qua trang Liên hệ.`,
+        }));
+        return { r, outcome: "Đã từ chối" };
+      }
+      const userRef = db.collection("users").doc(String(r.uid));
+      const us = await tx.get(userRef);
+      if (!us.exists) throw { status: 404, error: "Tài khoản không còn tồn tại." };
+      const u = us.data() || {};
+      const now = Date.now();
+      const days = PERIOD[r.period as Period]?.days || 30;
+      const pkg = r.pkg as Pkg;
+      let summary = "", patch: any, hist: any, noticeBody = "";
+      const dateVN = (t: any) => t.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+      if (pkg === "storage") {
+        const exp = u.cloudStorageEnabled ? toMillis(u.cloudStorageExpiresAt) : null;
+        if (u.cloudStorageEnabled && !u.cloudStorageExpiresAt) throw { status: 409, error: "Tài khoản đang có gói Lưu trữ vĩnh viễn." };
+        const base = exp && exp > now ? exp : now;
+        const until = Timestamp.fromMillis(base + days * 86_400_000);
+        patch = { cloudStorageEnabled: true, cloudStorageExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
+        summary = `Gói Lưu trữ · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
+        hist = { type: "storage", to: true, expiresAt: until, days };
+        noticeBody = `Gói Lưu trữ bản dịch online đã được kích hoạt đến hết ngày ${dateVN(until)}. Bản dịch của bạn giờ được lưu lên tài khoản và mở lại được trên mọi máy.`;
+      } else {
+        const target = PKG_LEVEL[pkg];
+        const cur = effLevel(u, now);
+        const exp = toMillis(u.levelExpiresAt);
+        if (cur === target && u.level && !u.levelExpiresAt && target > 1) throw { status: 409, error: `Tài khoản đang dùng Level ${target} vĩnh viễn.` };
+        const base = cur === target && exp && exp > now ? exp : now; // cùng gói còn hạn → cộng dồn
+        const until = Timestamp.fromMillis(base + days * 86_400_000);
+        patch = { level: target, levelExpiresAt: until, updatedAt: FieldValue.serverTimestamp() };
+        summary = `${cur !== target ? `Level ${cur} → ${target}` : `Level ${target}`} · cộng ${days} ngày → hết hạn ${until.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (duyệt yêu cầu nâng hạng${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
+        hist = { type: "level", from: cur, to: target, expiresAt: until, days };
+        noticeBody = `Tài khoản của bạn đã được nâng lên ${PKG_LABEL[pkg]} đến hết ngày ${dateVN(until)}. Level mới áp dụng ngay; nếu chưa thấy, tải lại trang. Cảm ơn bạn đã dùng MedTran.`;
+      }
+      tx.update(userRef, patch);
+      tx.create(userRef.collection("history").doc(), { ...hist, summary, by: String(staff.user?.uid || ""), byEmail, at: FieldValue.serverTimestamp() });
+      tx.create(userRef.collection("notifications").doc(), userNoticeData({
+        kind: "upgrade", status: "approved", requestId: id, title: "Nâng cấp thành công", body: noticeBody,
+      }));
+      tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
+      return { r, outcome: summary };
+    });
+    req.auditSummary = `${decision === "approve" ? "Duyệt" : "Từ chối"} yêu cầu nâng hạng của ${result.r.email}: ${PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg}, ${PERIOD[result.r.period as Period]?.label || ""}, ${vnd(result.r.amount)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`;
+    req.auditTargetUid = String(result.r.uid || ""); req.auditTargetEmail = String(result.r.email || "");
+    await notify(db, "upgrade",
+      `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
+      `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(PERIOD[result.r.period as Period]?.label || "")} · ${vnd(result.r.amount)}\n` +
+      `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`);
+    return res.status(200).json({ ok: true, uid: result.r.uid, summary: result.outcome });
+  } catch (err: any) { return sendApiError(res, err); }
+}
+
+/* ------------------------------ Kết nối Telegram (Level 6) ------------------------------ */
+export async function notifyAdminHandler(req: any, res: any) {
+  try {
+    const decoded: any = await verifyUserToken(req);
+    if (!isPrimaryAdminToken(decoded)) return res.status(403).json({ error: "Chỉ Quản trị viên chính cấu hình được Telegram." });
+    const db = requireAdminDb();
+    const ref = db.collection("notifyConfig").doc("main");
+    const status = async () => {
+      clearNotifyCache();
+      const cfg = await loadNotifyConfig(db);
+      const bot = telegramTokenSet() ? await botInfo() : null;
+      return {
+        tokenSet: telegramTokenSet(), bot, connected: !!cfg.chatId, chatTitle: cfg.chatTitle,
+        chatHint: cfg.chatId ? `…${cfg.chatId.slice(-4)}` : "", events: cfg.events, connectedAt: cfg.connectedAt || null,
+        cronSet: !!process.env.CRON_SECRET,
+      };
+    };
+    if (req.method === "GET") return res.status(200).json(await status());
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+    const op = String(req.body?.op || "");
+
+    req.auditSummary = op === "connect" ? "Kết nối Telegram" : op === "disconnect" ? "Ngắt kết nối Telegram" : op === "test" ? "Gửi tin thử Telegram" : op === "events" ? `Đổi loại thông báo Telegram: ${Object.entries(req.body?.events || {}).map(([k, v]) => `${k}=${v ? "bật" : "tắt"}`).join(", ")}` : "";
+    if (op === "events") {
+      const ev = req.body?.events || {};
+      const events: Record<string, boolean> = {};
+      (Object.keys(DEFAULT_EVENTS) as NotifyEvent[]).forEach(k => { events[k] = ev[k] !== false; });
+      await ref.set({ events }, { merge: true });
+      return res.status(200).json(await status());
+    }
+    if (op === "disconnect") {
+      await ref.set({ chatId: "", chatTitle: "", connectedAt: null }, { merge: true });
+      return res.status(200).json(await status());
+    }
+    if (!telegramTokenSet()) return res.status(400).json({ error: "Máy chủ chưa có TELEGRAM_BOT_TOKEN (hoặc mã sai định dạng). Thêm vào Vercel → Settings → Environment Variables rồi Redeploy." });
+
+    if (op === "connect") {
+      let chat;
+      try { chat = await findLatestChat(); } catch (e: any) { return res.status(502).json({ error: `Telegram báo lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
+      if (!chat) return res.status(404).json({ error: "Bot chưa nhận được tin nào. Mở Telegram, tìm bot của bạn, bấm Start (hoặc gửi một tin bất kỳ), rồi bấm Kết nối lại." });
+      await ref.set({ ...normalizeNotify({ chatId: chat.id, chatTitle: chat.title, events: (await loadNotifyConfig(db)).events }), connectedAt: new Date().toISOString(), connectedBy: String(decoded.email || "") }, { merge: true });
+      clearNotifyCache();
+      try {
+        await sendTo(chat.id, `✅ <b>MedTran đã kết nối</b>\nTừ giờ cuộc trò chuyện này nhận thông báo: tài khoản mới, yêu cầu nâng hạng, liên hệ, góp ý và tổng kết cuối ngày.`);
+      } catch (e: any) { return res.status(502).json({ error: `Đã lưu nhưng gửi tin thử lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
+      return res.status(200).json(await status());
+    }
+    if (op === "test") {
+      const cfg = await loadNotifyConfig(db);
+      if (!cfg.chatId) return res.status(400).json({ error: "Chưa kết nối cuộc trò chuyện nào." });
+      try { await sendTo(cfg.chatId, `🔔 Tin thử từ MedTran · ${vnTime()}`, adminButton("notify")); }
+      catch (e: any) { return res.status(502).json({ error: `Telegram báo lỗi: ${String(e?.message || e).slice(0, 200)}` }); }
+      return res.status(200).json({ ok: true });
+    }
+    return res.status(400).json({ error: "Thao tác không hợp lệ." });
+  } catch (err: any) { return sendApiError(res, err); }
+}
+
+/* ------------------------------ Tổng kết cuối ngày (Vercel Cron) ------------------------------ */
+export async function dailySummaryHandler(req: any, res: any) {
+  const secret = process.env.CRON_SECRET || "";
+  if (!secret || String(req.headers?.authorization || "") !== `Bearer ${secret}`) return res.status(401).json({ error: "Unauthorized" });
+  try {
+    const db = requireAdminDb();
+    const start = Timestamp.fromDate(vnDayStart());
+    const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const count = async (q: any) => { try { return (await q.count().get()).data().count as number; } catch { return null; } };
+    const [newUsers, totalUsers, newReq, pendingReq, newFb] = await Promise.all([
+      count(db.collection("users").where("createdAt", ">=", start)),
+      count(db.collection("users")),
+      count(db.collection("upgradeRequests").where("createdAt", ">=", start)),
+      count(db.collection("upgradeRequests").where("status", "==", "pending")),
+      count(db.collection("feedback").where("createdAt", ">=", start)),
+    ]);
+    let asked: number | null = null;
+    try { const s = await db.collection("assistantUsage").doc(`${day}_all`).get(); asked = s.exists ? Number(s.data()?.n || 0) : 0; } catch { /* */ }
+    const n = (v: number | null) => (v === null ? "—" : String(v));
+    // Nhật ký quản trị trong ngày, gom theo người thao tác
+    let adminLines = "";
+    try {
+      const logs = await db.collection("adminLogs").where("at", ">=", start).get();
+      const by = new Map<string, Map<string, number>>();
+      logs.docs.forEach((d: any) => {
+        const x = d.data() || {};
+        const who = String(x.actorEmail || x.actorUid || "?");
+        const m = by.get(who) || new Map<string, number>();
+        const label = ADMIN_ACTION_SHORT[String(x.action)] || String(x.action);
+        m.set(label, (m.get(label) || 0) + 1); by.set(who, m);
+      });
+      const total = logs.docs.length;
+      adminLines = `\n• Thao tác quản trị: <b>${total}</b>` + [...by.entries()]
+        .sort((a, b) => [...b[1].values()].reduce((s, v) => s + v, 0) - [...a[1].values()].reduce((s, v) => s + v, 0))
+        .slice(0, 8)
+        .map(([who, m]) => `\n   – ${tgEsc(who)}: ${[...m.entries()].sort((a, b) => b[1] - a[1]).map(([l, c]) => `${tgEsc(l)} ${c}`).join(", ")}`)
+        .join("");
+    } catch { /* */ }
+    const sent = await notify(db, "daily",
+      `📊 <b>MedTran hôm nay</b> (${day.split("-").reverse().join("/")})\n` +
+      `• Tài khoản mới: <b>${n(newUsers)}</b> (tổng ${n(totalUsers)})\n` +
+      `• Yêu cầu nâng hạng mới: <b>${n(newReq)}</b> · đang chờ duyệt: <b>${n(pendingReq)}</b>\n` +
+      `• Câu hỏi trợ lý MedTran: ${n(asked)}\n` +
+      `• Góp ý & chấm câu trả lời: ${n(newFb)}` + adminLines,
+      adminButton("upgrade"));
+    return res.status(200).json({ ok: true, sent });
+  } catch (err: any) { return sendApiError(res, err); }
+}
