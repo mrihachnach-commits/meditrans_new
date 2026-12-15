@@ -2,9 +2,10 @@
 title: Thuật ngữ y học hạt nhân Anh–Việt: xạ hình, SPECT, PET, I-131
 description: Bảng thuật ngữ y học hạt nhân Anh–Việt thường gặp: xạ hình tuyến giáp, độ tập trung, SPECT/CT, PET/CT, SUV, điều trị iod phóng xạ, đơn vị hoạt độ mCi và MBq.
 date: 2026-12-13
+keyword: thuật ngữ y học hạt nhân
 ---
 
-Y học hạt nhân là chuyên ngành nhỏ nên tài liệu tiếng Việt khá ít; phần lớn hướng dẫn và bài báo vẫn bằng tiếng Anh. Nhiều thuật ngữ có hai, ba cách dịch song song (ví dụ *uptake*: "độ tập trung", "hấp thu", "bắt xạ"). Bảng dưới đây gom các cách dịch thông dụng để bạn chọn một cách và dùng thống nhất trong bản dịch.
+Y học hạt nhân là chuyên ngành nhỏ nên tài liệu tiếng Việt khá ít; phần lớn hướng dẫn và bài báo vẫn bằng tiếng Anh. Nhiều thuật ngữ có hai, ba cách dịch song song (ví dụ *uptake*: "độ tập trung", "hấp thu", "bắt xạ"). Bảng thuật ngữ y học hạt nhân dưới đây gom các cách dịch thông dụng để bạn chọn một cách và dùng thống nhất trong bản dịch.
 
 ## Khái niệm chung
 
@@ -72,3 +73,7 @@ Hướng dẫn về điều trị iod phóng xạ hay xạ hình cận giáp th�
 Xem thêm: [thuật ngữ chẩn đoán hình ảnh CT, MRI, siêu âm](/bai-viet/thuat-ngu-chan-doan-hinh-anh-ct-mri-anh-viet/) và [hệ thống Bethesda tế bào học tuyến giáp](/bai-viet/he-thong-bethesda-te-bao-hoc-tuyen-giap-anh-viet/).
 
 *Bảng thuật ngữ chỉ để tham khảo khi đọc và dịch tài liệu, không thay thế hướng dẫn chuyên môn về chỉ định và liều điều trị.*
+
+**Tài liệu tham khảo**
+
+1. Haugen BR, Alexander EK, Bible KC, et al. 2015 American Thyroid Association Management Guidelines for Adult Patients with Thyroid Nodules and Differentiated Thyroid Cancer. *Thyroid*. 2016;26(1):1–133. [doi:10.1089/thy.2015.0020](https://doi.org/10.1089/thy.2015.0020)

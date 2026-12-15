@@ -2,9 +2,10 @@
 title: Thuật ngữ chẩn đoán hình ảnh CT, MRI, siêu âm Anh–Việt thường gặp
 description: Bảng thuật ngữ chẩn đoán hình ảnh Anh–Việt cho CT, MRI và siêu âm: tỷ trọng, tín hiệu, hồi âm, ngấm thuốc, các chuỗi xung và cụm từ mô tả hay gặp trong báo cáo.
 date: 2026-12-13
+keyword: thuật ngữ chẩn đoán hình ảnh
 ---
 
-Mỗi phương pháp chẩn đoán hình ảnh có một bộ từ mô tả riêng: CT nói về **tỷ trọng**, MRI nói về **tín hiệu**, siêu âm nói về **hồi âm**. Lỗi dịch hay gặp nhất là dùng lẫn các từ này, ví dụ dịch *hyperintense* trên MRI thành "tăng tỷ trọng". Bảng dưới giúp bạn đọc và dịch báo cáo, bài báo chẩn đoán hình ảnh cho thống nhất.
+Mỗi phương pháp chẩn đoán hình ảnh có một bộ từ mô tả riêng: CT nói về **tỷ trọng**, MRI nói về **tín hiệu**, siêu âm nói về **hồi âm**. Lỗi dịch hay gặp nhất là dùng lẫn các từ này, ví dụ dịch *hyperintense* trên MRI thành "tăng tỷ trọng". Bảng thuật ngữ chẩn đoán hình ảnh dưới đây giúp bạn đọc và dịch báo cáo, bài báo chẩn đoán hình ảnh cho thống nhất.
 
 ## Cắt lớp vi tính (CT)
 
@@ -73,3 +74,8 @@ Cụm *"cannot be excluded"* rất hay bị dịch thành "không thể loại t
 Khi dịch một bài báo về CT hay MRI, hãy đưa những cặp từ bạn hay dùng vào **Cài đặt → Thuật ngữ** trong [MedTran](/app/). Ví dụ `hyperintense = tăng tín hiệu`, `restricted diffusion = hạn chế khuếch tán`. Bản dịch sau đó sẽ giữ đúng cách gọi của chuyên ngành, đỡ phải sửa tay.
 
 Thuật ngữ y học hạt nhân (xạ hình, SPECT, PET) có trong bài [thuật ngữ y học hạt nhân Anh–Việt](/bai-viet/thuat-ngu-y-hoc-hat-nhan-anh-viet/).
+
+**Tài liệu tham khảo**
+
+1. Hansell DM, Bankier AA, MacMahon H, et al. Fleischner Society: Glossary of Terms for Thoracic Imaging. *Radiology*. 2008;246(3):697–722. [doi:10.1148/radiol.2462070712](https://doi.org/10.1148/radiol.2462070712)
+2. Tessler FN, Middleton WD, Grant EG, et al. ACR TI-RADS: White Paper of the ACR TI-RADS Committee. *J Am Coll Radiol*. 2017;14(5):587–595. [doi:10.1016/j.jacr.2017.01.046](https://doi.org/10.1016/j.jacr.2017.01.046)

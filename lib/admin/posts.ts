@@ -43,6 +43,7 @@ function rebuildSiteLocally(): Promise<{ ok: boolean; log: string }> {
  * POST { action: 'delete', slug }                 (chỉ Level 5) ẩn bài — kể cả bài có sẵn trong mã nguồn
  * POST { action: 'restore', slug }                (chỉ Level 5) bỏ ẩn
  * POST { action: 'publish' }                      gọi Deploy Hook
+ * POST { action: 'saveSeo', seo }                   cài đặt SEO chung (siteMeta/seo) — Level 5
  * POST { action: 'saveAuthors', list }             danh sách tác giả / người thẩm định (siteMeta/authors)
  * POST { action: 'migrateSite' }                  (chỉ Level 5) chép dữ liệu trang web cũ từ Firebase sang MySQL
  * GET  ?comments=1                                 → { comments } (200 bình luận mới nhất, mọi trạng thái)
@@ -60,6 +61,20 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\
 const vnToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const iso = (v: any) => (v?.toDate ? v.toDate().toISOString() : typeof v === "string" ? v : null);
 const nowIso = () => new Date().toISOString();
+
+/** v12.11: cài đặt SEO chung (siteMeta/seo) — chỉ giữ trường hợp lệ */
+function cleanSeo(x: any) {
+  const s = (v: any, n: number) => String(v ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
+  const token = (v: any) => s(v, 120).replace(/[^A-Za-z0-9_\-=.]/g, "");
+  const sameAs = (Array.isArray(x?.sameAs) ? x.sameAs : String(x?.sameAs || "").split(/\s+/))
+    .map((u: any) => s(u, 300)).filter((u: string) => /^https:\/\/[^\s"<>]+$/.test(u)).slice(0, 10);
+  return {
+    titleSuffix: x?.titleSuffix === undefined ? " | MedTran" : s(x.titleSuffix, 30).replace(/^(?=[^\s])/, " "),
+    homeTitle: s(x?.homeTitle, 90), homeDescription: s(x?.homeDescription, 200),
+    google: token(x?.google), bing: token(x?.bing), sameAs,
+    updatedAt: x?.updatedAt ? String(x.updatedAt) : undefined, updatedByEmail: x?.updatedByEmail ? String(x.updatedByEmail) : undefined,
+  };
+}
 
 export default async function handler(req: CustomRequest, res: any) {
   res.setHeader?.("Cache-Control", "no-store");
@@ -88,12 +103,13 @@ export default async function handler(req: CustomRequest, res: any) {
         return {
           slug: x.id, title: x.title || "", description: x.description || "", date: x.date || "", updated: x.updated || "",
           draft: x.draft === true, deleted: x.deleted === true, body: x.body || "", author: x.author || "", reviewer: x.reviewer || "",
+          seoTitle: x.seoTitle || "", keyword: x.keyword || "", noindex: x.noindex === true,
           updatedAt: iso(x.updatedAt), updatedByEmail: x.updatedByEmail || "",
         };
       });
       const s = all.meta.posts || {};
       const authors = Array.isArray(all.meta.authors?.list) ? all.meta.authors.list : [];
-      return res.status(200).json({ posts, authors, pages, state: { lastChangeAt: iso(s.lastChangeAt), lastPublishAt: iso(s.lastPublishAt) }, canPublish, store: store.kind });
+      return res.status(200).json({ posts, authors, pages, seo: cleanSeo(all.meta.seo || {}), state: { lastChangeAt: iso(s.lastChangeAt), lastPublishAt: iso(s.lastPublishAt) }, canPublish, store: store.kind });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -127,6 +143,7 @@ export default async function handler(req: CustomRequest, res: any) {
       const reviewer = ID_RE.test(String(p.reviewer || "")) ? String(p.reviewer) : "";
       await store.setDoc("posts", slug, {
         title, description, date, updated: vnToday(), draft: p.draft === true, deleted: false, body: md, author, reviewer,
+        seoTitle: str(p.seoTitle, 70), keyword: str(p.keyword, 80), noindex: p.noindex === true,
         updatedAt: nowIso(), ...who,
       });
       await touch();
@@ -162,6 +179,14 @@ export default async function handler(req: CustomRequest, res: any) {
       const ok = action === "deleteMessage" ? await store.deleteMessage(id) : await store.markMessageRead(id);
       if (!ok) return res.status(404).json({ error: "Tin nhắn không còn." });
       return res.status(200).json({ success: true });
+    }
+
+    if (action === "saveSeo") {
+      if (level < 5) return res.status(403).json({ error: "Chỉ Quản trị viên (Level 5) mới được sửa cài đặt SEO." });
+      const seo = cleanSeo(body.seo || {});
+      await store.setDoc("meta", "seo", { ...seo, updatedAt: nowIso(), ...who });
+      await touch();
+      return res.status(200).json({ success: true, seo });
     }
 
     if (action === "saveAuthors") {

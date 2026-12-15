@@ -2,9 +2,10 @@
 title: Đọc nhanh bài báo y khoa tiếng Anh theo cấu trúc IMRaD
 description: Hiểu cấu trúc IMRaD để đọc một bài báo y khoa tiếng Anh trong 15 phút: phần nào cần dịch kỹ, phần nào chỉ cần lướt.
 date: 2026-12-14
+keyword: cấu trúc IMRaD
 ---
 
-Phần lớn bài báo nghiên cứu y khoa được viết theo cùng một khung: **IMRaD**, viết tắt của *Introduction, Methods, Results, and Discussion*. Nắm được khung này, bạn không cần đọc từ đầu đến cuối mà vẫn hiểu bài báo nói gì, tin được đến đâu, và có áp dụng được cho bệnh nhân của mình hay không.
+Phần lớn bài báo nghiên cứu y khoa được viết theo cùng một khung: **cấu trúc IMRaD**, viết tắt của *Introduction, Methods, Results, and Discussion*. Nắm được khung này, bạn không cần đọc từ đầu đến cuối mà vẫn hiểu bài báo nói gì, tin được đến đâu, và có áp dụng được cho bệnh nhân của mình hay không.
 
 ## Bản đồ một bài báo IMRaD
 
@@ -57,3 +58,8 @@ Biết cấu trúc giúp bạn tiết kiệm lượt dịch: thay vì dịch c�
 ## Áp dụng ngay với bài báo tiếp theo
 
 Lần tới khi nhận một bài báo tiếng Anh, thử đọc theo thứ tự trên và [dịch các phần quan trọng trong MedTran](/app/). Ứng dụng đặt bản dịch song song trang gốc, nên bạn có thể đọc tiếng Việt cho nhanh và liếc sang bản gốc mỗi khi cần kiểm tra một con số.
+
+**Tài liệu tham khảo**
+
+1. International Committee of Medical Journal Editors (ICMJE). Recommendations for the Conduct, Reporting, Editing, and Publication of Scholarly Work in Medical Journals. [icmje.org](https://www.icmje.org/recommendations/)
+2. Sollaci LB, Pereira MG. The introduction, methods, results, and discussion (IMRAD) structure: a fifty-year survey. *J Med Libr Assoc*. 2004;92(3):364–367. [PubMed](https://pubmed.ncbi.nlm.nih.gov/?term=Sollaci+Pereira+IMRAD+structure+fifty-year+survey)

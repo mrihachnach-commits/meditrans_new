@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Loader2, Save, Trash2, RotateCcw, UploadCloud, RefreshCcw, ExternalLink, FileText, Database } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
 import { BodyEditor, countWords } from './BodyEditor';
+import { SeoChecklist, seoTitleOf } from './SeoChecklist';
 
 /**
  * Trang quản lý bài viết (/bai-viet/). Bài lưu ở Firestore qua /api/admin/posts; trang công khai là HTML tĩnh
@@ -22,6 +23,9 @@ interface PostRow {
   updatedByEmail?: string;
   author?: string;
   reviewer?: string;
+  seoTitle?: string;
+  keyword?: string;
+  noindex?: boolean;
 }
 
 export interface AuthorRow { id: string; name: string; jobTitle?: string; bio?: string; type?: 'Person' | 'Organization'; url?: string }
@@ -264,6 +268,14 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
                 <textarea value={edit.description} onChange={e => set({ description: e.target.value })} maxLength={320} rows={2} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" />
               </label>
               <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">Từ khoá chính (SEO)</span>
+                <input value={edit.keyword || ''} onChange={e => set({ keyword: e.target.value })} maxLength={80} className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" placeholder="Ví dụ: thuật ngữ siêu âm tuyến giáp" />
+              </label>
+              <label className="block">
+                <span className="flex justify-between text-xs font-medium text-slate-600 mb-1">Tiêu đề trên Google (tuỳ chọn) <span className="text-slate-400">{(edit.seoTitle || '').length}/60</span></span>
+                <input value={edit.seoTitle || ''} onChange={e => set({ seoTitle: e.target.value })} maxLength={70} className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200" placeholder="Để trống: dùng tiêu đề bài" />
+              </label>
+              <label className="block">
                 <span className="block text-xs font-medium text-slate-600 mb-1">Đường dẫn</span>
                 <div className="flex items-center rounded-lg border border-slate-200 focus-within:ring-2 focus-within:ring-indigo-200">
                   <span className="pl-3 text-xs text-slate-400 font-mono whitespace-nowrap">/bai-viet/</span>
@@ -292,15 +304,21 @@ export const PostsManager: React.FC<Props> = ({ showToast, getIdToken, staffLeve
                   {authors.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
               </label>
+              <label className="md:col-span-2 flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={!!edit.noindex} onChange={e => set({ noindex: e.target.checked })} />
+                Ẩn khỏi Google <span className="text-xs text-slate-500">(bài vẫn hiện trên web, nhưng không có trong sitemap và kết quả tìm kiếm)</span>
+              </label>
             </div>
 
             {/* Xem trước kết quả Google */}
             <div className="rounded-lg bg-slate-50 border border-slate-100 p-3">
               <div className="text-[11px] text-slate-500 mb-1">Xem trước trên Google</div>
               <div className="text-xs text-slate-600 truncate">www.medtran.top › bai-viet › {edit.slug || '…'}</div>
-              <div className="text-[17px] text-[#1a0dab] leading-snug truncate">{(edit.title || 'Tiêu đề bài') + ' | MedTran'}</div>
+              <div className="text-[17px] text-[#1a0dab] leading-snug truncate">{seoTitleOf(edit.title || 'Tiêu đề bài', edit.seoTitle)}</div>
               <div className="text-[13px] text-slate-600 line-clamp-2">{edit.description || 'Mô tả bài viết…'}</div>
             </div>
+
+            <SeoChecklist post={edit} />
 
             {/* Nội dung */}
             <div>

@@ -1,6 +1,6 @@
 ---
 title: Hướng dẫn sử dụng MedTran
-description: Hướng dẫn chi tiết từng tính năng MedTran cho tài khoản Level 1 và Level 2, có ảnh chụp màn hình thật: thêm key Gemini, tải PDF, dịch song song, dịch giữ định dạng, tóm tắt, thuật ngữ, xuất Word và PDF.
+description: Hướng dẫn dùng MedTran có ảnh thật: thêm key Gemini, mở PDF, dịch song song, giữ định dạng, tóm tắt, thuật ngữ, xuất Word và PDF.
 ---
 
 MedTran dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt. Trang này đi qua từng tính năng theo đúng thứ tự bạn sẽ dùng, kèm ảnh chụp màn hình thật của ứng dụng. Nội dung viết cho tài khoản **Level 1 (miễn phí)** và **Level 2 (Gói Cơ bản)**. Dùng điện thoại? Xem ngay [mục 13. Dùng trên điện thoại](#13-dung-tren-dien-thoai).

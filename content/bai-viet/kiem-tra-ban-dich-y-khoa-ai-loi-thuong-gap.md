@@ -1,10 +1,11 @@
 ---
 title: 7 lỗi thường gặp khi dùng AI dịch tài liệu y khoa
-description: Danh sách kiểm tra bản dịch y khoa bằng AI: số liệu, đơn vị, câu phủ định, viết tắt, liều thuốc, mức độ chắc chắn và tên thuốc. Kèm cách soát nhanh với bản gốc.
+description: 7 lỗi thường gặp khi dùng AI dịch tài liệu y khoa và cách soát nhanh: số liệu, đơn vị, câu phủ định, viết tắt, liều thuốc, mức độ chắc chắn, tên thuốc.
 date: 2026-12-11
+keyword: AI dịch tài liệu y khoa
 ---
 
-Bản dịch AI ngày nay đọc rất trôi, đôi khi còn mượt hơn bản gốc. Chính vì thế lỗi thường không lộ ra khi đọc lướt. Với tài liệu y khoa, một vài lỗi nhỏ có thể đổi hẳn ý nghĩa lâm sàng. Đây là 7 lỗi chúng tôi thấy gặp nhiều nhất và cách soát mỗi lỗi trong vài giây.
+Bản dịch AI ngày nay đọc rất trôi, đôi khi còn mượt hơn bản gốc. Chính vì thế lỗi thường không lộ ra khi đọc lướt. Khi dùng AI dịch tài liệu y khoa, một vài lỗi nhỏ có thể đổi hẳn ý nghĩa lâm sàng. Đây là 7 lỗi chúng tôi thấy gặp nhiều nhất và cách soát mỗi lỗi trong vài giây.
 
 ## 1. Sai con số khi đổi dấu thập phân
 
@@ -78,3 +79,7 @@ MedTran đặt bản dịch **song song** với trang gốc, nên mỗi mục tr
 Xem thêm: [quy trình 5 bước dịch bài báo y khoa](/bai-viet/dich-bai-bao-y-khoa-tieng-anh-sang-tieng-viet/).
 
 *Bản dịch AI chỉ để tham khảo khi đọc tài liệu. Mọi quyết định chẩn đoán, điều trị cần dựa trên bản gốc và ý kiến chuyên môn.*
+
+**Tài liệu tham khảo**
+
+1. Institute for Safe Medication Practices (ISMP). ISMP List of Error-Prone Abbreviations, Symbols, and Dose Designations. 2024. [ismp.org](https://home.ecri.org/blogs/ismp-resources/list-of-error-prone-abbreviations)

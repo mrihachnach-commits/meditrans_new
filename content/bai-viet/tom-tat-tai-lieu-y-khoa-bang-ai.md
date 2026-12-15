@@ -1,10 +1,11 @@
 ---
 title: Tóm tắt tài liệu y khoa bằng AI: cách dùng đúng và giới hạn
-description: Khi nào nên dùng AI tóm tắt bài báo, hướng dẫn điều trị hay sách chuyên khảo; cách tóm tắt theo trang, theo chương; và những điểm phải kiểm tra lại với bản gốc.
+description: Tóm tắt tài liệu y khoa bằng AI: khi nào nên dùng cho bài báo, hướng dẫn điều trị, sách chuyên khảo; tóm tắt theo trang, theo chương và điều cần kiểm tra.
 date: 2026-12-12
+keyword: tóm tắt tài liệu y khoa
 ---
 
-Một hướng dẫn điều trị đầy đủ có thể dài hơn 100 trang. Đọc hết để tìm một khuyến cáo là việc không phải lúc nào cũng có thời gian. Tóm tắt bằng AI giúp bạn biết nhanh tài liệu nói gì và phần nào đáng đọc kỹ. Nhưng tóm tắt cũng là nơi dễ mất sắc thái nhất, nên cần dùng đúng cách.
+Một hướng dẫn điều trị đầy đủ có thể dài hơn 100 trang. Đọc hết để tìm một khuyến cáo là việc không phải lúc nào cũng có thời gian. Tóm tắt tài liệu y khoa bằng AI giúp bạn biết nhanh tài liệu nói gì và phần nào đáng đọc kỹ. Nhưng tóm tắt cũng là nơi dễ mất sắc thái nhất, nên cần dùng đúng cách.
 
 ## Tóm tắt hợp với việc gì?
 

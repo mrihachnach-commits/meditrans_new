@@ -1,10 +1,11 @@
 ---
-title: Thuật ngữ thống kê y học Anh–Việt: độ nhạy, OR, HR, khoảng tin cậy
+title: Thuật ngữ thống kê y học Anh–Việt: độ nhạy, OR, HR, CI
 description: Bảng thuật ngữ thống kê y học Anh–Việt hay gặp trong bài báo: độ nhạy, độ đặc hiệu, giá trị dự đoán, OR, RR, HR, khoảng tin cậy 95%, kèm cách đọc đúng nghĩa.
 date: 2026-12-14
+keyword: thuật ngữ thống kê y học
 ---
 
-Phần Kết quả của một bài báo y khoa gần như luôn có các chỉ số thống kê. Dịch sai một thuật ngữ, ví dụ nhầm *odds ratio* thành "nguy cơ tương đối", có thể làm người đọc hiểu sai độ lớn của hiệu quả. Bảng dưới gom các thuật ngữ thường gặp nhất, kèm cách dịch thông dụng trong giáo trình và tạp chí tiếng Việt.
+Phần Kết quả (Results) của một bài báo y khoa, theo [cấu trúc IMRaD](/bai-viet/doc-nhanh-bai-bao-y-khoa-cau-truc-imrad/), gần như luôn có các chỉ số thống kê, và hiểu đúng thuật ngữ thống kê y học là điều kiện để dịch đúng phần này. Dịch sai một thuật ngữ, ví dụ nhầm *odds ratio* thành "nguy cơ tương đối", có thể làm người đọc hiểu sai độ lớn của hiệu quả. Bảng dưới gom các thuật ngữ thường gặp nhất, kèm cách dịch thông dụng trong giáo trình và tạp chí tiếng Việt.
 
 ## Chỉ số đánh giá xét nghiệm chẩn đoán
 
@@ -67,3 +68,8 @@ Tiếng Anh dùng dấu chấm thập phân (0.85), tiếng Việt dùng dấu p
 Bạn có thể chép các cặp thuật ngữ trên vào **Cài đặt → Thuật ngữ** trong [ứng dụng MedTran](/app/), mỗi dòng dạng `odds ratio = tỷ số chênh`. Từ đó mọi tài liệu bạn dịch đều dùng cùng một cách gọi, không phải sửa tay từng chỗ.
 
 *Bảng thuật ngữ chỉ để tham khảo khi đọc và dịch tài liệu; cách dùng có thể khác giữa các giáo trình và chuyên ngành.*
+
+**Tài liệu tham khảo**
+
+1. Altman DG, Bland JM. Diagnostic tests 1: sensitivity and specificity. *BMJ*. 1994;308:1552. [PubMed](https://pubmed.ncbi.nlm.nih.gov/?term=Altman+Bland+Diagnostic+tests+1+sensitivity+and+specificity+BMJ+1994)
+2. Altman DG, Bland JM. Diagnostic tests 2: predictive values. *BMJ*. 1994;309:102. [PubMed](https://pubmed.ncbi.nlm.nih.gov/?term=Altman+Bland+Diagnostic+tests+2+predictive+values+BMJ+1994)

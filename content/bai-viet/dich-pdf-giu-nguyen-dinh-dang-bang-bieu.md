@@ -1,10 +1,11 @@
 ---
 title: Dịch file PDF giữ nguyên định dạng: bảng, hình, chú thích
-description: Vì sao dịch PDF y khoa hay vỡ bảng biểu, khi nào nên dịch giữ định dạng thay vì dịch thường, và cách xuất bản dịch PDF, Word gọn gàng để in hoặc chia sẻ.
+description: Cách dịch file PDF giữ nguyên định dạng cho tài liệu y khoa: vì sao hay vỡ bảng biểu, khi nào nên dịch giữ định dạng, cách xuất PDF, Word để in hoặc chia sẻ.
 date: 2026-12-15
+keyword: PDF giữ nguyên định dạng
 ---
 
-Ai từng dán một trang PDF vào công cụ dịch đều gặp cảnh này: bảng đặc điểm bệnh nhân biến thành một chuỗi số liền nhau, chú thích hình chen vào giữa đoạn văn, hai cột chữ bị đọc lẫn sang nhau. Với tài liệu y khoa, nơi mà một con số đặt sai cột có thể đổi nghĩa cả kết quả, điều này không chỉ bất tiện mà còn nguy hiểm.
+Ai từng dán một trang PDF vào công cụ dịch đều gặp cảnh này: bảng đặc điểm bệnh nhân biến thành một chuỗi số liền nhau, chú thích hình chen vào giữa đoạn văn, hai cột chữ bị đọc lẫn sang nhau. Dịch PDF giữ nguyên định dạng là cách tránh những lỗi này. Với tài liệu y khoa, nơi mà một con số đặt sai cột có thể đổi nghĩa cả kết quả, điều này không chỉ bất tiện mà còn nguy hiểm.
 
 ## Vì sao PDF khó dịch?
 
@@ -32,7 +33,7 @@ Một cách làm hiệu quả: **dịch thường cả bài để đọc**, rồ
 1. **Dùng tệp PDF gốc của nhà xuất bản**, không dùng bản chụp hay bản scan mờ. Tệp gốc có lớp chữ thật nên nhận dạng bảng chính xác hơn nhiều.
 2. **Dịch từng trang quan trọng trước**: trang có bảng 1 (đặc điểm đối tượng), bảng kết quả chính, hình đường cong sống còn.
 3. **Kiểm tra số liệu trong bảng** với bản gốc. Bản dịch giữ định dạng đặt hai trang cạnh nhau nên việc dò từng ô khá nhanh.
-4. **Giữ nguyên tên riêng và viết tắt chuẩn** (HR, OR, CI, TSH, FT4) thay vì dịch ra. Hầu hết bài giảng tiếng Việt cũng giữ nguyên các viết tắt này.
+4. **Giữ nguyên tên riêng và viết tắt chuẩn** ([HR, OR, CI](/bai-viet/thuat-ngu-thong-ke-y-hoc-anh-viet/), TSH, FT4) thay vì dịch ra. Hầu hết bài giảng tiếng Việt cũng giữ nguyên các viết tắt này.
 
 ## Bản dịch có dấu bản quyền không?
 

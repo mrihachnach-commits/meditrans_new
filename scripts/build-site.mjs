@@ -69,7 +69,11 @@ const fmtDate = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-")
 const slugify = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d")
   .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
 /** Tiêu đề thẻ <title>: thêm " | MedTran" chỉ khi tổng ≤ 60 ký tự (tránh bị Google cắt) */
-const seoTitle = (t) => (/MedTran/.test(t) || `${t} | MedTran`.length > 60 ? t : `${t} | MedTran`);
+const seoTitle = (t) => {
+  const suf = typeof SEO?.titleSuffix === "string" ? SEO.titleSuffix : " | MedTran";
+  const brand = suf.replace(/^[\s|–—:-]+/, "").trim();
+  return !suf || (brand && t.includes(brand)) || `${t}${suf}`.length > 60 ? t : `${t}${suf}`;
+};
 const mtime = (rel) => { try { return fs.statSync(path.join(ROOT, rel)).mtime.toISOString().slice(0, 10); } catch { return TODAY; } };
 const writeFile = (rel, content) => { const f = path.join(PUB, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); };
 
@@ -265,6 +269,14 @@ const dbAuthors = siteData ? (Array.isArray(siteData.meta?.authors?.list) ? site
 for (const a of dbAuthors) {
   if (a?.id && a?.name) authors.set(a.id, a);
 }
+// v12.11: cài đặt SEO chung (Quản trị → SEO), lưu ở siteMeta/seo
+const dbSeo = siteData ? (siteData.meta?.seo || null)
+  : await fromDb("cài đặt SEO", async (d) => { const s = await d.collection("siteMeta").doc("seo").get(); return s.exists ? s.data() : null; }, null);
+const SEO = {
+  titleSuffix: " | MedTran", google: "", bing: "", sameAs: [], homeTitle: "", homeDescription: "",
+  ...(dbSeo && typeof dbSeo === "object" ? dbSeo : {}),
+};
+SEO.sameAs = (Array.isArray(SEO.sameAs) ? SEO.sameAs : []).filter((u) => /^https:\/\/[^\s"<>]+$/.test(String(u))).slice(0, 10);
 const authorUrl = (id) => `${SITE}/tac-gia/${id}/`;
 const authorLd = (a) => ({
   "@type": a.type === "Organization" ? "Organization" : "Person",
@@ -289,7 +301,7 @@ const dbPosts = siteData ? (siteData.posts || []) : await fromDb("bài viết", 
 for (const x of dbPosts) {
   if (x.deleted === true) { raw.delete(x.id); continue; }
   if (!x.title || !x.description || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || "")) || typeof x.body !== "string") continue;
-  raw.set(x.id, { title: x.title, description: x.description, date: x.date, updated: x.updated || x.date, draft: x.draft === true, slug: x.id, body: x.body, author: x.author, reviewer: x.reviewer, source: "db" });
+  raw.set(x.id, { title: x.title, description: x.description, date: x.date, updated: x.updated || x.date, draft: x.draft === true, slug: x.id, body: x.body, author: x.author, reviewer: x.reviewer, seoTitle: x.seoTitle || "", keyword: x.keyword || "", noindex: x.noindex === true, source: "db" });
 }
 if (dbPosts.length) console.log(`[build-site] ${siteData ? "MySQL" : "Firestore"}: ${dbPosts.length} bản ghi bài viết.`);
 
@@ -423,6 +435,7 @@ const FOOT = (scripts = "") => `<footer>
       <a href="/bai-viet/">Bài viết</a>
       <a href="/nang-cap/">Nâng cấp</a>
       <a href="/gioi-thieu.html">Giới thiệu</a>
+      <a href="/chinh-sach-bien-tap/">Chính sách biên tập</a>
       <a href="/lien-he/">Liên hệ</a>
       <a href="/so-do-trang.html">Sơ đồ trang</a>
       <a href="/privacy.html">Chính sách riêng tư</a>
@@ -439,7 +452,7 @@ ${scripts}<script src="/medtran-assistant.js?v=${AS_V}" defer data-where="landin
 const SITE_JS = `<script src="/site.js?v=${JS_V}" defer></script>\n`;
 
 
-const ORG = { "@type": "Organization", "@id": `${SITE}/#org`, name: "MedTran", url: `${SITE}/`, logo: `${SITE}/icon-512.png`, email: CONTACT_EMAIL };
+const ORG = { "@type": "Organization", "@id": `${SITE}/#org`, name: "MedTran", url: `${SITE}/`, logo: `${SITE}/icon-512.png`, email: CONTACT_EMAIL, ...(SEO.sameAs.length ? { sameAs: SEO.sameAs } : {}) };
 const crumbsLd = (items) => ({
   "@type": "BreadcrumbList",
   itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.url })),
@@ -498,7 +511,7 @@ for (const p of posts) {
     ? `<nav class="toc" aria-label="Mục lục"><b>Trong bài này</b><ol>${p.toc.map((t) => `<li><a href="#${t.id}">${esc(t.text)}</a></li>`).join("")}</ol></nav>`
     : "";
   const enc = encodeURIComponent(p.url);
-  const page = `${head({ title: seoTitle(p.title), description: p.description, url: p.url, type: "article", extra, ld })}
+  const page = `${head({ title: seoTitle(p.seoTitle || p.title), description: p.description, url: p.url, type: "article", extra, ld, ...(p.noindex ? { robots: "noindex,follow" } : {}) })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung">
 <article class="article">
@@ -515,7 +528,7 @@ ${crumbsHtml(crumbs)}
   <div class="prose">
 ${p.html}
   </div>
-  <p class="disclaimer article-note">Nội dung bài viết và bản dịch do AI tạo ra chỉ để tham khảo, không thay thế tư vấn chuyên môn y khoa.</p>
+  <p class="disclaimer article-note">Nội dung bài viết và bản dịch do AI tạo ra chỉ để tham khảo, không thay thế tư vấn chuyên môn y khoa. Xem <a href="/chinh-sach-bien-tap/">chính sách biên tập</a>.</p>
   <div class="share" aria-label="Chia sẻ bài viết">
     <span>Chia sẻ</span>
     <a href="https://www.facebook.com/sharer/sharer.php?u=${enc}" target="_blank" rel="noopener">Facebook</a>
@@ -797,7 +810,7 @@ ${FOOT()}`);
 // ---------- Nguồn bài trong mã nguồn (Trang quản trị nạp để sửa; nội dung vốn đã công khai) ----------
 fs.writeFileSync(path.join(OUT, "_nguon.json"), JSON.stringify(
   [...raw.values()].filter((p) => p.source === "file" && p.draft !== true)
-    .map((p) => ({ slug: p.slug, title: p.title, description: p.description, date: p.date, updated: p.updated || p.date, author: p.author || "", reviewer: p.reviewer || "", body: p.body })),
+    .map((p) => ({ slug: p.slug, title: p.title, description: p.description, date: p.date, updated: p.updated || p.date, author: p.author || "", reviewer: p.reviewer || "", seoTitle: p.seoTitle || "", keyword: p.keyword || "", noindex: p.noindex === true, body: p.body })),
 ));
 fs.writeFileSync(path.join(OUT, "_trang.json"), JSON.stringify(
   Object.fromEntries(fs.readdirSync(path.join(CONTENT, "trang")).filter((x) => x.endsWith(".md")).map((f) => {
@@ -863,7 +876,7 @@ ${FOOT()}`);
     { loc: `${SITE}/`, lastmod: latest > mtime("index.html") ? latest : mtime("index.html"), changefreq: "weekly", priority: "1.0" },
     { loc: `${SITE}/bai-viet/`, lastmod: latest, changefreq: "weekly", priority: "0.8" },
     ...[...pages].map(([id, pg]) => ({ loc: `${SITE}/${id}/`, lastmod: pg.updated, changefreq: "monthly", priority: "0.7" })),
-    ...posts.map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
+    ...posts.filter((p) => !p.noindex).map((p) => ({ loc: p.url, lastmod: p.updated, changefreq: "monthly", priority: "0.7" })),
     ...usedAuthors.map((a) => ({ loc: authorUrl(a.id), lastmod: latest, changefreq: "monthly", priority: "0.4" })),
     { loc: `${SITE}/gioi-thieu.html`, lastmod: mtime("content/gioi-thieu.html"), changefreq: "yearly", priority: "0.5" },
     { loc: `${SITE}/privacy.html`, lastmod: mtime("content/phap-ly/privacy.html"), changefreq: "yearly", priority: "0.3" },
@@ -885,7 +898,7 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><cha
       generatedAt: new Date().toISOString(),
       posts: pub,
       pages: (dbPages || []).map((x) => ({ id: x.id, title: x.title, description: x.description, body: x.body, updatedAt: isoOf(x.updatedAt) })),
-      meta: { authors: { list: dbAuthors || [] } },
+      meta: { authors: { list: dbAuthors || [] }, ...(dbSeo ? { seo: { titleSuffix: SEO.titleSuffix, homeTitle: SEO.homeTitle, homeDescription: SEO.homeDescription, google: SEO.google, bing: SEO.bing, sameAs: SEO.sameAs } } : {}) },
       comments: (dbComments || []).filter((c) => c && (c.status === undefined || c.status === "approved"))
         .map((c) => ({ id: String(c.id), slug: c.slug, name: c.name, content: c.content, reply: c.reply || "", createdAt: isoOf(c.createdAt) })),
     };
@@ -900,9 +913,31 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.lastmod}</lastmod><cha
   const src = fs.readFileSync(idx, "utf8");
   const cards = posts.slice(0, 6).map((p) => `<a class="post-card" href="/bai-viet/${p.slug}/"><time datetime="${p.date}">${fmtDate(p.date)}</time><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p></a>`).join("");
   const next = src.replace(/<!--LATEST:start-->[\s\S]*?<!--LATEST:end-->/, `<!--LATEST:start--><div class="posts">${cards}</div><!--LATEST:end-->`);
-  const versioned = versionAssets(next);
+  let seoNext = next.replace(/<!--SEO:verify-->[\s\S]*?<!--\/SEO:verify-->/, `<!--SEO:verify-->${
+    (SEO.google ? `\n<meta name="google-site-verification" content="${esc(String(SEO.google).slice(0, 120))}" />` : "") +
+    (SEO.bing ? `\n<meta name="msvalidate.01" content="${esc(String(SEO.bing).slice(0, 120))}" />` : "")}<!--/SEO:verify-->`);
+  if (SEO.homeTitle) {
+    const t = esc(String(SEO.homeTitle).slice(0, 90));
+    seoNext = seoNext.replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
+      .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${t}$2`).replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${t}$2`);
+  }
+  if (SEO.homeDescription) {
+    const d = esc(String(SEO.homeDescription).slice(0, 200));
+    seoNext = seoNext.replace(/(<meta name="description" content=")[^"]*(")/, `$1${d}$2`)
+      .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${d}$2`).replace(/(<meta name="twitter:description" content=")[^"]*(")/, `$1${d}$2`);
+  }
+  seoNext = seoNext.replace(/("email": "lienhe@medtran\.top")(,\s*"sameAs": \[[^\]]*\])?/, (m, e) => SEO.sameAs.length ? `${e},\n      "sameAs": ${JSON.stringify(SEO.sameAs)}` : e);
+  const versioned = versionAssets(seoNext);
   if (versioned !== src) fs.writeFileSync(idx, versioned);
   // trang 404 tĩnh cũng dùng site.css
   const f404 = path.join(PUB, "404.html");
   if (fs.existsSync(f404)) { const t = fs.readFileSync(f404, "utf8"); const v = versionAssets(t); if (v !== t) fs.writeFileSync(f404, v); }
 }
+
+// ---------- v12.11: kiểm tra SEO toàn site → /bai-viet/_seo-audit.json (Quản trị → SEO) ----------
+try {
+  const { runSeoAudit } = await import("./seo-audit.mjs");
+  const indexPath = process.env.SITE_INDEX ? path.resolve(process.env.SITE_INDEX) : path.join(ROOT, "index.html");
+  const r = runSeoAudit({ PUB, SITE, indexPath, posts: posts.map((p) => ({ url: p.url, keyword: p.keyword || "", noindex: !!p.noindex, updated: p.updated, reviewer: p.reviewer || "" })) });
+  console.log(`[build-site] SEO: ${r.summary.pages} trang, điểm TB ${r.summary.avgScore}/100, ${r.summary.high} lỗi cao, ${r.summary.medium} trung bình, ${r.summary.orphans} trang mồ côi.`);
+} catch (e) { console.warn(`[build-site] Không chạy được kiểm tra SEO: ${e?.message || e}`); }

@@ -1,10 +1,11 @@
 ---
 title: Dịch bài báo y khoa tiếng Anh sang tiếng Việt: quy trình 5 bước
-description: Quy trình 5 bước dịch một bài báo y khoa tiếng Anh sang tiếng Việt bằng AI: chọn phần cần dịch, giữ thuật ngữ thống nhất, đối chiếu số liệu và xuất bản dịch.
+description: Quy trình 5 bước dịch bài báo y khoa tiếng Anh sang tiếng Việt bằng AI: chọn phần cần dịch, giữ thuật ngữ thống nhất, đối chiếu số liệu, xuất bản dịch.
 date: 2026-12-15
+keyword: dịch bài báo y khoa
 ---
 
-Một bài báo nghiên cứu y khoa thường dài 8–15 trang. Nếu dịch từng câu bằng công cụ dịch thông thường, bạn sẽ mất cả buổi tối mà bảng số liệu vẫn vỡ, thuật ngữ mỗi chỗ một kiểu. Bài này trình bày một quy trình gọn mà bác sĩ, sinh viên y và người làm nghiên cứu có thể áp dụng ngay để đọc hiểu bài báo tiếng Anh bằng tiếng Việt, không phải đánh đổi giữa tốc độ và độ chính xác.
+Một bài báo nghiên cứu y khoa thường dài 8–15 trang. Nếu dịch từng câu bằng công cụ dịch thông thường, bạn sẽ mất cả buổi tối mà bảng số liệu vẫn vỡ, thuật ngữ mỗi chỗ một kiểu. Bài này trình bày quy trình dịch bài báo y khoa gọn gàng mà bác sĩ, sinh viên y và người làm nghiên cứu có thể áp dụng ngay để đọc hiểu bài báo tiếng Anh bằng tiếng Việt, không phải đánh đổi giữa tốc độ và độ chính xác.
 
 ## Bước 1: Xác định bạn cần bản dịch để làm gì
 

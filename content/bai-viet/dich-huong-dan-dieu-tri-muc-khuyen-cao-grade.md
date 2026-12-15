@@ -1,10 +1,11 @@
 ---
 title: Dịch guideline y khoa: mức khuyến cáo và bằng chứng GRADE
-description: Cách dịch đúng thuật ngữ trong hướng dẫn điều trị tiếng Anh: khuyến cáo mạnh, có điều kiện, chất lượng bằng chứng GRADE và các động từ "should", "may".
+description: Cách dịch đúng hướng dẫn điều trị tiếng Anh: mức khuyến cáo mạnh, có điều kiện, chất lượng bằng chứng GRADE và các động từ "should", "may".
 date: 2026-12-11
+keyword: mức khuyến cáo
 ---
 
-Hướng dẫn điều trị (*clinical practice guideline*) khác bài báo nghiên cứu ở một điểm quan trọng: mỗi câu khuyến cáo đi kèm **mức độ mạnh** và **chất lượng bằng chứng**. Một bản dịch giữ đúng nội dung nhưng làm mất hai thông tin này có thể khiến người đọc hiểu một khuyến cáo yếu thành bắt buộc.
+Hướng dẫn điều trị (*clinical practice guideline*) khác bài báo nghiên cứu ở một điểm quan trọng: mỗi câu khuyến cáo đi kèm **mức khuyến cáo** (mạnh hay yếu) và **chất lượng bằng chứng**. Một bản dịch giữ đúng nội dung nhưng làm mất hai thông tin này có thể khiến người đọc hiểu một khuyến cáo yếu thành bắt buộc.
 
 ## Cấu trúc thường gặp của một khuyến cáo
 
@@ -70,3 +71,7 @@ Một số hội không dùng GRADE mà dùng hệ chữ cái (A, B, C) hoặc s
 [Mở MedTran](/app/), thêm `strong recommendation = khuyến cáo mạnh`, `we suggest = chúng tôi đề nghị` vào **Cài đặt → Thuật ngữ**, rồi dịch chương bạn hay mở nhất trong hướng dẫn. Đối chiếu bản dịch song song bản gốc để thấy mức khuyến cáo được giữ đúng ở từng câu.
 
 *Bản dịch chỉ để tham khảo; áp dụng khuyến cáo cho người bệnh cần dựa trên bản gốc của hướng dẫn và đánh giá lâm sàng.*
+
+**Tài liệu tham khảo**
+
+1. Guyatt GH, Oxman AD, Vist GE, et al. GRADE: an emerging consensus on rating quality of evidence and strength of recommendations. *BMJ*. 2008;336(7650):924–926. [doi:10.1136/bmj.39489.470347.AD](https://doi.org/10.1136/bmj.39489.470347.AD)

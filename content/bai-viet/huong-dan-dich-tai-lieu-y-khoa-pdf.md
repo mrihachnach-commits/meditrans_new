@@ -1,10 +1,11 @@
 ---
 title: Dịch tài liệu y khoa PDF sang tiếng Việt giữ nguyên bố cục
-description: Hướng dẫn từng bước dịch bài báo, hướng dẫn điều trị và sách y khoa PDF sang tiếng Việt bằng MedTran, giữ bảng, chú thích và số liệu đúng như bản gốc.
+description: Hướng dẫn từng bước dịch tài liệu y khoa PDF sang tiếng Việt bằng MedTran: bài báo, hướng dẫn điều trị, sách; giữ bảng, chú thích, số liệu như bản gốc.
 date: 2026-12-12
+keyword: dịch tài liệu y khoa PDF
 ---
 
-Đọc một bài báo hay một hướng dẫn điều trị dài vài chục trang bằng tiếng Anh tốn nhiều thời gian, nhất là khi tài liệu có nhiều bảng, hình và chú thích. Bài này hướng dẫn cách dịch một tệp PDF y khoa sang tiếng Việt bằng MedTran mà vẫn giữ được bố cục trang để đọc, in và đối chiếu.
+Đọc một bài báo hay một hướng dẫn điều trị dài vài chục trang bằng tiếng Anh tốn nhiều thời gian, nhất là khi tài liệu có nhiều bảng, hình và chú thích. Bài này hướng dẫn cách dịch tài liệu y khoa PDF sang tiếng Việt bằng MedTran mà vẫn giữ được bố cục trang để đọc, in và đối chiếu.
 
 ## Chuẩn bị trước khi dịch
 
@@ -34,7 +35,7 @@ Sai một con số trong tài liệu y khoa có thể dẫn tới sai liều, sa
 
 Thuật ngữ được chuẩn hoá theo bảng thuật ngữ y khoa Anh–Việt. Nếu chuyên ngành của bạn quen một cách gọi khác, hãy sửa trong bảng thuật ngữ riêng của tài liệu; các trang dịch sau sẽ dùng đúng cách gọi đó.
 
-> Bản dịch do AI tạo có thể sai. Hãy soát lại những đoạn liên quan tới chẩn đoán, liều thuốc và chỉ định trước khi sử dụng.
+> Bản dịch do AI tạo có thể sai. Hãy soát lại những đoạn liên quan tới chẩn đoán, liều thuốc và chỉ định trước khi sử dụng. Danh sách soát 5 phút có trong bài [7 lỗi thường gặp khi dùng AI dịch tài liệu y khoa](/bai-viet/kiem-tra-ban-dich-y-khoa-ai-loi-thuong-gap/).
 
 ## Bước 4: Lưu và chia sẻ
 
@@ -45,6 +46,6 @@ Thuật ngữ được chuẩn hoá theo bảng thuật ngữ y khoa Anh–Việ
 ## Mẹo để bản dịch tốt hơn
 
 1. Dùng PDF gốc từ nhà xuất bản thay vì bản chụp lại, chữ rõ thì dịch chính xác hơn.
-2. Dịch theo chương, không dịch cả cuốn sách một lúc, để dễ soát lỗi.
+2. Dịch theo chương, không dịch cả cuốn sách một lúc, để dễ soát lỗi. Với hướng dẫn điều trị, giữ đúng [mức khuyến cáo và chất lượng bằng chứng](/bai-viet/dich-huong-dan-dieu-tri-muc-khuyen-cao-grade/) ở từng câu.
 3. Bổ sung thuật ngữ riêng của chuyên ngành vào bảng thuật ngữ ngay từ những trang đầu.
-4. Với bảng nhiều số liệu, mở chế độ xem song song để đối chiếu từng dòng.
+4. Với bảng nhiều số liệu, mở chế độ xem song song để đối chiếu từng dòng; khi cần in, dùng [dịch giữ nguyên định dạng bảng biểu](/bai-viet/dich-pdf-giu-nguyen-dinh-dang-bang-bieu/).

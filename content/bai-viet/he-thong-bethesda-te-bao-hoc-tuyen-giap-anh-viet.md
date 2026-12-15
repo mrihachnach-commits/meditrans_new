@@ -2,6 +2,7 @@
 title: Bethesda 2023 tế bào học tuyến giáp: thuật ngữ Anh–Việt
 description: Sáu nhóm Bethesda 2023 về tế bào học tuyến giáp, nguy cơ ác tính từng nhóm và cách dịch thuật ngữ Anh–Việt khi đọc báo cáo, hướng dẫn.
 date: 2026-12-12
+keyword: Bethesda
 ---
 
 Kết quả chọc hút kim nhỏ (FNA) tuyến giáp hầu như luôn được báo cáo theo **Hệ thống Bethesda** (*The Bethesda System for Reporting Thyroid Cytopathology*, TBSRTC). Ấn bản thứ ba ra năm 2023 có một thay đổi quan trọng: mỗi nhóm chẩn đoán chỉ còn một tên gọi duy nhất. Vì vậy nhiều tài liệu cũ dùng tên như *FLUS* hay *suspicious for follicular neoplasm* sẽ khác với tài liệu mới.
@@ -29,7 +30,7 @@ Nguồn số liệu: bảng tổng hợp theo Ali & VanderLaan (2023). Ấn bả
 | AUS **or** follicular lesion of undetermined significance (FLUS) | Atypia of undetermined significance (AUS) |
 | Follicular neoplasm **or** suspicious for a follicular neoplasm (SFN) | Follicular neoplasm |
 
-Khi dịch một bài báo trước năm 2023, nên giữ đúng tên gọi trong bài gốc và có thể ghi chú tên mới trong ngoặc, để người đọc không nhầm đó là hai nhóm khác nhau.
+Khi dịch một bài báo hay [hướng dẫn điều trị](/bai-viet/dich-huong-dan-dieu-tri-muc-khuyen-cao-grade/) trước năm 2023, nên giữ đúng tên gọi trong bài gốc và có thể ghi chú tên mới trong ngoặc, để người đọc không nhầm đó là hai nhóm khác nhau.
 
 ## Thuật ngữ tế bào học hay gặp khác
 
