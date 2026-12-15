@@ -26,7 +26,9 @@ description: Bảng giá và cách nâng cấp MedTran Level 2, Level 3, Level 4
 
 ## Nâng cấp thế nào
 
-1. [Đăng nhập ứng dụng MedTran](/app/?upgrade=1) bằng Google (lần đầu sẽ tạo tài khoản Level 1 miễn phí).
+Chúng tôi khuyên bạn **[dùng thử Level 1 miễn phí](/app/) trước** với tài liệu thật của mình, vài ngày là đủ để biết mỗi ngày bạn cần dịch bao nhiêu trang và gói nào vừa đủ. Khi đã sẵn sàng:
+
+1. [Đăng nhập ứng dụng MedTran](/app/?upgrade=1) bằng Google (nếu chưa có, tài khoản Level 1 miễn phí được tạo tự động).
 2. Chọn gói và thời hạn trong cửa sổ **Nâng cấp & Lưu trữ**. Quét mã QR: số tiền và **mã chuyển khoản riêng của bạn** (dạng `MTK7Q2XP`) đã điền sẵn.
 3. Bấm **Tôi đã chuyển khoản**. Quản trị viên đối chiếu và kích hoạt, thường trong ngày; bạn nhận thông báo ngay trong ứng dụng.
 

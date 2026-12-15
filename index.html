@@ -78,6 +78,7 @@
         { "@type": "Question", "name": "Có cần cài phần mềm không?", "acceptedAnswer": { "@type": "Answer", "text": "Không. MedTran chạy trong trình duyệt trên máy tính, máy tính bảng và điện thoại. Bạn chỉ cần đăng nhập bằng tài khoản Google." } },
         { "@type": "Question", "name": "MedTran dịch được loại tài liệu nào?", "acceptedAnswer": { "@type": "Answer", "text": "MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn." } },
         { "@type": "Question", "name": "Dịch giữ định dạng khác gì dịch thường?", "acceptedAnswer": { "@type": "Answer", "text": "Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word." } },
+        { "@type": "Question", "name": "Có cần nâng cấp ngay từ đầu không?", "acceptedAnswer": { "@type": "Answer", "text": "Không. Hãy dùng Level 1 miễn phí với tài liệu thật của bạn trước. Khi cần dịch nhiều hơn hoặc lưu bản dịch trên mọi máy, nâng cấp ngay trong ứng dụng (ảnh đại diện → Nâng cấp & Lưu trữ); mã QR có sẵn số tiền và mã chuyển khoản." } },
         { "@type": "Question", "name": "Có mất phí không?", "acceptedAnswer": { "@type": "Answer", "text": "Level 1 dùng thử miễn phí với key Google Gemini của bạn (mặc định dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang/ngày, 3 luồng, lưu thử 5 trang online). Level 2 (từ 29.000đ/tháng) bỏ giới hạn lượt/ngày của MedTran với 1 key Gemini; Level 3 (từ 59.000đ/tháng) dùng nhiều key Gemini; Level 4 Chuyên gia liên hệ riêng; Lưu trữ bản dịch là gói nâng cấp riêng (từ 49.000đ/tháng). Xem www.medtran.top/nang-cap/." } },
         { "@type": "Question", "name": "Tài liệu của tôi có an toàn không?", "acceptedAnswer": { "@type": "Answer", "text": "Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên." } },
         { "@type": "Question", "name": "Có thể dùng bản dịch AI trong lâm sàng không?", "acceptedAnswer": { "@type": "Answer", "text": "Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị." } },
@@ -88,7 +89,7 @@
 }
 </script>
 
-<link rel="stylesheet" href="/site.css?v=977030b240" />
+<link rel="stylesheet" href="/site.css?v=32fed86cbe" />
 </head>
 <body>
 <a class="skip" href="#noi-dung">Bỏ qua tới nội dung</a>
@@ -279,8 +280,14 @@
 
   <section id="cap-tai-khoan" aria-labelledby="h-lv">
     <div class="wrap">
-      <h2 id="h-lv">Cấp tài khoản &amp; Lưu trữ</h2>
-      <p class="sec-lead">Bắt đầu với Level 1 miễn phí. Chọn cấp phù hợp nhu cầu dịch của bạn và nâng cấp Lưu trữ bản dịch riêng nếu cần đồng bộ nhiều thiết bị.</p>
+      <h2 id="h-lv">Dùng thử trước, nâng cấp khi cần</h2>
+      <p class="sec-lead">Bạn không cần trả tiền để biết MedTran có hợp với tài liệu của mình hay không. Hãy dịch thử vài bài báo thật bằng Level 1, rồi mới quyết định có nâng cấp hay không.</p>
+      <ol class="journey" aria-label="Ba bước bắt đầu">
+        <li><b>Mở ứng dụng, đăng nhập Google</b><span>Không cài đặt, không cần thẻ. Có ngay Level 1 miễn phí.</span></li>
+        <li><b>Dịch một tài liệu thật của bạn</b><span>Dịch thường, giữ định dạng, tóm tắt. Mỗi ngày 100 / 20 / 20 trang.</span></li>
+        <li><b>Nâng cấp trong ứng dụng khi cần</b><span>Chọn gói, quét QR có sẵn số tiền và mã chuyển khoản.</span></li>
+      </ol>
+      <p class="journey-cta"><a class="btn btn-primary btn-lg" href="/app/">Bắt đầu bước 1: dùng thử miễn phí</a></p>
       <div class="levels">
         <article class="lv lv-teal">
           <span class="k">Level 1 · Miễn phí</span>
@@ -292,7 +299,7 @@
             <li>Lưu thử 5 trang online; các trang khác lưu trên trình duyệt đang dùng</li>
             <li>Bản dịch giữ định dạng có dấu bản quyền MedTran</li>
           </ul>
-          <a class="btn btn-primary" href="/app/">Dùng miễn phí ngay</a>
+          <a class="btn btn-primary" href="/app/">Dùng thử miễn phí</a>
         </article>
         <article class="lv lv-amber">
           <span class="k">Level 2 · Từ 29.000đ/tháng</span>
@@ -304,7 +311,7 @@
             <li>Lưu ý: sản lượng &amp; tốc độ phụ thuộc token miễn phí do Google cấp</li>
             <li>Bản dịch giữ định dạng có dấu bản quyền MedTran</li>
           </ul>
-          <a class="btn btn-quiet" href="/nang-cap/">Nâng cấp ngay</a>
+          <a class="btn btn-quiet" href="/app/?upgrade=level2">Nâng cấp khi cần</a>
         </article>
         <article class="lv hl">
           <span class="k">Level 3 · Từ 59.000đ/tháng</span>
@@ -316,7 +323,7 @@
             <li>Sản lượng vẫn phụ thuộc hạn mức token miễn phí do Google cấp</li>
             <li>Bản dịch giữ định dạng có dấu bản quyền MedTran</li>
           </ul>
-          <a class="btn btn-primary" href="/nang-cap/">Nâng cấp ngay</a>
+          <a class="btn btn-quiet" href="/app/?upgrade=level3">Nâng cấp khi cần</a>
         </article>
         <article class="lv lv-plum">
           <span class="k">Level 4 · Từ 118.000đ/tháng</span>
@@ -327,7 +334,7 @@
             <li>Tùy chỉnh Proxy Engine, tới 64 luồng &amp; kèm key hệ thống MedTran</li>
             <li>Bản dịch giữ định dạng <strong>không có dấu bản quyền</strong></li>
           </ul>
-          <a class="btn btn-quiet" href="/nang-cap/">Nâng cấp ngay</a>
+          <a class="btn btn-quiet" href="/app/?upgrade=level4">Nâng cấp khi cần</a>
         </article>
       </div>
       <div class="lv-addon">
@@ -335,8 +342,9 @@
           <h3>Gói Lưu trữ bản dịch online · Từ 49.000đ/tháng (thu phí riêng)</h3>
           <p>Đồng bộ toàn bộ bản dịch thường, trang giữ định dạng và tóm tắt lên tài khoản để mở lại trên mọi thiết bị (49.000đ/1 tháng · 129.000đ/3 tháng · 449.000đ/1 năm). Áp dụng kèm được với mọi Level 1–4. Chưa mua gói, mọi Level 1–4 đều được lưu thử 5 trang online miễn phí.</p>
         </div>
-        <a class="btn btn-quiet" href="/nang-cap/">Nâng cấp ngay</a>
+        <a class="btn btn-quiet" href="/app/?upgrade=storage">Thêm gói Lưu trữ</a>
       </div>
+      <p class="lv-more">So sánh chi tiết và cách thanh toán: <a href="/nang-cap/">trang Nâng cấp</a>. Gói trả phí được kích hoạt ngay trong ứng dụng, sau khi bạn đăng nhập.</p>
     </div>
   </section>
 
@@ -348,6 +356,7 @@
       <details><summary>Có cần cài phần mềm không?</summary><p>Không. MedTran chạy trong trình duyệt trên máy tính, máy tính bảng và điện thoại. Bạn chỉ cần đăng nhập bằng tài khoản Google.</p></details>
       <details><summary>MedTran dịch được loại tài liệu nào?</summary><p>MedTran dịch tệp PDF tiếng Anh: bài báo khoa học, hướng dẫn điều trị, sách chuyên khảo, tờ hướng dẫn. PDF chữ cho kết quả tốt nhất; PDF ảnh scan được đọc bằng AI nên chậm hơn.</p></details>
       <details><summary>Dịch giữ định dạng khác gì dịch thường?</summary><p>Dịch thường hiển thị bản dịch cạnh trang gốc. Dịch giữ định dạng dựng lại trang tiếng Việt theo đúng vị trí đoạn văn, bảng và chú thích của bản gốc, có thể xuất ra PDF hoặc Word.</p></details>
+      <details><summary>Có cần nâng cấp ngay từ đầu không?</summary><p>Không. Hãy dùng Level 1 miễn phí với tài liệu thật của bạn trước. Khi cần dịch nhiều hơn mỗi ngày hoặc muốn lưu bản dịch trên mọi máy, bấm ảnh đại diện → <b>Nâng cấp &amp; Lưu trữ</b> ngay trong ứng dụng: mã QR đã có sẵn số tiền và mã chuyển khoản, tài khoản được kích hoạt sau khi xác nhận.</p></details>
       <details><summary>Có mất phí không?</summary><p>Level 1 dùng thử miễn phí với key Google Gemini miễn phí của chính bạn (mặc định dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang/ngày, 3 luồng). Level 2 (1 key không giới hạn từ MedTran, phụ thuộc token free của Google), Level 3 (nhiều key Gemini), Level 4 Chuyên gia (bản dịch giữ định dạng không dấu bản quyền) và gói Lưu trữ bản dịch (từ 49.000đ/tháng) được tách riêng; xem <a href="/nang-cap/">trang Nâng cấp</a>.</p></details>
       <details><summary>Tài liệu của tôi có an toàn không?</summary><p>Tài liệu chỉ hiện với bạn và người bạn chủ động chia sẻ; quản trị viên chỉ truy cập khi cần hỗ trợ kỹ thuật hoặc xử lý vi phạm. Khi kết nối Google Drive, MedTran chỉ truy cập tệp do MedTran tải lên hoặc tệp bạn tự chọn. Nên bỏ thông tin định danh người bệnh trước khi tải tài liệu lên.</p></details>
       <details><summary>Có thể dùng bản dịch AI trong lâm sàng không?</summary><p>Bản dịch do AI tạo ra, chỉ để tham khảo và không thay thế tư vấn chuyên môn. Bản dịch có thể sai, nên cần người có chuyên môn soát lại trước khi dùng cho chẩn đoán hoặc điều trị.</p></details>
@@ -386,6 +395,6 @@
     <p class="foot-bar">© 2026 MedTran · Bản dịch AI chỉ để tham khảo, không thay thế tư vấn chuyên môn</p>
   </div>
 </footer>
-<script src="/medtran-assistant.js?v=09ac78e67f" defer data-where="landing"></script>
+<script src="/medtran-assistant.js?v=10689ac592" defer data-where="landing"></script>
 </body>
 </html>

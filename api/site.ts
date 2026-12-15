@@ -3,6 +3,7 @@ import { getSiteStore, type SiteStore } from "./_siteStore.js";
 import { getAdminApp, getAdminFirestore, firebaseConfig } from "../lib/firebaseAdmin.js";
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings, buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, activeAnnouncements } from "../src/services/appSettings.js";
 import { launchGiftHandler } from "../lib/launchGift.js";
+import { sepayWebhookHandler } from "../lib/pay/sepay.js";
 import { signupNotifyHandler, upgradeRequestHandler, dailySummaryHandler, telegramWebhookHandler, expiryReminderHandler, upgradeIntentHandler } from "../lib/notify/events.js";
 import { notify, tgEsc, vnTime } from "../lib/notify/telegram.js";
 import { requireAdminDb } from "./_utils.js";
@@ -15,6 +16,7 @@ import { requireAdminDb } from "./_utils.js";
  *   POST /api/site { type: 'launchGift' } (+ Bearer token) → v11.21: nhận ưu đãi chạy thử (lib/launchGift.ts)
  *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ (v12.5: báo Telegram)
  *   POST /api/site { type: 'signup' } / { type: 'upgradeRequest', ... } (+ Bearer) → v12.5: lib/notify/events.ts
+ *   POST /api/site?pay=sepay                → v12.7: SePay báo giao dịch → tự duyệt nâng cấp (mặc định tắt)
  *   GET  /api/site?daily=1 (Vercel Cron)    → v12.5: tổng kết cuối ngày gửi Telegram
  *
  * Chống spam: ô bẫy `website` phải trống; biểu mẫu phải mở ≥ 3 giây (`t` = thời điểm mở); tối đa 2 liên kết;
@@ -97,6 +99,9 @@ export default async function handler(req: any, res: any) {
   }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
+  }
+  if (String(req.query?.pay || "") === "sepay") {
+    return sepayWebhookHandler(req, res); // v12.7: SePay báo tiền về (mặc định tắt)
   }
   if (String(req.query?.tg || "") === "webhook") {
     return telegramWebhookHandler(req, res);

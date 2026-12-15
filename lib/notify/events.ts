@@ -26,11 +26,11 @@ const ADMIN_ACTION_SHORT: Record<string, string> = {
   "assistant-config": "cấu hình trợ lý", "assistant-chat": "hội thoại", "feedback": "góp ý",
 };
 
-type Pkg = "level2" | "level3" | "level4" | "storage";
-type Period = "m1" | "m3" | "y1";
-const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch" };
+export type Pkg = "level2" | "level3" | "level4" | "storage";
+export type Period = "m1" | "m3" | "y1";
+export const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch" };
 const PKG_LEVEL: Record<Pkg, number> = { level2: 2, level3: 3, level4: 4, storage: 0 };
-const PERIOD: Record<Period, { label: string; days: number; months: number }> = {
+export const PERIOD: Record<Period, { label: string; days: number; months: number }> = {
   m1: { label: "1 tháng", days: 30, months: 1 },
   m3: { label: "3 tháng", days: 90, months: 3 },
   y1: { label: "1 năm", days: 365, months: 12 },
@@ -76,7 +76,7 @@ function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
     (r.note ? `Ghi chú: ${tgEsc(r.note)}\n` : "") +
     `${vnTime(new Date(t))}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`;
 }
-const decisionButtons = (id: string): TgCallbackButton[] => [{ text: "✅ Duyệt", data: `ap:${id}` }, { text: "❌ Từ chối", data: `rj:${id}` }];
+export const decisionButtons = (id: string): TgCallbackButton[] => [{ text: "✅ Duyệt", data: `ap:${id}` }, { text: "❌ Từ chối", data: `rj:${id}` }];
 const REJECT_PRESETS = ["Chưa thấy tiền về", "Sai nội dung chuyển khoản", "Không đủ điều kiện nâng cấp"];
 
 /* ------------------------------ Thông báo riêng cho tài khoản ------------------------------ */

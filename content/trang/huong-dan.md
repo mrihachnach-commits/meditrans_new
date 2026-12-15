@@ -10,7 +10,7 @@ MedTran dịch tài liệu y khoa PDF từ tiếng Anh sang tiếng Việt. Tran
 
 | | Level 1 · Thành viên | Level 2 · Gói Cơ bản |
 | --- | --- | --- |
-| Giá | Miễn phí | Xem [bảng giá](/nang-cap/) |
+| Giá | Miễn phí, [dùng thử ngay](/app/) | Nâng cấp trong ứng dụng sau khi dùng thử ([bảng giá](/nang-cap/)) |
 | Dịch thường mỗi ngày | 100 trang (mặc định) | Không giới hạn |
 | Dịch giữ định dạng mỗi ngày | 20 trang | Không giới hạn |
 | Tóm tắt mỗi ngày | 20 trang | Không giới hạn |

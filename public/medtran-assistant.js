@@ -404,3 +404,20 @@
     try { window.dispatchEvent(new CustomEvent("medtran-assistant-ready", { detail: { enabled: !!cfg.enabled, feedback: !!cfg.feedback } })); } catch (e) { /* */ }
   }).catch(function () { cfg = { enabled: false }; });
 })();
+
+/* v12.7: ẩn thanh "Dùng thử" cố định (trang web) khi một nút dùng thử khác đang hiện, tránh hai nút chồng nhau */
+(function () {
+  try {
+    var sticky = document.querySelector(".sticky-app");
+    if (!sticky || !("IntersectionObserver" in window)) return;
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) seen.add(e.target); else seen.delete(e.target); });
+      sticky.classList.toggle("is-hidden", seen.size > 0);
+    });
+    var run = function () {
+      Array.prototype.forEach.call(document.querySelectorAll(".hero .cta, .journey-cta, .try-box, .upg-head .cta, .final .cta, footer"), function (el) { io.observe(el); });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+  } catch (e) { /* bỏ qua */ }
+})();

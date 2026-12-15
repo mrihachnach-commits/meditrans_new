@@ -547,6 +547,13 @@ service cloud.firestore {
     match /notifyConfig/{docId} {
       allow read, write: if false;
     }
+    // v12.7: thanh toán tự động (SePay) — cấu hình có khoá API và nhật ký giao dịch, chỉ máy chủ đọc/ghi
+    match /payConfig/{docId} {
+      allow read, write: if false;
+    }
+    match /payEvents/{docId} {
+      allow read, write: if false;
+    }
     match /feedback/{docId} {
       allow read, delete: if isAdmin();
       allow update: if isAdmin() &&

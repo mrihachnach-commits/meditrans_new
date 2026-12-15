@@ -22,6 +22,7 @@ import userKeysHandler from "./lib/admin/user-keys";
 import factoryResetHandler from "./lib/admin/factory-reset";
 import postsHandler from "./lib/admin/posts";
 import siteHandler from "./api/site";
+import adminActionHandler from "./api/admin/[action]";
 import indexHandler from "./api/index";
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -74,6 +75,8 @@ async function start() {
   app.post("/api/admin/factory-reset", factoryResetHandler);
   app.get("/api/admin/posts", postsHandler);
   app.post("/api/admin/posts", postsHandler);
+  // v12.7: các route quản trị còn lại (nâng hạng, Telegram, thanh toán tự động) dùng chung bộ định tuyến như trên Vercel
+  app.all("/api/admin/:action", adminActionHandler); // bộ định tuyến tự đọc tên route từ URL
   app.get("/api/site", siteHandler);
   app.post("/api/site", siteHandler);
   app.get("/api", indexHandler);

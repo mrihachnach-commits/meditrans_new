@@ -623,3 +623,30 @@ html.mt-launcher-on footer{padding-bottom:104px}
 @media (max-width:760px){.crumbs{padding-top:16px;font-size:13px}.crumbs a{min-height:36px}}
 .crumbs a{min-height:0!important;display:inline!important;padding:10px 0;line-height:1.4}
 .crumbs li,.crumbs li:last-child span{line-height:1.4}
+
+/* v12.7: hành trình "dùng thử trước, nâng cấp sau" */
+.journey{list-style:none;counter-reset:j;margin:-16px 0 24px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.journey li{counter-increment:j;position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:20px 20px 20px 64px}
+.journey li::before{content:counter(j);position:absolute;left:20px;top:20px;width:32px;height:32px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font:600 15px/32px var(--sans);text-align:center}
+.journey li:first-child::before{background:var(--accent);color:#fff}
+.journey b{display:block;color:var(--ink);font-weight:600;margin-bottom:4px}
+.journey span{display:block;color:var(--ink-2);font-size:14px;line-height:1.55}
+.journey-cta{margin:0 0 40px}
+.lv-more{margin:16px 0 0;font-size:14px;color:var(--ink-3)}
+@media (max-width:860px){.journey{grid-template-columns:1fr;margin-top:-24px}.journey-cta .btn{width:100%;justify-content:center}}
+/* thẻ "thử ngay" dùng chung cho bài viết, trang phụ */
+.try-box{margin:40px 0;padding:24px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--r-card);background:var(--card)}
+.try-box h2{font-size:22px;margin:0 0 8px}
+.try-box p{margin:0 0 12px;color:var(--ink-2)}
+.try-box ol{margin:0 0 16px;padding-left:20px;color:var(--ink-2);font-size:15px}
+.try-box ol li{margin:4px 0}
+.try-box .cta{margin:0}
+.try-box small{display:block;margin-top:12px;color:var(--ink-3);font-size:13px}
+@media (max-width:560px){.try-box{padding:20px 16px}.try-box .cta .btn{width:100%;justify-content:center}}
+.mid-try{margin:32px 0;padding:12px 16px;border-radius:var(--r-ctl);background:var(--accent-soft);color:var(--ink);font-size:15px}
+.mid-try span{color:var(--ink-2)}
+.mid-try a{color:var(--accent-ink);font-weight:600}
+/* v12.7: thanh "Dùng thử" cố định ẩn khi một nút dùng thử khác đang hiện trên màn hình */
+.sticky-app{transition:opacity .2s var(--ease),transform .2s var(--ease)}
+.sticky-app.is-hidden{opacity:0;transform:translateY(12px);pointer-events:none}
+@media (max-width:560px){.prose table th,.prose table td{min-width:104px}.prose table th:first-child,.prose table td:first-child{min-width:48px}}

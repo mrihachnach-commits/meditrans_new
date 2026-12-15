@@ -12,10 +12,11 @@ import { AssistantInbox } from './admin/AssistantInbox';
 import { UpgradeRequestsManager } from './admin/UpgradeRequestsManager';
 import { TelegramManager } from './admin/TelegramManager';
 import { AdminLogViewer } from './admin/AdminLogViewer';
+import { PaymentAutoManager } from './admin/PaymentAutoManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -64,10 +65,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const isFull = staffLevel >= 5;
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'upgrade' | 'pricing' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'system';
+  type Group = 'users' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>(() => {
-    const ok = ['users', 'upgrade', 'pricing', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'system'];
+    const ok = ['users', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'system'];
     return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
   });
   const [pendingUpgrades, setPendingUpgrades] = useState(0);
@@ -79,17 +80,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   React.useEffect(() => { refreshPending(); }, [refreshPending]);
   const [sysTab, setSysTab] = useState<SysTab>('health');
 
-  const groups: Array<{ id: Group; label: string; hint: string; icon: React.ElementType; show: boolean; badge?: number }> = [
-    { id: 'users', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
-    { id: 'upgrade', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản', icon: CreditCard, show: isFull, badge: pendingUpgrades },
-    { id: 'pricing', label: 'Gói & bảng giá', hint: 'Giới hạn Level 1, giá, chuyển khoản', icon: Sliders, show: isFull },
-    { id: 'launch', label: 'Ra mắt & thông báo', hint: 'Chạy thử, khuyến mãi, thông báo', icon: Megaphone, show: isFull },
-    { id: 'assistant', label: 'Trợ lý MedTran', hint: 'AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
-    { id: 'inbox', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
-    { id: 'logs', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: isFull },
-    { id: 'notify', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
-    { id: 'site', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
-    { id: 'system', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
+  // v12.7: xếp theo công việc — Người dùng → Doanh thu → Nội dung & hỗ trợ → Vận hành
+  type Section = 'people' | 'revenue' | 'content' | 'ops';
+  const SECTION_LABEL: Record<Section, string> = { people: 'Người dùng', revenue: 'Doanh thu', content: 'Nội dung & hỗ trợ', ops: 'Vận hành' };
+  const groups: Array<{ id: Group; section: Section; label: string; hint: string; icon: React.ElementType; show: boolean; badge?: number }> = [
+    { id: 'users', section: 'people', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
+    { id: 'upgrade', section: 'people', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản, tìm theo mã', icon: CreditCard, show: isFull, badge: pendingUpgrades },
+    { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, tài khoản nhận tiền', icon: Sliders, show: isFull },
+    { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
+    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: isFull },
+    { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
+    { id: 'inbox', section: 'content', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
+    { id: 'assistant', section: 'content', label: 'Trợ lý MedTran', hint: 'Cấu hình AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
+    { id: 'notify', section: 'ops', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
+    { id: 'logs', section: 'ops', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: isFull },
+    { id: 'system', section: 'ops', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
   ];
   const sysTabs: Array<{ id: SysTab; label: string; show: boolean }> = [
     { id: 'health', label: 'Kiểm tra hệ thống', show: true },
@@ -119,10 +124,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
           {/* Nhóm */}
           <nav role="tablist" aria-label="Nhóm quản trị"
-            className="shrink-0 md:w-60 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 overflow-x-auto">
-            {groups.filter(g => g.show).map(g => (
-              <button key={g.id} type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
-                className={`shrink-0 text-left rounded-xl px-3 py-2.5 transition-colors flex items-start gap-2.5 border ${
+            className="shrink-0 md:w-60 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto">
+            {groups.filter(g => g.show).map((g, i, arr) => (
+              <React.Fragment key={g.id}>
+                {(i === 0 || arr[i - 1].section !== g.section) && (
+                  <>
+                    {i > 0 && <span aria-hidden="true" className="md:hidden shrink-0 w-px my-2 bg-slate-200" />}
+                    <span className={`hidden md:block px-3 text-[11px] font-medium text-slate-400 ${i === 0 ? 'pt-1' : 'pt-3'} pb-1`}>{SECTION_LABEL[g.section]}</span>
+                  </>
+                )}
+              <button type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
+                className={`shrink-0 text-left rounded-xl px-3 py-2 transition-colors flex items-start gap-2.5 border ${
                   current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
                 <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
                 <span className="min-w-0">
@@ -130,6 +142,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   <span className="hidden md:block text-[11px] text-slate-500 leading-snug">{g.hint}</span>
                 </span>
               </button>
+              </React.Fragment>
             ))}
           </nav>
 
@@ -175,6 +188,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
             {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
+            {current === 'payments' && isPrimaryAdmin && <PaymentAutoManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'notify' && isPrimaryAdmin && <TelegramManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'assistant' && isPrimaryAdmin && (
               <AssistantManager currentUserEmail={currentUserEmail} showToast={showToast} />

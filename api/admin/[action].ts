@@ -12,6 +12,7 @@ import systemKeysHandler from "../../lib/admin/system-keys.js";
 import userKeysHandler from "../../lib/admin/user-keys.js";
 import postsHandler from "../../lib/admin/posts.js";
 import { upgradeAdminHandler, notifyAdminHandler } from "../../lib/notify/events.js";
+import { paymentsAdminHandler } from "../../lib/pay/sepay.js";
 import { withAdminLog } from "../../lib/notify/adminLog.js";
 
 const ROUTES: Record<string, (req: any, res: any) => any> = {
@@ -26,6 +27,7 @@ const ROUTES: Record<string, (req: any, res: any) => any> = {
   "posts": postsHandler,
   "upgrade-requests": upgradeAdminHandler,
   "notify": notifyAdminHandler,
+  "payments": paymentsAdminHandler,
 };
 
 export default async function handler(req: any, res: any) {

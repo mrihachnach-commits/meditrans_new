@@ -262,8 +262,27 @@ for (const c of dbComments) {
 }
 for (const list of comments.values()) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
+// v12.7: một khung "Thử ngay" dùng chung — mọi trang đưa người đọc vào ứng dụng trước, nâng cấp sau
+const tryBox = ({ title = "Thử ngay với tài liệu của bạn", lead = "Mở MedTran, đăng nhập Google và dịch một bài báo thật. Level 1 miễn phí, không cần cài đặt.", compact = false } = {}) => `
+  <aside class="try-box" aria-label="Dùng thử MedTran">
+    <h2>${title}</h2>
+    <p>${lead}</p>${compact ? "" : `
+    <ol>
+      <li>Đăng nhập bằng tài khoản Google</li>
+      <li>Thêm 1 key Google Gemini miễn phí (2 phút)</li>
+      <li>Tải PDF lên, bấm <b>Dịch toàn bộ</b>, rồi tải Word hoặc xuất PDF</li>
+    </ol>`}
+    <div class="cta"><a class="btn btn-primary" href="/app/">Dùng thử miễn phí</a><a class="btn btn-quiet" href="/huong-dan/">Xem hướng dẫn có ảnh</a></div>
+    <small>Gói trả phí chỉ cần khi bạn dịch nhiều hơn mỗi ngày; nâng cấp ngay trong ứng dụng sau khi đã dùng thử.</small>
+  </aside>`;
+// chèn một dòng nhắc giữa bài (trước tiêu đề H2 thứ 3) để người đọc thử ngay khi đang quan tâm nhất
+const midTry = (html) => {
+  let n = 0;
+  return html.replace(/<h2\b/g, (m) => (++n === 3 ? `<p class="mid-try"><span>Muốn xem bản dịch thật?</span> <a href="/app/">Dịch thử một trang PDF của bạn miễn phí →</a></p>\n${m}` : m));
+};
+
 const posts = [...raw.values()].filter((p) => p.draft !== true).map((p) => {
-  const { html, toc } = renderMarkdown(p.body);
+  const { html: html0, toc } = renderMarkdown(p.body); const html = midTry(html0);
   const words = p.body.split(/\s+/).filter(Boolean).length;
   const updated = p.updated && p.updated >= p.date ? p.updated : p.date;
   return { ...p, html, toc, words, url: `${SITE}/bai-viet/${p.slug}/`, updated, minutes: Math.max(1, Math.round(words / 220)),
@@ -369,11 +388,13 @@ const FOOT = (scripts = "") => `<footer>
     </nav>
   </div>
 </footer>
+<a class="sticky-app" href="/app/">Dùng thử MedTran miễn phí</a>
 ${scripts}<script src="/medtran-assistant.js?v=${AS_V}" defer data-where="landing"></script>
 </body>
 </html>
 `;
 const SITE_JS = `<script src="/site.js?v=${JS_V}" defer></script>\n`;
+
 
 const ORG = { "@type": "Organization", "@id": `${SITE}/#org`, name: "MedTran", url: `${SITE}/`, logo: `${SITE}/icon-512.png`, email: CONTACT_EMAIL };
 const crumbsLd = (items) => ({
@@ -463,7 +484,7 @@ ${p.html}
     <span class="avatar avatar-lg" aria-hidden="true">${esc(initials(a.name))}</span>
     <div><p class="meta">Tác giả</p><a class="author-name" href="/tac-gia/${a.id}/">${esc(a.name)}</a>${a.jobTitle ? `<p class="author-job">${esc(a.jobTitle)}</p>` : ""}${a.bio ? `<p>${esc(a.bio)}</p>` : ""}</div>
   </aside>
-  <aside class="article-cta"><p>Dịch tài liệu y khoa PDF sang tiếng Việt, giữ nguyên bố cục</p><a class="btn btn-primary" href="/app/">Dùng thử MedTran</a></aside>
+${tryBox()}
 
   <section id="binh-luan" class="comments" aria-labelledby="h-cmt" data-slug="${p.slug}">
     <h2 id="h-cmt">Bình luận <span class="count">(${cmts.length})</span></h2>
@@ -515,6 +536,7 @@ ${crumbsHtml(crumbs)}
   <ul class="post-list">
 ${posts.map(postListItem).join("\n")}
   </ul>
+${tryBox({ title: "Đọc xong, thử ngay với tài liệu của bạn", compact: true })}
 </main>
 ${FOOT()}`);
 }
@@ -536,6 +558,7 @@ ${crumbsHtml(crumbs)}
   </div>
   ${own.length ? `<h2 class="list-title">Bài viết (${own.length})</h2><ul class="post-list">\n${own.map(postListItem).join("\n")}\n  </ul>` : ""}
   ${reviewed.length ? `<h2 class="list-title">Bài đã thẩm định (${reviewed.length})</h2><ul class="post-list">\n${reviewed.map(postListItem).join("\n")}\n  </ul>` : ""}
+${tryBox({ compact: true })}
 </main>
 ${FOOT()}`);
 }
@@ -621,14 +644,14 @@ for (const [id, pg] of pages) {
         <p class="plan-price" data-plan-price="${key}"><b>${fmtVnd(price.m1)}</b> / tháng</p>
         <p class="plan-alt" data-plan-alt="${key}">3 tháng ${fmtVnd(price.m3)} · 1 năm ${fmtVnd(price.y1)}</p>
         <ul>${feats.map((f) => `<li>${f}</li>`).join("")}</ul>
-        <a class="btn btn-primary" href="/app/?upgrade=${key}">Chọn ${lv === "Gói riêng" ? "gói Lưu trữ" : lv}</a>
+        <a class="btn btn-quiet" href="/app/?upgrade=${key}">Chọn ${lv === "Gói riêng" ? "gói Lưu trữ" : lv}</a>
       </article>`;
   const upgradeQrBlock = isUpgrade ? `
   <section class="upg" data-upgrade-cta aria-labelledby="h-upg">
     <div class="upg-head">
-      <h2 id="h-upg">Nâng cấp ngay trong ứng dụng</h2>
-      <p>Dùng thử miễn phí trước với Level 1. Khi cần nâng cấp: đăng nhập, chọn gói, quét mã QR (số tiền và mã chuyển khoản đã điền sẵn), bấm <b>Tôi đã chuyển khoản</b>. MedTran báo cho bạn ngay khi tài khoản được kích hoạt.</p>
-      <div class="cta"><a class="btn btn-primary btn-lg" href="/app/?upgrade=1">Đăng nhập để nâng cấp</a><a class="btn btn-quiet" href="/app/">Dùng thử miễn phí trước</a></div>
+      <h2 id="h-upg">Dùng thử trước, nâng cấp khi cần</h2>
+      <p>Mọi tài khoản bắt đầu với <b>Level 1 miễn phí</b>. Khi đã quen MedTran và cần dịch nhiều hơn: đăng nhập, chọn gói, quét mã QR (số tiền và mã chuyển khoản đã điền sẵn), bấm <b>Tôi đã chuyển khoản</b>. MedTran báo cho bạn ngay khi tài khoản được kích hoạt.</p>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="/app/">Dùng thử miễn phí</a><a class="btn btn-quiet" href="/app/?upgrade=1">Đã dùng thử? Đăng nhập để nâng cấp</a></div>
     </div>
     <div class="plans">${[
       plan("level2", "Level 2", "Cơ bản · 1 key", initPricing.level2, ["Không giới hạn trang dịch, tóm tắt mỗi ngày", "1 key Google Gemini miễn phí, 3 luồng"], "violet"),
@@ -652,8 +675,11 @@ for (const [id, pg] of pages) {
     <p class="form-note">Thông tin chỉ dùng để phản hồi bạn. Xem <a href="/privacy.html">Chính sách riêng tư</a>.</p>
     <button class="btn btn-primary" type="submit">Gửi tin nhắn</button>
     <p class="form-msg" role="status" aria-live="polite"></p>
-  </form>` : `
-  <aside class="article-cta"><p>${isGuide ? "Sẵn sàng dịch tài liệu đầu tiên? Miễn phí với Level 1." : "Đã chuyển khoản hoặc cần tư vấn thêm?"}</p>${isGuide ? '<a class="btn btn-primary" href="/app/">Mở ứng dụng MedTran</a>' : '<a class="btn btn-primary" href="/lien-he/">Liên hệ ngay</a>'}</aside>`;
+  </form>
+${tryBox({ title: "Chưa dùng thử MedTran?", lead: "Nhiều câu hỏi được trả lời nhanh nhất khi bạn tự dịch thử một trang. Level 1 miễn phí, đăng nhập bằng Google.", compact: true })}` : `
+${isGuide ? tryBox({ title: "Sẵn sàng dịch tài liệu đầu tiên?", lead: "Làm theo từng bước ở trên ngay trong ứng dụng. Level 1 miễn phí.", compact: true })
+    : isUpgrade ? tryBox({ title: "Chưa chắc gói nào hợp với bạn?", lead: "Dùng Level 1 miễn phí vài ngày với tài liệu thật, xem mỗi ngày bạn cần dịch bao nhiêu trang rồi mới chọn gói. Cần tư vấn: <a href=\"/lien-he/\">liên hệ MedTran</a>.", compact: true })
+    : tryBox({ compact: true })}`;
   writeFile(`${id}/index.html`, `${head({ title: seoTitle(pg.seoTitle || pg.title), description: pg.description, url, ld })}
 ${crumbsHtml(crumbs)}
 <main id="noi-dung">
@@ -719,7 +745,7 @@ ${crumbsHtml(crumbs)}
   <div class="prose">
 ${body}
   </div>
-  <aside class="article-cta"><p>Dùng thử MedTran với tài liệu của bạn</p><a class="btn btn-primary" href="/app/">Mở ứng dụng</a></aside>
+${tryBox()}
 </article>
 </main>
 ${FOOT()}`);

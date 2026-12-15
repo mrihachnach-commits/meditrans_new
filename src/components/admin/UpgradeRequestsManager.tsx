@@ -110,6 +110,7 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
                     {r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%)</span> : null}
                   </div>
                   {(r.code || r.memo) && <p className="mt-1.5 text-xs text-slate-600">Mã chuyển khoản: <span className="font-mono font-semibold text-slate-900 select-all break-all">{r.code || r.memo}</span></p>}
+                  {Number((r as any).paidAmount) > 0 && <p className="mt-1 text-xs text-emerald-700">SePay ghi nhận tiền về: <b className="tabular-nums">{Number((r as any).paidAmount).toLocaleString('vi-VN')}đ</b></p>}
                   {r.note && <p className="mt-1.5 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
                   {r.decidedBy && <p className="mt-1.5 text-[11px] text-slate-500">Xử lý bởi {r.decidedBy}</p>}
                   {r.status === 'approved' && r.resultSummary && <p className="mt-1 text-xs text-emerald-700">{r.resultSummary}</p>}
