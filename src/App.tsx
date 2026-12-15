@@ -1420,7 +1420,7 @@ export default function App() {
     if (!document.getElementById('medtran-assistant-js')) {
       const sc = document.createElement('script');
       sc.id = 'medtran-assistant-js';
-      sc.src = '/medtran-assistant.js?v=12.5.4';
+      sc.src = '/medtran-assistant.js?v=12.5.5';
       sc.defer = true;
       sc.dataset.where = 'app';
       sc.dataset.launcher = '0';
@@ -1434,7 +1434,7 @@ export default function App() {
   useEffect(() => {
     const w = window as any;
     w.MedTranAssistant?.setTokenProvider?.(async () => auth.currentUser ? auth.currentUser.getIdToken() : null);
-    w.MedTranAssistant?.setLauncherVisible?.(assistantOn && !file);
+    w.MedTranAssistant?.setLauncherVisible?.(false); // v12.5.5: trong ứng dụng chỉ mở từ nút trên thanh trên cùng
   }, [assistantOn, file, user?.uid]);
 
   const announcements = useAnnouncements(appSettings);
@@ -1444,7 +1444,7 @@ export default function App() {
   // v12.5.2: có kết quả duyệt nâng cấp chưa đọc → tự mở chuông thông báo (một lần mỗi thông báo)
   const noticeShownRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const fresh = personalNotices.unread.filter(n => (n.status === 'approved' || n.status === 'rejected') && !noticeShownRef.current.has(n.id));
+    const fresh = personalNotices.unread.filter(n => n.status !== 'pending' && !noticeShownRef.current.has(n.id));
     if (!fresh.length) return;
     fresh.forEach(n => noticeShownRef.current.add(n.id));
     setShowAnnouncements(true);
@@ -2254,6 +2254,16 @@ export default function App() {
     }
   };
 
+  /** v12.5.6: thông báo riêng tới tài khoản bị quản trị đổi Level / ngày / gói Lưu trữ / vai trò (hiện ở chuông của họ) */
+  const notifyUserAccount = async (targetUid: string, n: { status: 'up' | 'down' | 'changed'; title: string; body: string }) => {
+    try {
+      await addDoc(collection(db, 'users', targetUid, 'notifications'), {
+        kind: 'account', status: n.status, title: n.title.slice(0, 120), body: n.body.slice(0, 600), read: false, createdAt: serverTimestamp(),
+      });
+    } catch (e: any) { console.warn('[notice] Không gửi được thông báo tới tài khoản:', e?.code || e?.message); }
+  };
+  const fmtVN = (d: any) => { const x = d?.toDate ? d.toDate() : d instanceof Date ? d : null; return x ? x.toLocaleDateString('vi-VN') : ''; };
+
   /**
    * v11.20: durationDays > 0 cộng dồn vào hạn hiện có, < 0 bớt ngày khỏi hạn hiện có, null = vĩnh viễn,
    * undefined = giữ nguyên hạn (nút tăng/giảm Level trước đây vô tình đặt lại thành vĩnh viễn).
@@ -2290,6 +2300,19 @@ export default function App() {
         ...(patch.levelExpiresAt !== undefined ? { expiresAt: patch.levelExpiresAt } : {}),
         ...(durationDays !== undefined ? { days: durationDays } : {}),
       });
+      {
+        const prevEff = target ? getEffectiveUserLevel(target) : 1;
+        const expText = patch.levelExpiresAt === null ? 'không thời hạn' : patch.levelExpiresAt ? `đến hết ngày ${fmtVN(patch.levelExpiresAt)}` : (target?.levelExpiresAt ? `đến hết ngày ${fmtVN(target.levelExpiresAt)}` : '');
+        const name = `Level ${level} · ${levelName(level)}`;
+        let n: { status: 'up' | 'down' | 'changed'; title: string; body: string };
+        if (level > prevEff) n = { status: 'up', title: 'Tài khoản đã được nâng cấp', body: `Tài khoản của bạn đã được nâng lên ${name}${expText && level > 1 ? ` ${expText}` : ''}. Level mới áp dụng ngay.` };
+        else if (level < prevEff) n = { status: 'down', title: 'Tài khoản đã được chuyển cấp', body: `Tài khoản của bạn đã được chuyển về ${name}${expText && level > 1 ? ` ${expText}` : ''}. Cần hỗ trợ, gửi tin qua trang Liên hệ hoặc Góp ý.` };
+        else if (typeof durationDays === 'number' && durationDays > 0) n = { status: 'up', title: `Được cộng thêm ${durationDays} ngày`, body: `${name} của bạn được cộng thêm ${durationDays} ngày, ${expText}.` };
+        else if (typeof durationDays === 'number' && durationDays < 0) n = { status: 'down', title: `Thời hạn bị giảm ${Math.abs(durationDays)} ngày`, body: `Thời hạn ${name} của bạn giảm ${Math.abs(durationDays)} ngày, ${expText}. Cần hỗ trợ, gửi tin qua trang Liên hệ hoặc Góp ý.` };
+        else if (durationDays === null) n = { status: 'up', title: 'Tài khoản dùng không thời hạn', body: `${name} của bạn giờ không có thời hạn.` };
+        else n = { status: 'changed', title: 'Tài khoản đã được cập nhật', body: `Tài khoản của bạn hiện là ${name}${expText && level > 1 ? ` ${expText}` : ''}.` };
+        void notifyUserAccount(targetUid, n);
+      }
       showToast(`Đã cập nhật Level ${level}${note ? ` (${note})` : ''}`, 'success');
     } catch (error: any) {
       console.error("Error updating user level:", error);
@@ -2329,6 +2352,16 @@ export default function App() {
         to: enabled, expiresAt: patch.cloudStorageExpiresAt ?? null,
         ...(durationDays !== undefined ? { days: durationDays } : {}),
       });
+      {
+        const exp = patch.cloudStorageExpiresAt === null ? 'không thời hạn' : patch.cloudStorageExpiresAt ? `đến hết ngày ${fmtVN(patch.cloudStorageExpiresAt)}` : (target?.cloudStorageExpiresAt ? `đến hết ngày ${fmtVN(target.cloudStorageExpiresAt)}` : '');
+        let n: { status: 'up' | 'down' | 'changed'; title: string; body: string };
+        if (!enabled) n = { status: 'down', title: 'Gói Lưu trữ đã tắt', body: 'Gói Lưu trữ bản dịch online của bạn đã tắt. Bản dịch đã lưu vẫn còn; bản dịch mới lưu trên máy (dùng thử 5 trang online).' };
+        else if (!target?.cloudStorageEnabled) n = { status: 'up', title: 'Gói Lưu trữ đã bật', body: `Gói Lưu trữ bản dịch online đã bật ${exp}. Bản dịch được lưu lên tài khoản, mở lại được trên mọi máy.` };
+        else if (typeof durationDays === 'number' && durationDays > 0) n = { status: 'up', title: `Gói Lưu trữ được cộng ${durationDays} ngày`, body: `Gói Lưu trữ bản dịch được cộng thêm ${durationDays} ngày, ${exp}.` };
+        else if (typeof durationDays === 'number' && durationDays < 0) n = { status: 'down', title: `Gói Lưu trữ bị giảm ${Math.abs(durationDays)} ngày`, body: `Thời hạn gói Lưu trữ giảm ${Math.abs(durationDays)} ngày, ${exp}.` };
+        else n = { status: 'changed', title: 'Gói Lưu trữ đã được cập nhật', body: `Gói Lưu trữ bản dịch: ${exp || 'đang bật'}.` };
+        void notifyUserAccount(targetUid, n);
+      }
       showToast(enabled ? `Đã cập nhật gói Lưu trữ bản dịch${note ? ` (${note})` : ''}` : 'Đã tắt gói Lưu trữ bản dịch cho tài khoản này', 'success');
     } catch (error: any) {
       console.error('Error updating cloud storage:', error);
@@ -3026,6 +3059,9 @@ export default function App() {
       
       void clearUserPermissionCache(uid);
       void logUserHistory(uid, { type: 'role', summary: newRole === 'user' ? 'Vai trò: Thành viên (thu hồi Quản trị)' : 'Vai trò: Quản trị (Level 5)', to: newRole });
+      void notifyUserAccount(uid, newRole === 'user'
+        ? { status: 'down', title: 'Vai trò đã thay đổi', body: 'Tài khoản của bạn không còn quyền Quản trị; quay về Level theo gói đang dùng.' }
+        : { status: 'up', title: 'Bạn được cấp quyền Quản trị', body: 'Tài khoản của bạn được cấp quyền Quản trị (Level 5). Mở menu tài khoản → Quản trị để bắt đầu.' });
       showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? 'Quản trị (Level 5)' : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
@@ -5293,7 +5329,7 @@ export default function App() {
         </div>
       )}
       {showAnnouncements && user && (
-        <AnnouncementModal settings={appSettings} list={announcements.list} unreadKeys={unreadAnnouncementKeys} onClose={closeAnnouncements} personal={personalNotices.list} />
+        <AnnouncementModal settings={appSettings} list={announcements.list} unreadKeys={unreadAnnouncementKeys} onClose={closeAnnouncements} personal={personalNotices.list} onUpgrade={() => { closeAnnouncements(); setShowUpgradeModal(true); }} />
       )}
       {/* Key Check Notification */}
       <AnimatePresence>
@@ -5422,16 +5458,6 @@ export default function App() {
             <Settings className="w-4 h-4" />
           </button>
 
-          {file && assistantOn && (
-            <button aria-label="Hỏi MedTran: trợ lý hướng dẫn sử dụng"
-              onClick={() => (window as any).MedTranAssistant?.open()}
-              className="hidden sm:inline-flex p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
-              title="Hỏi MedTran (trợ lý hướng dẫn sử dụng)"
-            >
-              <MessageCircleQuestion className="w-4 h-4" />
-            </button>
-          )}
-
           <button aria-label="Quản lý API Keys" 
             onClick={() => setShowApiSettings(true)}
             className="hidden sm:inline-flex p-2 shrink-0 hover:bg-slate-100 rounded-full transition-colors text-slate-500"
@@ -5476,6 +5502,14 @@ export default function App() {
           {isAuthReady && (
             user ? (
               <div className="flex items-center gap-2 pl-1 shrink-0 relative">
+                {/* v12.5.5: trợ lý mở từ thanh trên cùng (không còn nút nổi che nội dung); điện thoại khi đang đọc: trong bảng Tài khoản */}
+                {assistantOn && (
+                  <button type="button" aria-label="Hỏi MedTran: trợ lý hướng dẫn sử dụng" title="Hỏi MedTran (trợ lý hướng dẫn sử dụng)"
+                    onClick={() => (window as any).MedTranAssistant?.open()}
+                    className={`${file ? 'hidden sm:inline-flex' : 'inline-flex'} p-2 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors shrink-0`}>
+                    <MessageCircleQuestion className="w-[18px] h-[18px]" />
+                  </button>
+                )}
                 <AnnouncementBell count={bellCount} onClick={() => setShowAnnouncements(true)} />
                 <div className="hidden xl:flex flex-col items-end mr-1 max-w-[160px] min-w-0">
                   <span className="text-[10px] font-semibold text-slate-700 leading-none truncate max-w-full">{user.displayName || 'Người dùng'}</span>

@@ -130,7 +130,7 @@
     ".btn{height:40px;padding:0 16px;border-radius:10px;border:1px solid #c5d0de;background:#fff;color:#172033;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}",
     ".btn.pri{background:#2642a8;border-color:#2642a8;color:#fff}.btn:disabled{opacity:.5;cursor:default}",
     ".ok{background:#e4f3f0;color:#0b4f4a;border-radius:12px;padding:12px;font-size:13px}",
-    "@media (max-width:640px){.panel{right:0;bottom:0;left:0;width:auto;height:100%;max-height:100dvh;border-radius:0;border:0}.launch{right:16px}.launch .lbl{display:none}.launch{width:52px;padding:0;justify-content:center}}",
+    "@media (max-width:640px){.panel{right:0;bottom:0;left:0;top:0;width:auto;height:100dvh;max-height:none;border-radius:0;border:0}}","@media (max-width:860px){.launch{right:16px;bottom:14px;width:52px;padding:0;justify-content:center}.launch .lbl{display:none}}",
     "@media (prefers-reduced-motion:reduce){.panel,.launch{transition:none}.dots i{animation:none}}"
   ].join("");
   var I = {
@@ -191,10 +191,8 @@
     // v12.5.4: ẩn nút tròn khi trang đang mở một cửa sổ (role=dialog, aria-modal) để không che nút trong cửa sổ
     var modalOpen = !!document.querySelector('[aria-modal="true"], .fixed.inset-0[class*="bg-slate-900/"], .fixed.inset-0.flex.justify-center');
     els.launch.hidden = !(launcherWanted && cfg && cfg.enabled && !opened && !modalOpen);
-    // trang chủ trên điện thoại có thanh "Mở ứng dụng" cố định ở đáy → đặt nút trợ lý lên trên thanh đó
-    var sticky = document.querySelector(".sticky-app");
-    if (sticky && getComputedStyle(sticky).display !== "none") els.launch.style.bottom = "80px";
-    else if (!(script && script.getAttribute("data-bottom"))) els.launch.style.bottom = "";
+    // v12.5.5: báo cho trang biết nút tròn đang hiện → trang chừa chỗ (chân trang, thanh "Mở ứng dụng" thu ngắn bên trái nút)
+    document.documentElement.classList.toggle("mt-launcher-on", !els.launch.hidden && !!(launcherWanted && cfg && cfg.enabled));
   }
 
   function bubble(cls, html) { var d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; els.log.appendChild(d); return d; }
@@ -286,13 +284,31 @@
     els.panel.hidden = false;
     requestAnimationFrame(function () { els.panel.classList.add("on"); });
     paint();
-    setTimeout(function () { els.input.focus(); }, 60);
+    if (!isSmall()) setTimeout(function () { els.input.focus(); }, 60);
+    fitViewport();
+  }
+  function isSmall() { return window.matchMedia && window.matchMedia("(max-width: 640px)").matches; }
+  /** Điện thoại: khung trợ lý khớp đúng phần màn hình còn thấy (trừ thanh địa chỉ Safari và bàn phím) */
+  function fitViewport() {
+    if (!els.panel) return;
+    var vv = window.visualViewport;
+    if (opened && isSmall() && vv) {
+      els.panel.style.top = vv.offsetTop + "px";
+      els.panel.style.height = vv.height + "px";
+      els.panel.style.bottom = "auto";
+    } else {
+      els.panel.style.top = ""; els.panel.style.height = ""; els.panel.style.bottom = "";
+    }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () { fitViewport(); });
+    window.visualViewport.addEventListener("scroll", function () { fitViewport(); });
   }
   function close() {
     if (!els.panel) return;
     els.panel.classList.remove("on");
     opened = false;
-    setTimeout(function () { if (!opened) els.panel.hidden = true; syncLauncher(); }, 170);
+    setTimeout(function () { if (!opened) { els.panel.hidden = true; fitViewport(); } syncLauncher(); }, 170);
   }
 
   async function ask(text) {
@@ -301,9 +317,11 @@
     var max = (cfg && cfg.maxInputChars) || 600;
     if (text.length > max) { bubble("err", "Câu hỏi dài quá " + max + " ký tự. Bạn hỏi ngắn gọn hơn nhé."); return; }
     busy = true; els.send.disabled = true; els.input.value = ""; els.input.style.height = "auto";
+    if (isSmall()) els.input.blur();
     var chips = els.log.querySelector(".chips"); if (chips) chips.remove();
     history.push({ role: "user", text: text }); save();
-    bubble("me", "").textContent = text;
+    var meEl = bubble("me", ""); meEl.textContent = text;
+    var follow = function () { els.log.scrollTop = Math.min(els.log.scrollHeight, Math.max(0, meEl.offsetTop - 12)); };
     var out = bubble("bot", '<span class="dots" aria-label="MedTran đang trả lời"><i></i><i></i><i></i></span>');
     els.log.scrollTop = els.log.scrollHeight;
     var answer = "";
@@ -326,18 +344,18 @@
           try { var o = JSON.parse(line); if (o.text) answer += o.text; if (o.error) answer += (answer ? "\n\n" : "") + o.error; } catch (e) { /* */ }
         });
         out.innerHTML = render(answer) || out.innerHTML;
-        els.log.scrollTop = els.log.scrollHeight;
+        follow();
       }
       if (!answer) throw new Error("MedTran chưa trả lời được. Bạn thử lại sau ít phút.");
       var mm = { role: "model", text: answer, turn: turnNo++, q: text.slice(0, 300) };
       history.push(mm); save();
-      rateRow(mm); els.log.scrollTop = els.log.scrollHeight;
+      rateRow(mm); follow();
     } catch (e) {
       out.remove();
       history.pop(); save();
       bubble("err", render(String((e && e.message) || e)));
     } finally {
-      busy = false; els.send.disabled = false; els.log.scrollTop = els.log.scrollHeight;
+      busy = false; els.send.disabled = false;
     }
   }
 

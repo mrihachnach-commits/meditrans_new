@@ -103,6 +103,11 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
   đang chờ duyệt" ở biểu tượng chuông; khi quản trị viên kích hoạt (thường trong ngày) chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
 - Thời hạn cộng dồn khi gia hạn. Khi hết hạn, tài khoản tự về Level 1, dữ liệu không mất.
+- MedTran nhắc ở chuông thông báo mỗi ngày khi gói còn 3 ngày trở xuống, và báo khi đã hết hạn (có nút Gia hạn ngay). Mọi thay đổi Level, thời hạn, gói Lưu trữ do quản trị viên thực hiện cũng được báo ở chuông.
+
+[Trợ lý MedTran, góp ý]
+- Trên trang web: nút tròn **Hỏi MedTran** ở góc phải dưới. Trong ứng dụng: biểu tượng **dấu hỏi (?)** trên thanh trên cùng, cạnh chuông; điện thoại khi đang đọc tài liệu: bảng Tài khoản → Hỏi MedTran.
+- Góp ý: biểu tượng góp ý trong khung trợ lý, chân trang web, hoặc menu tài khoản → Góp ý cho MedTran.
 
 [Thông báo, điện thoại]
 - Biểu tượng **chuông**: thông báo từ MedTran (ưu đãi, chạy thử, tính năng mới).

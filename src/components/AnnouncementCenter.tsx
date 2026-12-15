@@ -44,6 +44,11 @@ const NOTICE_STYLE: Record<string, { icon: React.ElementType; cls: string; borde
   pending: { icon: Clock, cls: 'bg-amber-50 text-amber-600', border: 'border-amber-200' },
   approved: { icon: PartyPopper, cls: 'bg-emerald-50 text-emerald-600', border: 'border-emerald-300 bg-emerald-50/40' },
   rejected: { icon: XCircle, cls: 'bg-slate-100 text-slate-600', border: 'border-slate-200' },
+  up: { icon: PartyPopper, cls: 'bg-emerald-50 text-emerald-600', border: 'border-emerald-300 bg-emerald-50/40' },
+  down: { icon: AlertTriangle, cls: 'bg-amber-50 text-amber-600', border: 'border-amber-200' },
+  changed: { icon: Info, cls: 'bg-indigo-50 text-indigo-600', border: 'border-indigo-200' },
+  expiring: { icon: Clock, cls: 'bg-orange-50 text-orange-600', border: 'border-orange-200 bg-orange-50/40' },
+  expired: { icon: AlertTriangle, cls: 'bg-rose-50 text-rose-600', border: 'border-rose-200' },
 };
 
 function readSeen(): Set<string> {
@@ -113,7 +118,8 @@ export const AnnouncementModal: React.FC<{
   unreadKeys: Set<string>;
   onClose: () => void;
   personal?: PersonalNotice[];
-}> = ({ settings, list, unreadKeys, onClose, personal = [] }) => {
+  onUpgrade?: () => void;
+}> = ({ settings, list, unreadKeys, onClose, personal = [], onUpgrade }) => {
   const demo = isDemoActive(settings);
   const promo = isPromoActive(settings);
   React.useEffect(() => {
@@ -156,6 +162,10 @@ export const AnnouncementModal: React.FC<{
                         </div>
                         {t && <div className="mt-0.5 text-[11px] text-slate-400">{t.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>}
                         <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{n.body}</p>
+                        {onUpgrade && (n.status === 'expiring' || n.status === 'expired') && (
+                          <button type="button" onClick={onUpgrade}
+                            className="mt-2.5 h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">Gia hạn ngay</button>
+                        )}
                       </div>
                     </div>
                   </article>

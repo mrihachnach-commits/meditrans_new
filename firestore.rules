@@ -352,7 +352,13 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read is bool;
         allow delete: if isOwner(userId);
-        allow create: if false;
+        // v12.5.6: Quản trị (Level 5+) gửi thông báo khi đổi Level / ngày / gói Lưu trữ / vai trò của tài khoản
+        allow create: if isAdmin() &&
+          incoming().keys().hasOnly(['kind', 'status', 'title', 'body', 'read', 'createdAt']) &&
+          incoming().kind == 'account' && incoming().status in ['up', 'down', 'changed'] &&
+          incoming().title is string && incoming().title.size() <= 120 &&
+          incoming().body is string && incoming().body.size() <= 600 &&
+          incoming().read == false && incoming().createdAt == request.time;
       }
       match /history/{entryId} {
         allow read: if isStaff();

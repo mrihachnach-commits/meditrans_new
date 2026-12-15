@@ -345,6 +345,11 @@ export async function dailySummaryHandler(req: any, res: any) {
       count(db.collection("upgradeRequests").where("status", "==", "pending")),
       count(db.collection("feedback").where("createdAt", ">=", start)),
     ]);
+    const soonTo = Timestamp.fromMillis(Date.now() + 3 * 86400_000), nowTs = Timestamp.fromMillis(Date.now());
+    const [soonLv, soonSt] = await Promise.all([
+      count(db.collection("users").where("levelExpiresAt", ">=", nowTs).where("levelExpiresAt", "<", soonTo)),
+      count(db.collection("users").where("cloudStorageExpiresAt", ">=", nowTs).where("cloudStorageExpiresAt", "<", soonTo)),
+    ]);
     let asked: number | null = null;
     try { const s = await db.collection("assistantUsage").doc(`${day}_all`).get(); asked = s.exists ? Number(s.data()?.n || 0) : 0; } catch { /* */ }
     const n = (v: number | null) => (v === null ? "—" : String(v));
@@ -372,7 +377,8 @@ export async function dailySummaryHandler(req: any, res: any) {
       `• Tài khoản mới: <b>${n(newUsers)}</b> (tổng ${n(totalUsers)})\n` +
       `• Yêu cầu nâng hạng mới: <b>${n(newReq)}</b> · đang chờ duyệt: <b>${n(pendingReq)}</b>\n` +
       `• Câu hỏi trợ lý MedTran: ${n(asked)}\n` +
-      `• Góp ý & chấm câu trả lời: ${n(newFb)}` + adminLines,
+      `• Góp ý & chấm câu trả lời: ${n(newFb)}\n` +
+      `• Sắp hết hạn trong 3 ngày: Level ${n(soonLv)}, gói Lưu trữ ${n(soonSt)}` + adminLines,
       adminButton("upgrade"));
     return res.status(200).json({ ok: true, sent });
   } catch (err: any) { return sendApiError(res, err); }
@@ -452,4 +458,72 @@ export async function telegramWebhookHandler(req: any, res: any) {
     console.error("[tg webhook]", e?.message || e);
     return res.status(200).json({ ok: true }); // luôn 200 để Telegram không gửi lại liên tục
   }
+}
+
+/* ------------------------------ Nhắc hết hạn (Vercel Cron ~8:00 sáng mỗi ngày) ------------------------------ */
+/**
+ * Nhắc từng tài khoản: còn 3, 2, 1 ngày (mỗi ngày một tin) và tin "đã hết hạn" khi vừa hết hạn.
+ * Áp dụng cho Level 2–4 (levelExpiresAt) và gói Lưu trữ (cloudStorageExpiresAt).
+ * Mã thông báo cố định theo ngày → chạy lại trong ngày không gửi trùng.
+ */
+export async function expiryReminderHandler(req: any, res: any) {
+  const secret = process.env.CRON_SECRET || "";
+  if (!secret || String(req.headers?.authorization || "") !== `Bearer ${secret}`) return res.status(401).json({ error: "Unauthorized" });
+  try {
+    const db = requireAdminDb();
+    const now = Date.now();
+    const dayStart = vnDayStart(now).getTime();
+    const dayKey = new Date(now + 7 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
+    const from = Timestamp.fromMillis(now - 26 * 3600_000);  // vừa hết hạn trong ~1 ngày qua
+    const to = Timestamp.fromMillis(dayStart + 4 * 86400_000); // hết hạn trước hết ngày thứ 3 tính từ hôm nay
+    const dateVN = (ms: number) => new Date(ms).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+    const daysLeft = (ms: number) => Math.max(0, Math.round((vnDayStart(ms).getTime() - dayStart) / 86400_000));
+    let sent = 0, expiring = 0, expired = 0;
+
+    const push = async (uid: string, id: string, n: { status: string; title: string; body: string }) => {
+      const ref = db.collection("users").doc(uid).collection("notifications").doc(id);
+      const snap = await ref.get();
+      if (snap.exists) return;
+      await ref.set(userNoticeData({ kind: "expiry", ...n }));
+      sent++;
+    };
+
+    // Level
+    const lv = await db.collection("users").where("levelExpiresAt", ">=", from).where("levelExpiresAt", "<", to).get();
+    for (const d of lv.docs) {
+      const u = d.data() || {};
+      const level = Math.min(4, Math.max(1, Math.floor(Number(u.level ?? 1)) || 1));
+      if (level <= 1 || u.role === "admin" || u.role === "deputy" || u.isBlocked === true) continue;
+      const exp = toMillis(u.levelExpiresAt); if (exp === null) continue;
+      const name = PKG_LABEL[`level${level}` as Pkg] || `Level ${level}`;
+      if (exp <= now) {
+        expired++;
+        await push(d.id, `exp-level-${dayKey}`, { status: "expired", title: `${name} đã hết hạn`,
+          body: `${name} của bạn đã hết hạn ngày ${dateVN(exp)}; tài khoản về Level 1 (miễn phí, có giới hạn trang mỗi ngày). Dữ liệu không mất. Gia hạn trong cửa sổ Nâng cấp & Lưu trữ.` });
+      } else {
+        expiring++;
+        const left = daysLeft(exp);
+        await push(d.id, `exp-level-${dayKey}`, { status: "expiring", title: left <= 0 ? `${name} hết hạn hôm nay` : `${name} còn ${left} ngày`,
+          body: `${name} của bạn hết hạn ${left <= 0 ? "hôm nay" : `sau ${left} ngày`} (${dateVN(exp)}). Gia hạn sớm trong cửa sổ Nâng cấp & Lưu trữ để không gián đoạn; thời hạn được cộng dồn.` });
+      }
+    }
+    // Gói Lưu trữ
+    const st = await db.collection("users").where("cloudStorageExpiresAt", ">=", from).where("cloudStorageExpiresAt", "<", to).get();
+    for (const d of st.docs) {
+      const u = d.data() || {};
+      if (!u.cloudStorageEnabled || u.role === "admin" || u.role === "deputy" || u.isBlocked === true) continue;
+      const exp = toMillis(u.cloudStorageExpiresAt); if (exp === null) continue;
+      if (exp <= now) {
+        expired++;
+        await push(d.id, `exp-storage-${dayKey}`, { status: "expired", title: "Gói Lưu trữ đã hết hạn",
+          body: `Gói Lưu trữ bản dịch online đã hết hạn ngày ${dateVN(exp)}. Bản dịch đã lưu vẫn còn; bản dịch mới chỉ lưu trên máy (dùng thử 5 trang online). Gia hạn trong cửa sổ Nâng cấp & Lưu trữ.` });
+      } else {
+        expiring++;
+        const left = daysLeft(exp);
+        await push(d.id, `exp-storage-${dayKey}`, { status: "expiring", title: left <= 0 ? "Gói Lưu trữ hết hạn hôm nay" : `Gói Lưu trữ còn ${left} ngày`,
+          body: `Gói Lưu trữ bản dịch online hết hạn ${left <= 0 ? "hôm nay" : `sau ${left} ngày`} (${dateVN(exp)}). Gia hạn sớm để bản dịch mới vẫn được lưu lên tài khoản.` });
+      }
+    }
+    return res.status(200).json({ ok: true, sent, expiring, expired });
+  } catch (err: any) { return sendApiError(res, err); }
 }

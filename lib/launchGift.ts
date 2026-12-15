@@ -73,6 +73,11 @@ export async function launchGiftHandler(req: any, res: any) {
         expiresAt: untilTs,
         days: giftDays,
       });
+      tx.create(userRef.collection("notifications").doc(), {
+        kind: "account", status: "up", title: `Bạn được tặng Level ${giftLevel} trong ${giftDays} ngày`,
+        body: `Cảm ơn bạn dùng thử MedTran. Tài khoản được tặng Level ${giftLevel} đến hết ngày ${until.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}. MedTran sẽ nhắc bạn trước khi hết hạn.`,
+        read: false, createdAt: FieldValue.serverTimestamp(),
+      });
       return { granted: true, level: giftLevel, days: giftDays, until: until.toISOString() };
     });
     return res.status(200).json(result);
