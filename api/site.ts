@@ -15,6 +15,7 @@ import { requireAdminDb } from "./_utils.js";
  *   POST /api/site { type: 'launchGift' } (+ Bearer token) → v11.21: nhận ưu đãi chạy thử (lib/launchGift.ts)
  *   POST /api/site { type: 'contact', name, email, phone?, topic?, message, website, t } → tin nhắn liên hệ (v12.5: báo Telegram)
  *   POST /api/site { type: 'signup' } / { type: 'upgradeRequest', ... } (+ Bearer) → v12.5: lib/notify/events.ts
+ *   POST /api/site { type: 'stats', day, c, err, dev, docs } (+ Bearer) → v12.15: cộng dồn thống kê dịch (lib/stats)
  *   POST /api/site?pay=sepay                → v12.7: SePay báo giao dịch → tự duyệt nâng cấp (mặc định tắt)
  *   GET  /api/site?daily=1 (Vercel Cron)    → v12.5: tổng kết cuối ngày gửi Telegram
  *
@@ -98,6 +99,10 @@ export default async function handler(req: any, res: any) {
   }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
+  }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "stats") {
+    const { statsRecordHandler } = await import("../lib/stats/translationStats.js"); // v12.15: thống kê dịch
+    return statsRecordHandler(req, res);
   }
   if (String(req.query?.pay || "") === "sepay") {
     const { sepayWebhookHandler } = await import("../lib/pay/sepay.js"); // v12.13: nạp khi cần

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sliders,
   Coins,
@@ -8,8 +8,6 @@ import {
   HardDrive,
   Layers,
   QrCode,
-  Upload,
-  Trash2,
   Info,
 } from 'lucide-react';
 import {
@@ -31,47 +29,6 @@ interface SystemConfigManagerProps {
 const formatVnd = (n: number): string =>
   `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
 
-async function compressQrImageFile(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh QR.'));
-    reader.readAsDataURL(file);
-  });
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Tệp ảnh QR không hợp lệ.'));
-    el.src = dataUrl;
-  });
-
-  const maxSide = 420;
-  const scale = Math.min(1, maxSide / Math.max(img.width || maxSide, img.height || maxSide));
-  const w = Math.max(1, Math.round((img.width || maxSide) * scale));
-  const h = Math.max(1, Math.round((img.height || maxSide) * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Trình duyệt không hỗ trợ xử lý ảnh.');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
-
-  let out = canvas.toDataURL('image/webp', 0.85);
-  if (out.length > 85000 || !out.startsWith('data:image/webp')) {
-    out = canvas.toDataURL('image/jpeg', 0.8);
-  }
-  if (out.length > 88000) {
-    out = canvas.toDataURL('image/jpeg', 0.55);
-  }
-  if (out.length > 89000) {
-    throw new Error('Ảnh QR quá lớn sau khi nén. Vui lòng chọn ảnh gọn hơn hoặc dùng VietQR tự động.');
-  }
-  return out;
-}
 
 export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   settings,
@@ -80,7 +37,6 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
 }) => {
   const [draft, setDraft] = useState<AppSettingsConfig>(() => normalizeAppSettings(settings));
   const [isSaving, setIsSaving] = useState(false);
-  const qrInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDraft(normalizeAppSettings(settings));
@@ -137,18 +93,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
     }));
   };
 
-  const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (e.target) e.target.value = '';
-    if (!file) return;
-    try {
-      const compressed = await compressQrImageFile(file);
-      setBankField('qrImageUrl', compressed);
-      showToast('Đã nạp ảnh mã QR. Bấm "Lưu cài đặt hệ thống" để áp dụng.', 'info');
-    } catch (err: any) {
-      showToast(err?.message || 'Không thể tải ảnh QR.', 'error');
-    }
-  };
+
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -207,6 +152,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
 
   const previewQrUrl = buildBankQrUrl(draft.bankTransfer, {
     amount: draft.pricing.level2.m1,
+    addInfo: 'MTK7Q2XA', // v12.15: nội dung chuyển khoản là mã tự sinh, xem trước bằng mã mẫu
   });
 
   return (
@@ -223,12 +169,12 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
                 Chuyển khoản & Mã QR (Trang Nâng cấp)
               </h3>
               <p className="text-xs text-slate-500">
-                Hiển thị đầu tiên trong trang Nâng cấp và hộp thoại Nâng cấp; tự tạo VietQR hoặc dùng ảnh QR riêng.
+                Dùng trong hộp thoại Nâng cấp của ứng dụng. Mã VietQR tự tạo cho từng giao dịch, điền sẵn số tiền và mã chuyển khoản.
               </p>
             </div>
           </div>
           <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg self-start sm:self-auto">
-            {draft.bankTransfer.qrImageUrl ? 'Đang dùng ảnh QR tuỳ chỉnh' : 'VietQR tự động theo STK'}
+            {draft.bankTransfer.bankId && draft.bankTransfer.accountNumber ? 'QR tự sinh: số tiền + mã giao dịch' : 'Nhập ngân hàng và STK để tạo QR'}
           </span>
         </div>
 
@@ -308,65 +254,13 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-600 block">
-                Mẫu nội dung chuyển khoản
-              </label>
-              <input
-                type="text"
-                value={draft.bankTransfer.transferNote}
-                onChange={(e) => setBankField('transferNote', e.target.value)}
-                placeholder="MEDTRAN [Email tài khoản]"
-                maxLength={120}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <span className="text-[11px] font-semibold text-slate-600 block">Nội dung chuyển khoản</span>
+              <p className="h-[38px] flex items-center px-3 bg-emerald-50 border border-emerald-100 rounded-lg text-xs text-emerald-800">
+                Tự động: mã riêng mỗi giao dịch, VD <b className="ml-1 font-mono tracking-wide">MTK7Q2XA</b>
+              </p>
+              <p className="text-[10px] text-slate-400 leading-snug">Khách bấm nâng cấp trong ứng dụng sẽ nhận mã MT + 6 ký tự; mã QR điền sẵn số tiền và mã này để duyệt nhanh, đối chiếu tự động.</p>
             </div>
 
-            <div className="sm:col-span-2 bg-white border border-slate-200 rounded-xl p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold text-slate-600">
-                  Ảnh QR tuỳ chỉnh (tuỳ chọn — bỏ trống để tự sinh VietQR)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    ref={qrInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleQrFileUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => qrInputRef.current?.click()}
-                    className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                  >
-                    <Upload className="w-3 h-3" />
-                    Tải ảnh QR
-                  </button>
-                  {draft.bankTransfer.qrImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setBankField('qrImageUrl', '')}
-                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      Xoá ảnh riêng
-                    </button>
-                  )}
-                </div>
-              </div>
-              <input
-                type="text"
-                value={
-                  draft.bankTransfer.qrImageUrl.startsWith('data:image/')
-                    ? '(Đã tải ảnh QR trực tiếp — bấm "Xoá ảnh riêng" nếu muốn đổi sang URL hoặc VietQR)'
-                    : draft.bankTransfer.qrImageUrl
-                }
-                readOnly={draft.bankTransfer.qrImageUrl.startsWith('data:image/')}
-                onChange={(e) => setBankField('qrImageUrl', e.target.value)}
-                placeholder="https://... (hoặc bấm Tải ảnh QR ở trên)"
-                className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
           </div>
 
           {/* Live QR Preview */}

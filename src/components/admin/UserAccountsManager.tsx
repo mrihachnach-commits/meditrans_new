@@ -181,6 +181,30 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   const [newUserRole, setNewUserRole] = useState<'user' | 'admin'>('user');
   const [showCreate, setShowCreate] = useState(false);
   const [historyUser, setHistoryUser] = useState<UserProfile | null>(null);
+  // v12.15: số trang dịch trong tháng này của từng người (Quản trị Level 5+)
+  const [monthPages, setMonthPages] = useState<Record<string, number> | null>(null);
+  React.useEffect(() => {
+    if (staffLevel < 5) return;
+    let alive = true;
+    (async () => {
+      try {
+        const d = new Date();
+        const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const token = await getIdToken();
+        const r = await fetch(`/api/admin/stats?from=${today.slice(0, 7)}-01&to=${today}&users=0`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) return;
+        const j = await r.json();
+        const m: Record<string, number> = {};
+        for (const st of j.stats || []) {
+          let t = 0;
+          for (const k of ['normal', 'advanced', 'layout', 'summary']) t += Number(st?.d && Object.values(st.d).reduce((a: number, day: any) => a + (Number(day?.[k]?.ok) || 0), 0)) || 0;
+          m[st.uid] = (m[st.uid] || 0) + t;
+        }
+        if (alive) setMonthPages(m);
+      } catch { /* thống kê phụ, bỏ qua lỗi */ }
+    })();
+    return () => { alive = false; };
+  }, [staffLevel, getIdToken]);
   const [newUserLevel, setNewUserLevel] = useState<number>(1);
   const [newUserStorage, setNewUserStorage] = useState(false);
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
@@ -423,7 +447,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
 
       {/* v12.14: danh sách tài khoản dạng hàng gọn — nhãn ngắn, cột thẳng hàng, không xuống dòng lộn xộn */}
       <div className="@container bg-white border border-slate-200 rounded-2xl shadow-sm">
-        <div className="hidden @3xl:grid grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)_176px] gap-4 px-4 py-3 border-b border-slate-100 bg-slate-50/70 rounded-t-2xl text-[11px] font-medium text-slate-500">
+        <div className="hidden @3xl:grid grid-cols-[minmax(150px,1.6fr)_minmax(150px,1.3fr)_minmax(88px,0.9fr)_minmax(72px,0.8fr)_minmax(116px,0.9fr)_172px] gap-x-3 px-4 py-3 border-b border-slate-100 bg-slate-50/70 rounded-t-2xl text-[11px] font-medium text-slate-500">
           <span>Người dùng</span><span>Gói & thời hạn</span><span>Lưu trữ bản dịch</span><span>Key</span><span>Vai trò</span><span className="text-right pr-1">Thao tác</span>
         </div>
         {filteredUsers.length === 0 ? (
@@ -444,7 +468,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
               const storageText = storageEnabled ? storageExpInfo.text : (u.cloudStorageEnabled && storageExpInfo.isExpired ? 'Hết hạn' : 'Chưa bật');
               const label = '@3xl:hidden block text-[11px] text-slate-400 mb-1';
               return (
-                <li key={u.uid} className={`grid grid-cols-2 @lg:grid-cols-4 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)_176px] gap-x-4 gap-y-3 px-4 py-3.5 items-center hover:bg-slate-50/60 transition-colors ${u.isBlocked ? 'bg-rose-50/40' : ''}`}>
+                <li key={u.uid} className={`grid grid-cols-2 @lg:grid-cols-4 @3xl:grid-cols-[minmax(150px,1.6fr)_minmax(150px,1.3fr)_minmax(88px,0.9fr)_minmax(72px,0.8fr)_minmax(116px,0.9fr)_172px] gap-x-3 gap-y-3 px-4 py-3.5 items-center hover:bg-slate-50/60 transition-colors ${u.isBlocked ? 'bg-rose-50/40' : ''}`}>
                   {/* Người dùng */}
                   <div className="col-span-2 @lg:col-span-4 @3xl:col-span-1 flex items-center gap-3 min-w-0">
                     <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm text-white shrink-0 ${avatarColor(effLevel)}`}>
@@ -456,7 +480,10 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                         {u.isBlocked && <span className="shrink-0 px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[10px] font-semibold rounded">Bị chặn</span>}
                       </div>
                       <span className="text-xs text-slate-500 block truncate" title={u.email}>{u.email}</span>
-                      {(u as any).createdAt && <span className="text-[11px] text-slate-400 block">Tạo {formatCreated((u as any).createdAt)}</span>}
+                      {(u as any).createdAt && <span className="text-[11px] text-slate-400 block truncate">Tạo {formatCreated((u as any).createdAt)}</span>}
+                      {monthPages?.[u.uid] ? (
+                        <span className="text-[11px] text-indigo-700 block truncate" title="Số trang dịch trong tháng này (xem Thống kê dịch)">{monthPages[u.uid].toLocaleString('vi-VN')} trang tháng này</span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -519,10 +546,9 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                   {/* Key */}
                   <div className="min-w-0">
                     <span className={label}>Key</span>
-                    <button onClick={() => setManagedKeyUser(u)} className="group inline-flex items-center gap-1.5 h-7 px-2 rounded-md border border-slate-200 bg-white hover:border-indigo-300 text-xs text-slate-700 whitespace-nowrap" title="Quản lý key của tài khoản này">
-                      <KeyRound className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600" />
-                      <span className="tabular-nums"><b className="font-semibold text-emerald-700">{keyCounts.freeCount}</b> Gemini</span>
-                      {keyCounts.shopAiCount > 0 && <span className="tabular-nums text-slate-400">· <b className="font-semibold text-purple-700">{keyCounts.shopAiCount}</b> proxy</span>}
+                    <button onClick={() => setManagedKeyUser(u)} className="group inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-h-7 max-w-full px-2 py-1 rounded-md border border-slate-200 bg-white hover:border-indigo-300 text-xs text-slate-700 text-left" title="Quản lý key của tài khoản này">
+                      <span className="tabular-nums whitespace-nowrap"><b className="font-semibold text-emerald-700">{keyCounts.freeCount}</b> Gemini</span>
+                      {keyCounts.shopAiCount > 0 && <span className="tabular-nums whitespace-nowrap text-slate-400">· <b className="font-semibold text-purple-700">{keyCounts.shopAiCount}</b> proxy</span>}
                     </button>
                   </div>
 
@@ -530,10 +556,10 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                   <div className="min-w-0">
                     <span className={label}>Vai trò</span>
                     {isPrimaryUser ? (
-                      <span className={`inline-flex items-center h-6 px-2 rounded-md text-[11px] font-semibold whitespace-nowrap ${levelBadge(6)}`}>Quản trị chính</span>
+                      <span className={`inline-flex items-center h-6 px-2 rounded-md text-[11px] font-semibold whitespace-nowrap max-w-full overflow-hidden ${levelBadge(6)}`}>Quản trị chính</span>
                     ) : isPrimaryAdmin ? (
                       <select value={isAdminRole ? 'admin' : 'user'} onChange={(e) => onUpdateRole(u.uid, u.email, e.target.value as 'admin' | 'user')}
-                        className="h-7 pl-2 pr-6 rounded-md text-xs bg-white text-slate-700 border border-slate-200 outline-none cursor-pointer max-w-full">
+                        className="h-7 w-full min-w-0 pl-2 pr-1 rounded-md text-xs bg-white text-slate-700 border border-slate-200 outline-none cursor-pointer">
                         <option value="user">Thành viên</option>
                         <option value="admin">Quản trị (L5)</option>
                       </select>

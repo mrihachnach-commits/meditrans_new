@@ -270,12 +270,15 @@ export function buildBankQrUrl(
   const custom = cleanQrUrl(bank?.qrImageUrl);
   const bankId = cleanStr(bank?.bankId, 32).replace(/[^A-Za-z0-9_-]/g, '');
   const accountNo = cleanStr(bank?.accountNumber, 40).replace(/\s+/g, '');
-  if (!bankId || !accountNo) return custom || '';
+  // v12.15: chỉ dùng VietQR tự sinh (có số tiền + mã giao dịch); ảnh QR tĩnh cũ không còn dùng
+  void custom;
+  if (!bankId || !accountNo) return '';
   const params = new URLSearchParams();
   if (opts?.amount && opts.amount > 0) {
     params.set('amount', String(Math.round(opts.amount)));
   }
-  const memo = cleanStr(opts?.addInfo || bank?.transferNote, 120);
+  // v12.15: nội dung chuyển khoản luôn là mã giao dịch tự sinh (MT + 6 ký tự); trường transferNote cũ không còn dùng
+  const memo = cleanStr(opts?.addInfo, 120);
   if (memo) params.set('addInfo', memo);
   const accName = cleanStr(bank?.accountName, 80);
   if (accName) params.set('accountName', accName);

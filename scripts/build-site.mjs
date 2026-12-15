@@ -648,17 +648,6 @@ const initPricing = {
   level4: { m1: 118000, m3: 318000, y1: 1058000, ...(appCfg?.pricing?.level4 || {}) }, // v11.20: Quản trị đặt; mặc định ≈ 2 × Level 3
   storage: { ...defPricing.storage, ...(appCfg?.pricing?.storage || {}) },
 };
-const buildInitialQrUrl = () => {
-  if (bt.qrImageUrl && /^(https:\/\/|data:image\/)/i.test(bt.qrImageUrl)) return bt.qrImageUrl;
-  const bid = String(bt.bankId || "").replace(/[^A-Za-z0-9_-]/g, "");
-  const stk = String(bt.accountNumber || "").replace(/\s+/g, "");
-  if (!bid || !stk) return "";
-  const qs = new URLSearchParams();
-  qs.set("amount", String(initPricing.level2.m1));
-  if (bt.transferNote) qs.set("addInfo", `${bt.transferNote} L2 1T`);
-  if (bt.accountName) qs.set("accountName", bt.accountName);
-  return `https://img.vietqr.io/image/${encodeURIComponent(bid)}-${encodeURIComponent(stk)}-compact2.png?${qs.toString()}`;
-};
 const fmtVnd = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;
 
 // ---------- Trang Nâng cấp / Liên hệ ----------
@@ -690,8 +679,6 @@ for (const [id, pg] of pages) {
       crumbsLd(crumbs),
     ],
   };
-  const initQr = isUpgrade ? buildInitialQrUrl() : "";
-  const initMemo = bt.transferNote ? `${bt.transferNote} L2 1T` : "MEDTRAN [Email tài khoản] L2 1T";
   // v12.6: trang Nâng cấp chỉ giới thiệu gói; chuyển khoản + mã QR làm TRONG ỨNG DỤNG (đăng nhập trước, mã chuyển khoản riêng cho từng giao dịch)
   const plan = (key, lv, name, price, feats, accent) => `
       <article class="plan plan-${accent}">

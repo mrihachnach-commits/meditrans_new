@@ -161,6 +161,7 @@ import {
   useDailyUsage,
   type TranslationUsageType,
 } from './services/usageTracker';
+import { trackTranslation, isAbortError } from './services/translationStats';
 import { motion, AnimatePresence } from 'motion/react';
 // v10.3: gửi email xác minh sau khi đăng ký
 import { sendEmailVerification } from 'firebase/auth';
@@ -3402,6 +3403,7 @@ export default function App() {
       summarySignalRef.current.abort();
     }
     summarySignalRef.current = new AbortController();
+    const summaryT0 = performance.now();
     
     try {
       const g = (translationService.current as any).summarizeContent(
@@ -3416,8 +3418,10 @@ export default function App() {
         setSummaryText(fullSummary);
       }
       if (effectiveUserLevel < 2 && fullSummary.trim()) recordDailyUsage('summary', summaryPages, user?.uid);
+      if (fullSummary.trim()) trackTranslation('summary', { ok: true, pages: summaryPages, ms: performance.now() - summaryT0, doc: fileId || currentFileName });
     } catch (error: any) {
       if (error.message !== "Summarization aborted" && error.message !== "Aborted") {
+        trackTranslation('summary', { ok: false, error });
         console.error("Summarization error:", error);
         showToast(`Lỗi tóm tắt: ${formatErrorMessage(error)}`, 'error');
       }
@@ -4174,7 +4178,7 @@ export default function App() {
     }
   }, [currentPage]);
 
-  const performTranslation = useCallback(async (
+  const performTranslationRaw = useCallback(async (
     targetPage: number, 
     signal: AbortSignal, 
     engine?: TranslationEngine,
@@ -4342,6 +4346,26 @@ export default function App() {
       throw error;
     }
   }, [pdfDoc, selectedEngine]);
+
+  // v12.15: thống kê dịch (mọi Level) — đếm trang thành công / lỗi, thời gian, dịch lại
+  const performTranslation = useCallback(async (
+    targetPage: number,
+    signal: AbortSignal,
+    engine?: TranslationEngine,
+    onProgress?: (content: string) => void
+  ) => {
+    const kind = (engine || selectedEngine) === 'gemini-3.6-flash' ? 'advanced' : 'normal';
+    const redo = translationsRef.current[targetPage]?.status === 'success';
+    const t0 = performance.now();
+    try {
+      const r = await performTranslationRaw(targetPage, signal, engine, onProgress);
+      if (r !== null && !signal.aborted) trackTranslation(kind, { ok: true, ms: performance.now() - t0, doc: fileId || currentFileName, redo });
+      return r;
+    } catch (e) {
+      if (!signal.aborted && !isAbortError(e)) trackTranslation(kind, { ok: false, error: e });
+      throw e;
+    }
+  }, [performTranslationRaw, selectedEngine, fileId, currentFileName]);
 
   const translateCurrentPage = useCallback(async (pageNumber?: number, force = false, engine?: TranslationEngine) => {
     const targetPage = pageNumber ?? currentPage;

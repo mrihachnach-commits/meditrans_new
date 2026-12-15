@@ -22,6 +22,7 @@ const ROUTES: Record<string, () => Promise<Handler>> = {
   "posts": async () => (await import("../../lib/admin/posts.js")).default,
   "upgrade-requests": async () => (await import("../../lib/notify/events.js")).upgradeAdminHandler,
   "notify": async () => (await import("../../lib/notify/events.js")).notifyAdminHandler,
+  "stats": async () => (await import("../../lib/stats/translationStats.js")).statsAdminHandler,
   "payments": async () => (await import("../../lib/pay/sepay.js")).paymentsAdminHandler,
 };
 

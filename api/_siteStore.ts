@@ -1,5 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { requireAdminDb } from "./_utils.js";
+import { fetchRetry, errCode } from "./_retryFetch.js";
 
 /**
  * v11.14: nơi lưu dữ liệu trang web — bài viết, trang Nâng cấp/Liên hệ, tác giả, bình luận, tin liên hệ, giới hạn gửi.
@@ -49,15 +50,17 @@ function mysqlStore(cfg: { url: string; secret: string }): SiteStore {
   const call = async (action: string, body: Record<string, any> = {}): Promise<any> => {
     let r: Response;
     try {
-      r = await fetch(cfg.url, {
+      // v12.15: thao tác đọc (export, list, get…) được thử lại 1 lần với mọi lỗi mạng; thao tác ghi chỉ thử lại khi chưa kết nối được
+      const safe = /^site\.(export|list|get|count|comments|messages|stats|health|diag)/i.test(action) || /(List|Get|Export)$/.test(action);
+      r = await fetchRetry(cfg.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Purge-Secret": cfg.secret },
         body: JSON.stringify({ action, ...body }),
         redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      });
+        timeoutMs: 15_000,
+      }, { safe, label: `siteStore ${action}` });
     } catch (e: any) {
-      console.error(`[siteStore] ${action}:`, e?.message || e);
+      console.error(`[siteStore] ${action}: ${e?.message || e}${errCode(e) ? ` (${errCode(e)})` : ""}`);
       throw new SiteStoreError();
     }
     const j: any = await r.json().catch(() => ({}));

@@ -7,6 +7,8 @@
  * kèm mã đăng nhập Firebase của người dùng. API PHP vẫn tự kiểm tra mã đăng nhập và quyền như khi gọi trực tiếp.
  * Không chuyển tiếp khoá bí mật máy chủ; các thao tác "site.*", "purge*" (cần khoá bí mật) bị từ chối tại đây.
  */
+import { fetchRetry, errCode } from "./_retryFetch.js";
+
 const MAX_BODY = 4_000_000; // giới hạn nội dung của Vercel ~4,5 MB
 
 export default async function handler(req: any, res: any) {
@@ -33,13 +35,14 @@ export default async function handler(req: any, res: any) {
   if (typeof ac === "string" && ac.length <= 4096) headers["X-Firebase-AppCheck"] = ac;
 
   try {
-    const r = await fetch(url, { method: "POST", headers, body: payload, redirect: "error", signal: AbortSignal.timeout(55_000) });
+    const readOnly = /^(load|slots|usageGet|docsList|foldersAll|sharedList|docGet|docFindByDrive|settingGet|health)$/.test(action);
+    const r = await fetchRetry(url, { method: "POST", headers, body: payload, redirect: "error", timeoutMs: 55_000 }, { safe: readOnly, label: `api/store ${action}` });
     const text = await r.text();
     res.status(r.status);
     res.setHeader?.("Content-Type", r.headers.get("content-type") || "application/json; charset=utf-8");
     return res.send(text);
   } catch (e: any) {
-    console.error("[api/store] Không gọi được API PHP:", e?.message || e);
+    console.error(`[api/store] Không gọi được API PHP (${action}): ${e?.message || e}${errCode(e) ? ` (${errCode(e)})` : ""}`);
     return res.status(502).json({ error: "Máy chủ MedTran không kết nối được hosting lưu bản dịch." });
   }
 }

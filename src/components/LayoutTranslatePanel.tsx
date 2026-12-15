@@ -42,6 +42,7 @@ import { usePinchZoom, PINCH_TOUCH_CLASS } from '../hooks/usePinchZoom';
 import { getProxyMaxConcurrent } from '../services/geminiService';
 import { capsFor } from '../services/levels';
 import { canTranslatePages, recordDailyUsage, useDailyUsage } from '../services/usageTracker';
+import { trackTranslation } from '../services/translationStats';
 
 interface LayoutTranslatePanelProps {
   pdfDoc: PDFDocumentProxy;
@@ -421,7 +422,9 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
             await rebuildFromCloud(p, controller.signal); // đã có bản dịch lưu trên đám mây → không gọi AI
           } else {
             // Trang scan / lớp chữ lỗi được tự nhận diện và dịch bằng OCR bên trong hàm này
+            const t0 = performance.now();
             const res = await translatePageWithLayout(pdfDoc, p, translator, controller.signal);
+            trackTranslation('layout', { ok: true, ms: performance.now() - t0, doc: docKey, redo: !!force || !!fillOnly?.has(p) });
             if (controller.signal.aborted) throw new Error('Translation aborted');
             await saveLayoutPage(docKey, res);
             const stored = (await loadLayoutPage(docKey, p)) || res; // bản trên ổ đĩa → giải phóng RAM
@@ -435,6 +438,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         } catch (err: any) {
           if (!(controller.signal.aborted || /aborted/i.test(String(err?.message)))) {
             console.error(`[Layout] Lỗi dịch trang ${p}:`, err);
+            trackTranslation('layout', { ok: false, error: err });
             setErrors(prev => ({ ...prev, [p]: friendlyError(err) }));
             if (/level \d+|api key|key khả dụng/i.test(String(err?.message))) fatal = true;
           }
