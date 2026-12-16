@@ -399,11 +399,22 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     let ok = 0;
     let finished = 0;
     let fatal = false;
+    // v12.20.1: key hết hạn mức (429) → KHÔNG bỏ qua trang. Trả trang về hàng đợi, cả tiến trình chờ rồi thử lại;
+    // hết hạn mức theo ngày hoặc thử 5 lượt liền vẫn 429 → dừng hẳn, giữ các trang đã dịch.
+    let quotaStreak = 0;
+    let pauseUntil = 0;
+    let quotaStop: '' | 'daily' | 'streak' = '';
+    const QUOTA_WAITS = [15, 30, 60, 60, 60]; // giây
+    const sleep = (ms: number) => new Promise<void>(res => {
+      const t = setTimeout(res, ms);
+      controller.signal.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true });
+    });
     setProgress({ done: 0, total: todo.length, page: todo[0] });
     onBulkStateChange?.({ running: true, done: 0, total: todo.length });
 
     const worker = async () => {
-      while (queue.length && !controller.signal.aborted && !fatal) {
+      while (queue.length && !controller.signal.aborted && !fatal && !quotaStop) {
+        if (Date.now() < pauseUntil) { await sleep(pauseUntil - Date.now()); continue; }
         // v11.4: Kiểm tra nhanh trước mỗi trang trong hàng đợi
         if (effectiveUserLevel < 2) {
           const checkNext = canTranslatePages('layout', 1, userId, effectiveUserLevel);
@@ -438,15 +449,30 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
             }
           }
           ok++;
+          quotaStreak = 0;
         } catch (err: any) {
-          if (!(controller.signal.aborted || /aborted/i.test(String(err?.message)))) {
+          const em = String(err?.message || err || '');
+          const isQuota = /429|quota|resource_exhausted|hết hạn mức|rate.?limit|too many requests/i.test(em);
+          if (isQuota && !(controller.signal.aborted || /aborted/i.test(em))) {
+            trackTranslation('layout', { ok: false, error: err, page: p, engine: viaProxy ? 'proxy' : `gemini-free x${concurrency}` });
+            queue.unshift(p); // dịch lại trang này sau, không tính là xong
+            if (/per.?day|perday|daily|limit: ?0\b/i.test(em)) { quotaStop = 'daily'; continue; }
+            if (Date.now() >= pauseUntil) { // chỉ luồng đầu tiên gặp lỗi đặt lịch chờ
+              if (quotaStreak >= QUOTA_WAITS.length) { quotaStop = 'streak'; continue; }
+              const wait = QUOTA_WAITS[quotaStreak++];
+              pauseUntil = Date.now() + wait * 1000;
+              showToast(`Key đang hết hạn mức (429). Tạm dừng ${wait} giây rồi dịch tiếp từ trang ${p}.`, 'info');
+            }
+            continue;
+          }
+          if (!(controller.signal.aborted || /aborted/i.test(em))) {
             console.error(`[Layout] Lỗi dịch trang ${p}:`, err);
             trackTranslation('layout', { ok: false, error: err, page: p, engine: viaProxy ? 'proxy' : `gemini-free x${concurrency}` });
             setErrors(prev => ({ ...prev, [p]: friendlyError(err) }));
             if (/level \d+|api key|key khả dụng/i.test(String(err?.message))) fatal = true;
           }
         } finally {
-          finished++;
+          if (queue[0] !== p) finished++; // trang trả về hàng đợi vì 429 → chưa tính
           setInFlight(prev => prev.filter(x => x !== p));
           setProgress({ done: finished, total: todo.length, page: p });
           onBulkStateChange?.({ running: true, done: finished, total: todo.length });
@@ -462,7 +488,11 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     abortRef.current = null;
     onBulkStateChange?.({ running: false, done: finished, total: todo.length });
     if (fatal) showToast('Dừng dịch: không có API Key khả dụng hoặc tài khoản chưa đủ quyền.', 'error');
-    if (controller.signal.aborted) showToast(`Đã dừng. Hoàn thành ${ok} trang.`, 'info');
+    if (quotaStop) showToast(quotaStop === 'daily'
+      ? `Đã dừng: key hết hạn mức trong ngày. Đã dịch ${ok} trang, ${queue.length} trang còn lại. Thêm key khác hoặc chờ sang ngày, rồi bấm "Dịch toàn bộ" để dịch tiếp (trang đã dịch được giữ lại).`
+      : `Đã dừng: key vẫn hết hạn mức sau ${QUOTA_WAITS.length} lần chờ. Đã dịch ${ok} trang, ${queue.length} trang còn lại. Bấm "Dịch toàn bộ" sau ít phút để dịch tiếp (trang đã dịch được giữ lại).`, 'error');
+    if (quotaStop) { /* đã báo ở trên */ }
+    else if (controller.signal.aborted) showToast(`Đã dừng. Hoàn thành ${ok} trang.`, 'info');
     else if (fillOnly) showToast(`Đã sửa ${ok}/${todo.length} trang (dịch bù ${todo.filter(p => fillOnly.has(p)).length}, dịch lại ${todo.filter(p => !fillOnly.has(p)).length}).` + (ok < todo.length ? ` ${todo.length - ok} trang chưa sửa được.` : '') + ' Bấm "Xuất PDF" lại để tải file.', ok < todo.length ? 'info' : 'success');
     else if (todo.length > 1 && ok > 0) showToast(`Đã dịch giữ định dạng ${ok} trang.`, 'success');
   }, [translator, pdfDoc, docKey, showToast, rebuildFromCloud, pushToCloud, onBulkStateChange, effectiveUserLevel, userId]);

@@ -4774,7 +4774,14 @@ export default function App() {
     const bulkFileGen = fileIdRef.current;
     const bulkFileId = fileId;
     const bulkOwnerId = fileOwnerId;
-    const processPage = async (pageNum: number, batchIdx: number) => {
+    // v12.20.1: key hết hạn mức (429) → trả trang về hàng đợi, chờ rồi dịch tiếp; hết hạn mức ngày / 5 lượt liền → dừng hẳn
+    let quotaStreak = 0;
+    let pauseUntil = 0;
+    let quotaStop: '' | 'daily' | 'streak' = '';
+    const QUOTA_WAITS = [15, 30, 60, 60, 60];
+    const isQuotaErr = (e: any) => /429|quota|resource_exhausted|hết hạn mức|rate.?limit|too many requests/i.test(String(e?.message || e || ''));
+    const waitMs = (ms: number) => new Promise<void>(res => { const t = setTimeout(res, ms); signal.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true }); });
+    const processPage = async (pageNum: number, batchIdx: number): Promise<'quota' | void> => {
         if (signal.aborted) return;
         
         // Giãn nhẹ khi khởi chạy đồng loạt; ProxyGate đảm nhiệm phân nhịp gửi yêu cầu thực tế
@@ -4828,7 +4835,12 @@ export default function App() {
               savePageToCloud(bulkOwnerId, bulkFileId, pageNum, content);
             }
           }
+          if (content !== null) quotaStreak = 0;
         } catch (e) {
+          if (!signal.aborted && isQuotaErr(e)) {
+            if (/per.?day|perday|daily|limit: ?0\b/i.test(String((e as any)?.message || e))) quotaStop = 'daily';
+            return 'quota';
+          }
           console.error(`Bulk translation failed for page ${pageNum}:`, e);
           // v10.3: chỉ ghi lỗi vào đúng tài liệu đang dịch
           if (fileIdRef.current === bulkFileGen && !signal.aborted) {
@@ -4840,7 +4852,8 @@ export default function App() {
     };
     let bulkReserved = 0; // v11.20: số trang Level 1 đã nhận nhưng chưa ghi vào hạn mức ngày
     await Promise.all(Array.from({ length: Math.min(concurrentLimit, bulkQueue.length) }, async () => {
-      while (bulkQueue.length && !signal.aborted) {
+      while (bulkQueue.length && !signal.aborted && !quotaStop) {
+        if (Date.now() < pauseUntil) { await waitMs(pauseUntil - Date.now()); continue; }
         if (effectiveUserLevel < 2) {
           // v11.20: tính cả các trang đang dịch dở ở luồng khác (chưa ghi vào hạn mức) — tránh vượt hạn mức khi chạy song song
           const checkNext = canTranslatePages(bulkUsageType, bulkReserved + 1, user?.uid, effectiveUserLevel);
@@ -4854,7 +4867,18 @@ export default function App() {
         }
         const pageNum = bulkQueue.shift()!;
         try {
-          await processPage(pageNum, launchIdx < concurrentLimit ? launchIdx++ : 0);
+          const r = await processPage(pageNum, launchIdx < concurrentLimit ? launchIdx++ : 0);
+          if (r === 'quota') {
+            bulkQueue.unshift(pageNum); // chưa dịch được → dịch lại sau, không bỏ qua
+            if (!quotaStop && Date.now() >= pauseUntil) {
+              if (quotaStreak >= QUOTA_WAITS.length) quotaStop = 'streak';
+              else {
+                const w = QUOTA_WAITS[quotaStreak++];
+                pauseUntil = Date.now() + w * 1000;
+                showToast(`Key đang hết hạn mức (429). Tạm dừng ${w} giây rồi dịch tiếp từ trang ${pageNum}.`, 'info');
+              }
+            }
+          }
         } finally {
           if (effectiveUserLevel < 2) bulkReserved--;
         }
@@ -4864,7 +4888,12 @@ export default function App() {
     if (bulkAbortControllerRef.current === controller) {
       bulkAbortControllerRef.current = null;
       setIsBulkTranslating(false);
-      if (!signal.aborted) {
+      if (quotaStop) {
+        setBulkTranslateStatus('idle');
+        showToast(quotaStop === 'daily'
+          ? `Đã dừng: key hết hạn mức trong ngày. Đã dịch ${newlyCompletedCount} trang, ${bulkQueue.length} trang còn lại. Thêm key khác hoặc chờ sang ngày rồi bấm "Dịch toàn bộ" để dịch tiếp.`
+          : `Đã dừng: key vẫn hết hạn mức sau ${QUOTA_WAITS.length} lần chờ. Đã dịch ${newlyCompletedCount} trang, ${bulkQueue.length} trang còn lại. Bấm "Dịch toàn bộ" sau ít phút để dịch tiếp.`, 'error');
+      } else if (!signal.aborted) {
         setBulkTranslateStatus('completed');
         showToast(`Đã hoàn thành dịch ${newlyCompletedCount} trang.`, 'success');
       }
