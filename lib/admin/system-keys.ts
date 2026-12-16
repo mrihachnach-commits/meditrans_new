@@ -49,6 +49,45 @@ async function notifyShareChanges(db: any, before: Map<string, number>, after: M
   }
   if (n) await batch.commit().catch((e: any) => console.warn("[system-keys] notify", e?.message));
 }
+/** v12.21.3: tên mặc định "Key DDMMYY-NN" (giờ Việt Nam), NN tăng dần, không trùng tên đã có */
+function makeNamer(existingNames: string[]) {
+  const d = new Date(Date.now() + 7 * 3600e3);
+  const tag = `${String(d.getUTCDate()).padStart(2, "0")}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCFullYear()).slice(-2)}`;
+  const taken = new Set(existingNames.map(n => n.trim().toLowerCase()));
+  let n = 0;
+  const re = new RegExp(`^key ${tag}-(\\d+)$`, "i");
+  for (const name of existingNames) { const m = name.trim().match(re); if (m) n = Math.max(n, Number(m[1])); }
+  return () => {
+    let name = "";
+    do { n++; name = `Key ${tag}-${String(n).padStart(2, "0")}`; } while (taken.has(name.toLowerCase()));
+    taken.add(name.toLowerCase());
+    return name;
+  };
+}
+
+/** Nhận diện nhà cung cấp theo tiền tố; null = mơ hồ (sk-…) → cần dò */
+export function providerByPrefix(v: string): string | null {
+  const k = v.trim();
+  if (/^(AIza|AQ\.)/.test(k)) return "gemini";
+  if (/^sk-or-/i.test(k)) return "openrouter";
+  if (/^sk-proj-|^sk-svcacct-|^sk-admin-/i.test(k)) return "openai";
+  if (/^gsk_/i.test(k)) return "groq";
+  if (/^xai-/i.test(k)) return "custom-xai";
+  return null;
+}
+/** Key mơ hồ: thử /models lần lượt các nhà cung cấp, nhà nào trả 200 là của nhà đó */
+async function probeProvider(value: string): Promise<string | null> {
+  const order = ["shopaikey", "coarena", "openai", "deepseek", "together", "openrouter", "groq"];
+  const results = await Promise.all(order.map(async id => {
+    const base = SERVER_PROVIDER_PRESETS[id];
+    if (!base) return false;
+    try { const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${value}` }, signal: AbortSignal.timeout(8_000), redirect: "error" }); return r.ok; }
+    catch { return false; }
+  }));
+  const i = results.findIndex(Boolean);
+  return i >= 0 ? order[i] : null;
+}
+
 const countAssigned = (docs: Array<{ id: string; d: any }>) => {
   const m = new Map<string, number>();
   for (const { d } of docs) if (keyScope(d) === "users") for (const u of keyAssignees(d)) m.set(u, (m.get(u) || 0) + 1);
@@ -114,6 +153,88 @@ export default async function handler(req: CustomRequest, res: any) {
     const body = (req.body && typeof req.body === "object") ? req.body : {};
     const action = String(body.action || "");
 
+    if (action === "bulkAdd") {
+      // v12.21.3: thêm nhiều key một lúc. Mỗi dòng: "key" hoặc "nhà-cung-cấp | key" hoặc "tên | key".
+      const lines: string[] = Array.isArray(body.lines) ? body.lines.map((x: any) => String(x || "")).slice(0, 60) : [];
+      const fallback = PROVIDERS.has(String(body.fallbackProvider)) && body.fallbackProvider !== "custom" ? String(body.fallbackProvider) : "shopaikey";
+      const scope = body.scope === "all" ? "all" : "none";
+      const all = (await col.get()).docs.map((d: any) => d.data() || {});
+      const have = new Set(all.map((x: any) => String(x.value || "").trim()));
+      const nextName = makeNamer(all.map((x: any) => String(x.name || "")));
+      const parsed: Array<{ value: string; provider: string | null; name: string; line: number }> = [];
+      const out: any[] = [];
+      lines.forEach((raw, i) => {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) return;
+        const parts = line.split("|").map(p => p.trim()).filter(Boolean);
+        const value = parts[parts.length - 1] || "";
+        const head = parts.length > 1 ? parts[0] : "";
+        const headProv = head && PROVIDERS.has(head.toLowerCase()) && head.toLowerCase() !== "custom" ? head.toLowerCase() : null;
+        if (!value || /\s/.test(value) || value.length < 12 || value.length > 4096) { out.push({ line: i + 1, ok: false, reason: "Không phải key hợp lệ" }); return; }
+        if (have.has(value) || parsed.some(p => p.value === value)) { out.push({ line: i + 1, ok: false, reason: "Trùng key đã có" }); return; }
+        parsed.push({ value, provider: headProv, name: headProv ? "" : head.slice(0, 128), line: i + 1 });
+      });
+      // nhận diện: chỉ định ở đầu dòng → tiền tố key → dò /models (5 key một lượt) → nhà cung cấp mặc định đã chọn
+      const how: Record<number, string> = {};
+      for (const p of parsed) {
+        if (p.provider) { how[p.line] = "ghi ở đầu dòng"; continue; }
+        const pre = providerByPrefix(p.value);
+        if (pre && pre !== "custom-xai") { p.provider = pre; how[p.line] = "theo tiền tố key"; }
+      }
+      const ambiguous = parsed.filter(p => !p.provider);
+      for (let i = 0; i < ambiguous.length; i += 5) {
+        await Promise.all(ambiguous.slice(i, i + 5).map(async p => {
+          const found = await probeProvider(p.value);
+          p.provider = found || fallback;
+          how[p.line] = found ? "dò thấy key dùng được" : "không dò được → mặc định";
+        }));
+      }
+      for (const p of parsed) {
+        const name = p.name || nextName();
+        const ref = await col.add({
+          name, value: p.value, engine: "shopaikey", provider: p.provider, baseUrl: "",
+          isActive: body.isActive !== false, scope, minLevel: 4, assignees: [], status: "active",
+          createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+        });
+        have.add(p.value);
+        out.push({ line: p.line, ok: true, id: ref.id, name, provider: p.provider, how: how[p.line], masked: maskKeyServer(p.value) });
+      }
+      out.sort((a, b) => a.line - b.line);
+      const added = out.filter(o => o.ok).length;
+      (req as any).auditSummary = `Thêm hàng loạt ${added} key hệ thống (${out.length - added} dòng bỏ qua)`;
+      return res.status(200).json({ success: true, added, results: out });
+    }
+
+    if (action === "bulk") {
+      // v12.21.3: thao tác cho nhiều key đã chọn: enable | disable | delete | scope (none / all)
+      const ids: string[] = Array.isArray(body.ids) ? [...new Set<string>(body.ids.map(String).filter((x: string) => ID_RE.test(x)))].slice(0, 500) : [];
+      const op = String(body.op || "");
+      if (!ids.length) return res.status(400).json({ error: "Chưa chọn key nào." });
+      if (!["enable", "disable", "delete", "scope"].includes(op)) return res.status(400).json({ error: "Thao tác không hợp lệ." });
+      const all = (await col.get()).docs.map((d: any) => ({ id: d.id, d: d.data() || {} }));
+      const target = all.filter(k => ids.includes(k.id));
+      const before = countAssigned(all);
+      const scope = body.scope === "all" ? "all" : "none";
+      const minLevel = Math.min(6, Math.max(1, Math.floor(Number(body.minLevel)) || 4));
+      for (let i = 0; i < target.length; i += 400) {
+        const b = db.batch();
+        for (const k of target.slice(i, i + 400)) {
+          const ref = col.doc(k.id);
+          if (op === "delete") b.delete(ref);
+          else if (op === "enable" || op === "disable") b.update(ref, { isActive: op === "enable", updatedAt: FieldValue.serverTimestamp() });
+          else b.update(ref, { scope, minLevel, assignees: [], assigneeInfo: {}, sharedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+        }
+        await b.commit();
+      }
+      if (op === "delete" || op === "scope") {
+        const after = countAssigned(op === "delete" ? all.filter(k => !ids.includes(k.id)) : all.map(k => (ids.includes(k.id) ? { id: k.id, d: { ...k.d, scope, assignees: [] } } : k)));
+        await notifyShareChanges(db, before, after);
+      }
+      const label = op === "enable" ? "Bật" : op === "disable" ? "Tắt" : op === "delete" ? "Xoá" : scope === "all" ? `Chia sẻ toàn hệ thống từ Level ${minLevel}` : "Cất kho (thu hồi chia sẻ)";
+      (req as any).auditSummary = `${label} ${target.length} key hệ thống`;
+      return res.status(200).json({ success: true, count: target.length });
+    }
+
     if (action === "add") {
       const value = cleanStr(body.value, 4096);
       if (!value || /\s/.test(value)) return res.status(400).json({ error: "Giá trị key không hợp lệ." });
@@ -123,8 +244,9 @@ export default async function handler(req: CustomRequest, res: any) {
       if (provider === "custom" && !baseUrl) return res.status(400).json({ error: "Nhà cung cấp tuỳ chỉnh cần Base URL." });
       const dup = await col.where("value", "==", value).limit(1).get();
       if (!dup.empty) return res.status(409).json({ error: "Key này đã có trong kho hệ thống." });
+      const autoName = cleanStr(body.name, 128) || makeNamer((await col.select("name").get()).docs.map((d: any) => String(d.data()?.name || "")))();
       const ref = await col.add({
-        name: cleanStr(body.name, 128) || "Key hệ thống",
+        name: autoName,
         value,
         engine: "shopaikey",
         provider,
