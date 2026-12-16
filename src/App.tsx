@@ -17,6 +17,7 @@ import { FileExplorer, FileData } from './components/FileExplorer';
 import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, clearGoogleOAuthToken, connectGoogleDrive, clearCachedMedTranFolderId, DriveFileMetadata, hasDriveAccess } from './services/googleDriveService';
+import { KeyGuideModal } from './components/KeyGuideModal';
 import { DriveConsentModal, type DriveConsentReason } from './components/DriveConsentModal';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
@@ -625,6 +626,9 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showApiSettings, setShowApiSettings] = useState(false);
   const [showKeyGuide, setShowKeyGuide] = useState(false);
+  // v12.21.4: người dùng tự tắt / bật key hệ thống được chia sẻ (lưu trên máy này)
+  const [sysKeyUserOff, setSysKeyUserOff] = useState<boolean>(() => { try { return localStorage.getItem('mt_sys_key_off') === '1'; } catch { return false; } });
+  const [togglingKeyId, setTogglingKeyId] = useState<string | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   // v12.6: đến từ trang Nâng cấp (/app/?upgrade=level3&period=m3) → đăng nhập xong tự mở cửa sổ Nâng cấp đúng gói
   const [upgradeInit, setUpgradeInit] = useState<{ pkg?: string; period?: string } | null>(() => {
@@ -799,7 +803,7 @@ export default function App() {
 
   const renderActiveKeyInfo = () => {
     const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()));
-    const sysOff = effectiveUserLevel >= 4 ? userKeys.find(k => k.id === 'system_proxy' && k.disabled) : undefined;
+    const sysOff = userKeys.find(k => k.id === 'system_proxy' && k.disabled);
     const lockedProxyCount = effectiveUserLevel < 4 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
     const errors = usable.filter(k => k.status === 'error').length;
     const primary = usable.find(k => k.id === selectedKeyId) || usable.find(k => k.status !== 'error') || usable[0];
@@ -827,7 +831,7 @@ export default function App() {
             : `${usable.length} API Key khả dụng${errors ? `, ${errors} key đang lỗi (được dùng sau cùng)` : ''}. Web tự luân phiên các key khi một key hết lượt.`}
         </p>
         {sysOff && (
-          <p className="text-slate-500">Key hệ thống đang được quản trị viên tạm tắt — không dùng để dịch.</p>
+          <p className="text-slate-500">Bạn đang tắt key hệ thống — MedTran chỉ dùng key của bạn.</p>
         )}
         {lockedProxyCount > 0 && (
           <p className="text-amber-700">
@@ -1901,31 +1905,22 @@ export default function App() {
   }, [user, effectiveUserLevel]);
 
   const userKeys = useMemo(() => {
+    // v12.21.4: kho chỉ hiện key CỦA MÌNH; key hệ thống chỉ hiện khi đang được chia sẻ / dùng được
     const combined = ownedKeys.filter(k => !pendingKeyDeletes.has(k.id));
-    sharedKeys.forEach(sk => {
-      if (pendingKeyDeletes.has(sk.id)) return;
-      if (!combined.find(k => k.id === sk.id)) {
-        combined.push(sk);
-      }
-    });
 
-    // Virtual system Key Pool choice for Level >= 4 (Chuyên gia & Quản trị) — v12.20: và mọi Level được chia sẻ key hệ thống
-    sharedSystemPoolRef.current = systemPool.state === 'on';
-    if (effectiveUserLevel >= 4 || systemPool.state === 'on') {
-      if (!combined.find(k => k.id === 'system_proxy')) {
-        const off = systemPool.state === 'off';
-        combined.push({
-          id: 'system_proxy',
-          name: off ? '[Hệ thống] Key Hệ Thống (đã tắt)' : '[Hệ thống] Key Hệ Thống',
-          value: 'system_proxy',
-          engine: 'shopaikey',
-          ownerId: 'system',
-          status: off ? 'error' : 'active',
-          isSystem: true,
-          disabled: off,
-          poolActive: systemPool.activeCount
-        });
-      }
+    sharedSystemPoolRef.current = systemPool.state === 'on' && !sysKeyUserOff;
+    if (systemPool.state === 'on' && !combined.find(k => k.id === 'system_proxy')) {
+      combined.push({
+        id: 'system_proxy',
+        name: '[Hệ thống] Key Hệ Thống',
+        value: 'system_proxy',
+        engine: 'shopaikey',
+        ownerId: 'system',
+        status: 'active',
+        isSystem: true,
+        disabled: sysKeyUserOff, // người dùng tự tắt (lưu trên máy)
+        poolActive: systemPool.activeCount
+      });
     }
 
     // Level 1 & Level 2 chỉ được dùng tối đa 1 key Gemini miễn phí (key cũ nhất); các key thừa bị khoá
@@ -1937,7 +1932,7 @@ export default function App() {
     }
 
     return combined;
-  }, [ownedKeys, sharedKeys, effectiveUserLevel, systemPool, pendingKeyDeletes]);
+  }, [ownedKeys, effectiveUserLevel, systemPool, pendingKeyDeletes, sysKeyUserOff]);
 
   // Ghi nhận loại từng key (Google Gemini Free / Proxy Engine) theo kho key
   useEffect(() => {
@@ -8203,18 +8198,6 @@ export default function App() {
                     </div>
                     {user && (
                       <div className="flex items-center gap-2">
-                        {userKeys.some(k => k.status === 'error') && (
-                          <button 
-                            type="button"
-                            onClick={handleResetAllKeysToActive}
-                            disabled={isResettingKeys}
-                            className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-2 py-1 rounded-md flex items-center gap-1 transition active:scale-[0.98] cursor-pointer"
-                            title="Khôi phục tất cả key lỗi về trạng thái Hoạt động"
-                          >
-                            {isResettingKeys ? <Loader2 className="w-3 h-3 animate-spin text-emerald-600" /> : <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                            <span>Khôi phục Key lỗi</span>
-                          </button>
-                        )}
                         <button aria-label="Kiểm tra tất cả Key" 
                           onClick={() => performKeyCheck(false)}
                           disabled={isCheckingKeys}
@@ -8279,17 +8262,6 @@ export default function App() {
                             )}
                           </span>
                         </div>
-                        {userKeys.filter(k => matchesKeyFolder(k, activeKeyFolder, effectiveUserLevel) && k.status === 'error').length > 0 && (
-                          <button
-                            type="button"
-                            onClick={handleResetAllKeysToActive}
-                            disabled={isResettingKeys}
-                            className="ml-auto text-[10px] font-semibold text-amber-800 hover:text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300 px-2 py-0.5 rounded-md flex items-center gap-1 transition cursor-pointer"
-                          >
-                            {isResettingKeys ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <RefreshCcw className="w-2.5 h-2.5" />}
-                            Khôi phục {userKeys.filter(k => matchesKeyFolder(k, activeKeyFolder, effectiveUserLevel) && k.status === 'error').length} Key lỗi
-                          </button>
-                        )}
                       </div>
 
                       {isAddingKey && effectiveUserLevel >= 3 && (
@@ -8460,11 +8432,23 @@ export default function App() {
 
                       <div className="max-h-[300px] overflow-y-auto pr-2 space-y-2 no-scrollbar">
                         {userKeys.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 text-center py-6 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
-                            {effectiveUserLevel < 4
-                              ? 'Chưa có key Google Gemini miễn phí nào trong kho.'
-                              : 'Chưa có API Key nào trong kho.'}
-                          </p>
+                          effectiveUserLevel < 4 ? (
+                            // v12.21.4: Level 1–3 chưa có key → chỉ dẫn rõ ràng thay vì một dòng chữ mờ
+                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                              <p className="text-sm font-semibold text-emerald-900">Bạn chưa có key để dịch</p>
+                              <ol className="text-[12px] text-emerald-900/90 space-y-1 list-decimal pl-4 leading-relaxed">
+                                <li>Mở <b>aistudio.google.com/apikey</b>, đăng nhập Gmail.</li>
+                                <li>Bấm <b>Create API key</b> rồi <b>Copy</b> key (bắt đầu bằng AIza…).</li>
+                                <li>Quay lại đây, bấm <b>Thêm Key mới</b>, dán key, <b>Dịch thử</b> rồi <b>Lưu</b>.</li>
+                              </ol>
+                              <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={() => setShowKeyGuide(true)} className="h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"><Info className="w-3.5 h-3.5" />Xem hướng dẫn có ảnh</button>
+                                <button type="button" onClick={() => setIsAddingKey(true)} className="h-9 px-3 rounded-xl border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold hover:bg-emerald-50">Tôi đã có key</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-slate-400 text-center py-6 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">Chưa có API Key nào trong kho.</p>
+                          )
                         ) : (
                           [...userKeys].sort((a, b) => Number(!isKeyAllowedForLevel(a, effectiveUserLevel)) - Number(!isKeyAllowedForLevel(b, effectiveUserLevel))).map((key) => {
                             const allowed = isKeyAllowedForLevel(key, effectiveUserLevel);
@@ -8521,7 +8505,7 @@ export default function App() {
                                     )}
                                     {allowed || key.disabled ? (
                                       key.disabled ? (
-                                        <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-600" title="Quản trị viên đã tắt toàn bộ Key Hệ Thống">
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-600" title="Bạn đã tắt key này — MedTran không dùng cho tới khi bật lại">
                                           Đã tắt
                                         </span>
                                       ) : keyTestResults[key.id] ? (
@@ -8562,6 +8546,36 @@ export default function App() {
                                 </div>
 
                                 <div className="flex items-center gap-1.5">
+                                  {(key.ownerId === user.uid || key.id === 'system_proxy') && (
+                                    // v12.21.4: tự tắt / bật key — key tắt không được dùng để dịch, không bị xoá
+                                    <button
+                                      type="button"
+                                      role="switch"
+                                      aria-checked={!key.disabled}
+                                      aria-label={key.disabled ? `Bật ${keyDisplayName(key.name)}` : `Tắt ${keyDisplayName(key.name)}`}
+                                      disabled={togglingKeyId === key.id}
+                                      onClick={async (e) => {
+                                        e.stopPropagation();
+                                        const turnOn = !!key.disabled;
+                                        if (key.id === 'system_proxy') {
+                                          setSysKeyUserOff(!turnOn);
+                                          try { localStorage.setItem('mt_sys_key_off', turnOn ? '0' : '1'); } catch { /* */ }
+                                          showToast(turnOn ? 'Đã bật key hệ thống.' : 'Đã tắt key hệ thống. MedTran chỉ dùng key của bạn.', 'info');
+                                          return;
+                                        }
+                                        setTogglingKeyId(key.id);
+                                        try {
+                                          await updateDoc(doc(db, 'apiKeys', key.id), { disabled: !turnOn, updatedAt: serverTimestamp() });
+                                          showToast(turnOn ? `Đã bật key "${keyDisplayName(key.name)}".` : `Đã tắt key "${keyDisplayName(key.name)}". Key vẫn được giữ trong kho.`, 'info');
+                                        } catch (err: any) { handleFirestoreError(err, OperationType.UPDATE, 'apiKeys'); }
+                                        finally { setTogglingKeyId(null); }
+                                      }}
+                                      title={key.disabled ? 'Đang tắt — bấm để bật' : 'Đang bật — bấm để tắt'}
+                                      className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50', key.disabled ? 'bg-slate-300' : 'bg-emerald-500')}
+                                    >
+                                      <span className={cn('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', key.disabled ? 'translate-x-0.5' : 'translate-x-[18px]')} />
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => handleTestKey(key.id, key.value)}
@@ -9239,29 +9253,7 @@ export default function App() {
 
       {/* Admin Panel Modal */}
       {showKeyGuide && (
-        <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onClick={() => setShowKeyGuide(false)}>
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-4 max-h-[85dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="key-guide-title">
-            <div className="flex items-center justify-between">
-              <h3 id="key-guide-title" className="font-semibold text-slate-800 text-base flex items-center gap-2"><Info className="w-5 h-5 text-emerald-600" /> Hướng dẫn lấy key Gemini miễn phí</h3>
-              <button onClick={() => setShowKeyGuide(false)} aria-label="Đóng" className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400"><X className="w-4 h-4" /></button>
-            </div>
-            <ol className="list-decimal pl-5 space-y-2 text-[13px] text-slate-700 leading-relaxed">
-              <li>Mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-semibold hover:underline">aistudio.google.com/apikey</a> và đăng nhập bằng tài khoản Google.</li>
-              <li>Bấm <strong>Create API key</strong> (Tạo khóa API). Nếu được hỏi dự án, chọn dự án có sẵn hoặc tạo dự án mới.</li>
-              <li>Bấm biểu tượng sao chép để copy key (thường bắt đầu bằng <span className="font-mono">AIza…</span>).</li>
-              <li>Quay lại MedTran → <strong>Cài đặt → API Key</strong> → <strong>Thêm Key mới</strong>, dán key vào ô.</li>
-              <li>Bấm <strong>Dịch thử 1 đoạn</strong> để kiểm tra, rồi bấm <strong>Lưu vào Vault</strong>.</li>
-            </ol>
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-[12px] text-slate-600 space-y-1.5">
-              <p><strong>Level 1:</strong> dùng 1 key Gemini miễn phí, giới hạn trang/ngày. <strong>Level 2:</strong> dùng 1 key Gemini miễn phí, không giới hạn lượt từ MedTran (phụ thuộc token free do Google cấp). <strong>Level 3:</strong> thêm nhiều key Gemini, tự đảo key. <strong>Level 4+:</strong> thêm key của nhiều hệ thống AI (OpenRouter, Coarena, OpenAI…) &amp; key hệ thống.</p>
-              <p>Key được lưu trong kho riêng của bạn và luôn hiển thị dạng che (••••1234). Quản trị viên cũng không xem được. Không chia sẻ key cho người khác.</p>
-              <p>Key miễn phí có giới hạn số lượt mỗi phút/ngày do Google đặt; khi hết lượt hãy chờ hoặc nâng cấp lên Level 3 để thêm nhiều key tự đảo.</p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => { setShowKeyGuide(false); setIsAddingKey(true); }} className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700">Thêm key ngay</button>
-            </div>
-          </div>
-        </div>
+        <KeyGuideModal level={effectiveUserLevel} onClose={() => setShowKeyGuide(false)} onAddKey={() => setIsAddingKey(true)} />
       )}
 
       {showAdminPanel && (
