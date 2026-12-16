@@ -12,9 +12,12 @@ import { getTodayDateString } from './usageTracker';
 export type StatKind = 'normal' | 'advanced' | 'layout' | 'summary';
 export type StatErr = 'quota' | 'key' | 'network' | 'blocked' | 'other';
 type Cell = { ok: number; fail: number; ms: number; redo: number };
-interface Batch { day: string; c: Partial<Record<StatKind, Cell>>; err: Partial<Record<StatErr, number>>; docs: number; n: number }
+/** v12.17: chi tiết 1 lỗi để quản trị xem / gửi lại cho người sửa — đã xoá key, token, email trước khi gửi */
+export interface ErrDetail { k: StatKind; r: StatErr; st?: number; name?: string; msg: string; stack?: string; pg?: number; eng?: string; lv?: number; at: number }
+interface Batch { day: string; c: Partial<Record<StatKind, Cell>>; err: Partial<Record<StatErr, number>>; docs: number; n: number; errs?: ErrDetail[] }
 
 const PENDING_KEY = 'medtran_stats_pending';
+const APP_VERSION = '12.18.0';
 const DOCS_KEY = 'medtran_stats_docs';
 const FLUSH_AFTER_MS = 20_000;
 const FLUSH_AT = 15;
@@ -46,6 +49,18 @@ export function classifyError(e: unknown): StatErr {
   return 'other';
 }
 
+/** Xoá mọi thứ nhạy cảm khỏi nội dung lỗi: API key, token, tham số key=, email; cắt ngắn */
+export function sanitizeErrorText(t: unknown, max = 300): string {
+  return String(t ?? '')
+    .replace(/AIza[0-9A-Za-z_\-]{20,}/g, '[key]')
+    .replace(/\b(sk|pk|rk|gsk|xai)-[A-Za-z0-9_\-]{8,}/g, '[key]')
+    .replace(/([?&](?:key|api_key|apikey|token|access_token|auth)=)[^&\s"']+/gi, '$1[ẩn]')
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [ẩn]')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+    .replace(/[A-Za-z0-9_\-]{40,}/g, '[…]')
+    .replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
 export const isAbortError = (e: unknown): boolean =>
   (e as any)?.name === 'AbortError' || /aborted|abort/i.test(String((e as any)?.message || ''));
 
@@ -69,7 +84,7 @@ function firstDocToday(day: string, doc?: string | null): boolean {
   } catch { return false; }
 }
 
-export function trackTranslation(kind: StatKind, opts: { ok: boolean; pages?: number; ms?: number; doc?: string | null; redo?: boolean; error?: unknown }) {
+export function trackTranslation(kind: StatKind, opts: { ok: boolean; pages?: number; ms?: number; doc?: string | null; redo?: boolean; error?: unknown; page?: number; engine?: string; level?: number }) {
   try {
     if (!auth.currentUser) return;
     const day = getTodayDateString();
@@ -86,6 +101,19 @@ export function trackTranslation(kind: StatKind, opts: { ok: boolean; pages?: nu
       cell.fail += 1;
       const r = classifyError(opts.error);
       batch.err[r] = (batch.err[r] || 0) + 1;
+      // v12.17: lưu chi tiết lỗi (tối đa 40 lỗi mỗi đợt gửi)
+      const e: any = opts.error;
+      const list = (batch.errs ||= []);
+      if (list.length < 40) {
+        const st = Number(e?.status || e?.code || (String(e?.message || '').match(/\((\d{3})\)/) || [])[1]) || undefined;
+        list.push({
+          k: kind, r, st: st && st >= 100 && st < 600 ? st : undefined,
+          name: sanitizeErrorText(e?.name, 40) || undefined,
+          msg: sanitizeErrorText(e?.message ?? e, 300) || '(không có nội dung lỗi)',
+          stack: r === 'other' ? sanitizeErrorText(String(e?.stack || '').split('\n').slice(1, 4).join(' | '), 240) || undefined : undefined,
+          pg: opts.page, eng: opts.engine, lv: opts.level, at: Date.now(),
+        });
+      }
     }
     batch.n += 1;
     if (batch.n >= FLUSH_AT) { void flushStats(); return; }
@@ -123,7 +151,7 @@ export async function flushStats(opts?: { keepalive?: boolean }) {
         const r = await fetch('/api/site', {
           method: 'POST', keepalive: !!opts?.keepalive,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ type: 'stats', day: b.day, c: b.c, err: b.err, docs: b.docs, dev }),
+          body: JSON.stringify({ type: 'stats', day: b.day, c: b.c, err: b.err, docs: b.docs, dev, errs: b.errs || [], v: APP_VERSION }),
         });
         if (!r.ok && (r.status >= 500 || r.status === 429)) left.push(b); // 4xx khác: bỏ (dữ liệu sai, không gửi lại mãi)
       } catch { left.push(b); }

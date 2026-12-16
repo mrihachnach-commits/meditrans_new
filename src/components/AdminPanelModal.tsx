@@ -15,10 +15,11 @@ import { AdminLogViewer } from './admin/AdminLogViewer';
 import { PaymentAutoManager } from './admin/PaymentAutoManager';
 import { SeoManager } from './admin/SeoManager';
 import { TranslationStatsManager } from './admin/TranslationStatsManager';
+import { PageReportsManager } from './admin/PageReportsManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3 } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -67,7 +68,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const isFull = staffLevel >= 5;
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'stats' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
+  type Group = 'users' | 'stats' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>(() => {
     const ok = ['users', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
@@ -94,6 +95,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: isFull },
     { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
     { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: true },
+    { id: 'reports', section: 'content', label: 'Báo lỗi trang', hint: 'Ảnh trang dịch lỗi người dùng gửi, xuất ZIP', icon: Flag, show: isFull },
     { id: 'inbox', section: 'content', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
     { id: 'assistant', section: 'content', label: 'Trợ lý MedTran', hint: 'Cấu hình AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
     { id: 'notify', section: 'ops', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
@@ -191,6 +193,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
+            {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
             {current === 'stats' && isFull && <TranslationStatsManager showToast={showToast} level1Limits={appSettings?.level1Limits} />}
             {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
             {current === 'seo' && <SeoManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />}

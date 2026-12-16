@@ -25,6 +25,18 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_PAGES = 2000; // một đợt không thể dịch quá số này → chặn số ảo
 const MAX_MS = 3_600_000 * 4;
 
+// v12.17: làm sạch lần nữa ở máy chủ (phòng client cũ / bị sửa): bỏ key, token, email
+const cleanText = (t: unknown, max: number) => String(t ?? "")
+  .replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[key]")
+  .replace(/\b(sk|pk|rk|gsk|xai)-[A-Za-z0-9_\-]{8,}/g, "[key]")
+  .replace(/([?&](?:key|api_key|apikey|token|access_token|auth)=)[^&\s"']+/gi, "$1[ẩn]")
+  .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [ẩn]")
+  .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]")
+  .replace(/[A-Za-z0-9_\-]{40,}/g, "[…]")
+  .replace(/\s+/g, " ").trim().slice(0, max);
+// nội dung lỗi chuẩn hoá để gom nhóm: bỏ số (thời gian chờ, số trang…), chữ thường
+const normMsg = (m: string) => m.toLowerCase().replace(/\d+(\.\d+)?/g, "#").replace(/\s+/g, " ").slice(0, 140);
+const hashStr = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const int = (v: unknown, max: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0; };
 const vnDay = (offsetDays = 0) => new Date(Date.now() + 7 * 3600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
@@ -68,6 +80,45 @@ export async function statsRecordHandler(req: any, res: any) {
     if (!Object.keys(inc).length) return res.status(200).json({ ok: true, skipped: true });
 
     const db = requireAdminDb();
+    // v12.17: nhật ký lỗi chi tiết — gom theo (ngày, loại dịch, lý do, mã lỗi, nội dung đã chuẩn hoá) → 1 tài liệu / nhóm
+    const errs = Array.isArray(b.errs) ? b.errs.slice(0, 40) : [];
+    if (errs.length) {
+      const groups = new Map<string, any>();
+      for (const e of errs) {
+        if (!e || typeof e !== "object") continue;
+        const kind = (KINDS as readonly string[]).includes(String(e.k)) ? String(e.k) : "normal";
+        const reason = (ERRS as readonly string[]).includes(String(e.r)) ? String(e.r) : "other";
+        const st = int(e.st, 599) || 0;
+        const msg = cleanText(e.msg, 300) || "(không có nội dung lỗi)";
+        const sig = hashStr(`${kind}|${reason}|${st}|${normMsg(msg)}`);
+        const g = groups.get(sig) || { kind, reason, st, msg, name: cleanText(e.name, 40), stack: cleanText(e.stack, 240), n: 0, pages: [] as number[], eng: {} as Record<string, number>, lv: {} as Record<string, number>, at: 0 };
+        g.n += 1;
+        const pg = int(e.pg, 100000); if (pg && g.pages.length < 10 && !g.pages.includes(pg)) g.pages.push(pg);
+        const eng = cleanText(e.eng, 40).replace(/[.\/#$[\]]/g, "_"); if (eng) g.eng[eng] = (g.eng[eng] || 0) + 1;
+        const lv = int(e.lv, 9); if (lv) g.lv[`L${lv}`] = (g.lv[`L${lv}`] || 0) + 1;
+        g.at = Math.max(g.at, Number(e.at) || 0);
+        groups.set(sig, g);
+      }
+      const batch = db.batch();
+      const ver = cleanText(b.v, 20).replace(/[.\/#$[\]]/g, "_");
+      for (const [sig, g] of groups) {
+        const data: any = {
+          day, month, sig, kind: g.kind, reason: g.reason, status: g.st, msg: g.msg,
+          count: FieldValue.increment(g.n),
+          uids: FieldValue.arrayUnion(uid),
+          lastUid: uid, lastEmail: String(decoded?.email || "").slice(0, 200),
+          lastPages: g.pages, lastAt: FieldValue.serverTimestamp(),
+          dev: { [dev]: FieldValue.increment(g.n) },
+        };
+        if (g.name) data.name = g.name;
+        if (g.stack) data.stack = g.stack;
+        if (ver) data.ver = { [ver]: FieldValue.increment(g.n) };
+        if (Object.keys(g.eng).length) data.eng = Object.fromEntries(Object.entries(g.eng).map(([k, v]) => [k, FieldValue.increment(v as number)]));
+        if (Object.keys(g.lv).length) data.lv = Object.fromEntries(Object.entries(g.lv).map(([k, v]) => [k, FieldValue.increment(v as number)]));
+        batch.set(db.collection("translationErrors").doc(`${day}_${sig}`), data, { merge: true });
+      }
+      await batch.commit().catch((e: any) => console.warn("[stats] ghi nhật ký lỗi thất bại:", e?.message || e));
+    }
     await db.collection("translationStats").doc(`${month}_${uid}`).set({
       ...inc, uid, month, email: String(decoded?.email || "").slice(0, 200), lastDay: day,
       updatedAt: FieldValue.serverTimestamp(),
@@ -87,6 +138,19 @@ export async function statsAdminHandler(req: any, res: any) {
     const span = (Number(m1.slice(0, 4)) - Number(m0.slice(0, 4))) * 12 + Number(m1.slice(5)) - Number(m0.slice(5));
     if (span > 24) throw { status: 400, error: "Chọn tối đa 24 tháng." };
     const db = requireAdminDb();
+    if (String(req.query?.errors || "") === "1") {
+      const es = await db.collection("translationErrors").where("day", ">=", from).where("day", "<=", to).get();
+      const errors = es.docs.map((d: any) => {
+        const x = d.data() || {};
+        return {
+          id: d.id, day: x.day, kind: x.kind, reason: x.reason, status: x.status || 0, msg: x.msg || "", name: x.name || "", stack: x.stack || "",
+          count: Number(x.count) || 0, users: Array.isArray(x.uids) ? x.uids.length : 0, lastEmail: x.lastEmail || "",
+          lastPages: x.lastPages || [], lastAt: x.lastAt?.toMillis ? x.lastAt.toMillis() : null,
+          dev: x.dev || {}, eng: x.eng || {}, lv: x.lv || {}, ver: x.ver || {},
+        };
+      }).sort((a: any, b: any) => b.count - a.count).slice(0, 500);
+      return res.status(200).json({ ok: true, from, to, errors });
+    }
     const snap = await db.collection("translationStats").where("month", ">=", m0).where("month", "<=", m1).get();
     const stats = snap.docs.map((d: any) => {
       const x = d.data() || {};

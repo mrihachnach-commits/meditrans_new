@@ -5,7 +5,7 @@ import { saveAs } from 'file-saver';
 import {
   LayoutTemplate, Play, Square, Download, RefreshCw, AlertTriangle, Loader2, Layers,
   ImageDown, Cloud, HardDrive, Repeat, X, PencilLine, Save, ScanText,
-  BarChart3, MoreHorizontal, Move, ShieldCheck, CheckCircle2, Wrench, XCircle, Ruler, BookOpen,
+  BarChart3, MoreHorizontal, Move, ShieldCheck, CheckCircle2, Wrench, XCircle, Ruler, BookOpen, Flag,
 } from 'lucide-react';
 import { ManualLayoutEditor } from './ManualLayoutEditor';
 import { reviewPagePairs, estimateReviewTokens, ISSUE_LABEL, type Reviewer } from '../services/pageReview';
@@ -73,6 +73,8 @@ interface LayoutTranslatePanelProps {
   userId?: string;
   proxyReviewModel?: string;
   onProxyReviewModelChange?: (model: string) => void;
+  /** v12.18: mở hộp "Báo lỗi trang" (ảnh trang gốc + bản dịch gửi quản trị) */
+  onReportPage?: () => void;
 }
 
 function friendlyError(err: any): string {
@@ -93,6 +95,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   pdfDoc, numPages, currentPage, docKey, fileName, translator, showToast, cloud,
   toolbarTarget, pageBox, syncScrollEl, fullScreen, bulkRequest, onBulkStateChange, zoomControl,
   canConfigureProxy = true, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
+  onReportPage,
 }) => {
   const dailyQuota = useDailyUsage(userId, effectiveUserLevel);
   // v11.20: dấu bản quyền bản quyền cho Level 1–3; Level 4 Chuyên gia trở lên không có
@@ -438,7 +441,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         } catch (err: any) {
           if (!(controller.signal.aborted || /aborted/i.test(String(err?.message)))) {
             console.error(`[Layout] Lỗi dịch trang ${p}:`, err);
-            trackTranslation('layout', { ok: false, error: err });
+            trackTranslation('layout', { ok: false, error: err, page: p, engine: viaProxy ? 'proxy' : `gemini-free x${concurrency}` });
             setErrors(prev => ({ ...prev, [p]: friendlyError(err) }));
             if (/level \d+|api key|key khả dụng/i.test(String(err?.message))) fatal = true;
           }
@@ -957,6 +960,12 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       {showMore && <div className="fixed inset-0 z-20" onClick={() => setShowMore(false)} />}
       {showMore && (
         <div className="absolute top-2 right-3 z-30 w-64 bg-white rounded-xl shadow-xl border border-slate-200 p-1.5 text-xs text-slate-700" onClick={e => e.stopPropagation()}>
+          {onReportPage && currentUrl && (
+            <button onClick={() => { setShowMore(false); onReportPage(); }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-rose-50 text-left text-rose-700">
+              <Flag className="w-3.5 h-3.5" />Báo lỗi trang {currentPage} (gửi ảnh cho quản trị)
+            </button>
+          )}
           {hasSaved && !running && (
             <button onClick={() => { setShowMore(false); handleRetranslate(); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
               <RefreshCw className="w-3.5 h-3.5 text-slate-500" />Dịch lại trang {currentPage}
@@ -1349,6 +1358,15 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               </div>
             )}
           </div>
+          {/* v12.18: báo lỗi trang giữ định dạng */}
+          {currentUrl && onReportPage && !fullScreen && (
+            <div className="-mt-6 mb-20 md:mb-6 flex justify-end mx-auto" style={{ width: frameStyle?.width }}>
+              <button type="button" onClick={onReportPage} title={`Bản dịch trang ${currentPage} chưa ổn? Gửi ảnh trang cho quản trị để sửa`}
+                className="!min-h-0 inline-flex items-center gap-1 h-7 px-1.5 rounded-md text-[11px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                <Flag className="w-3 h-3" />Báo lỗi trang này
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

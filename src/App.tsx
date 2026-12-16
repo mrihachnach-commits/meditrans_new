@@ -156,6 +156,7 @@ import {
   Repeat,
   SlidersHorizontal,
   MoveHorizontal,
+  Flag,
 } from 'lucide-react';
 import {
   canTranslatePages,
@@ -164,6 +165,7 @@ import {
   type TranslationUsageType,
 } from './services/usageTracker';
 import { trackTranslation, isAbortError } from './services/translationStats';
+import { PageReportDialog, type PageReportCapture } from './components/PageReportDialog';
 import { motion, AnimatePresence } from 'motion/react';
 // v10.3: gửi email xác minh sau khi đăng ký
 import { sendEmailVerification } from 'firebase/auth';
@@ -884,6 +886,8 @@ export default function App() {
   // v10.3: yêu cầu kèm docKey → bảng bỏ qua yêu cầu của tài liệu khác (trước đây yêu cầu cũ tự chạy trên PDF mở sau)
   // v12.16: điện thoại — hàng cỡ chữ / phông chỉ hiện khi bấm "Aa" (tiết kiệm chỗ cho bản dịch)
   const [showMobileFont, setShowMobileFont] = useState(false);
+  // v12.18: Báo lỗi trang (ảnh trang gốc + bản dịch → quản trị)
+  const [reportPageOpen, setReportPageOpen] = useState(false);
   // v12.16.2: "Dịch toàn bộ" là mục thứ 4 trên hàng chế độ (trước Tóm tắt) — bấm mở menu chọn cách dịch toàn bộ
   const openBulkMenu = () => {
     setShowTranslationPanel(true);
@@ -3437,7 +3441,7 @@ export default function App() {
       if (fullSummary.trim()) trackTranslation('summary', { ok: true, pages: summaryPages, ms: performance.now() - summaryT0, doc: fileId || currentFileName });
     } catch (error: any) {
       if (error.message !== "Summarization aborted" && error.message !== "Aborted") {
-        trackTranslation('summary', { ok: false, error });
+        trackTranslation('summary', { ok: false, error, page: currentPage, level: effectiveUserLevel });
         console.error("Summarization error:", error);
         showToast(`Lỗi tóm tắt: ${formatErrorMessage(error)}`, 'error');
       }
@@ -4378,10 +4382,61 @@ export default function App() {
       if (r !== null && !signal.aborted) trackTranslation(kind, { ok: true, ms: performance.now() - t0, doc: fileId || currentFileName, redo });
       return r;
     } catch (e) {
-      if (!signal.aborted && !isAbortError(e)) trackTranslation(kind, { ok: false, error: e });
+      if (!signal.aborted && !isAbortError(e)) trackTranslation(kind, { ok: false, error: e, page: targetPage, engine: String(engine || selectedEngine), level: effectiveUserLevel });
       throw e;
     }
-  }, [performTranslationRaw, selectedEngine, fileId, currentFileName]);
+  }, [performTranslationRaw, selectedEngine, fileId, currentFileName, effectiveUserLevel]);
+
+  // v12.18: chụp trang gốc (vẽ lại từ PDF) + bản dịch (ảnh giữ định dạng / chụp khung dịch thường) để gửi báo lỗi
+  const collectPageReport = useCallback(async (): Promise<PageReportCapture> => {
+    const page = currentPage;
+    const MAX = 650_000; // độ dài chuỗi base64 tối đa mỗi ảnh (~480 KB) — vừa 1 tài liệu Firestore
+    const toJpeg = (c: HTMLCanvasElement) => {
+      let q = 0.75, url = c.toDataURL('image/jpeg', q);
+      let cur = c;
+      while (url.length > MAX && q > 0.35) { q -= 0.1; url = cur.toDataURL('image/jpeg', q); }
+      while (url.length > MAX && cur.width > 500) {
+        const n = document.createElement('canvas'); n.width = Math.round(cur.width * 0.8); n.height = Math.round(cur.height * 0.8);
+        n.getContext('2d')!.drawImage(cur, 0, 0, n.width, n.height); cur = n; url = cur.toDataURL('image/jpeg', 0.6);
+      }
+      return url.length > MAX ? undefined : url;
+    };
+    const out: PageReportCapture = { origText: '', transText: '' };
+    if (pdfDoc) {
+      try {
+        const pg = await pdfDoc.getPage(page);
+        const vp0 = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: Math.min(2, 1100 / vp0.width) });
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const ctx = c.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+        out.orig = toJpeg(c);
+        const tc: any = await pg.getTextContent();
+        out.origText = (tc.items || []).map((x: any) => x.str).join(' ').replace(/\s+/g, ' ').slice(0, 8000);
+      } catch (e) { console.warn('[report] trang gốc', e); }
+    }
+    try {
+      if (translationPanelMode === 'layout') {
+        const img = document.querySelector(`img[alt="Bản dịch giữ định dạng trang ${page}"]`) as HTMLImageElement | null;
+        if (img && img.naturalWidth) {
+          const k = Math.min(1, 1100 / img.naturalWidth);
+          const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+          const ctx = c.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+          out.trans = toJpeg(c);
+        }
+      } else {
+        const el = document.querySelector('[data-report-target="translation"]') as HTMLElement | null;
+        if (el) {
+          const { toCanvas } = await import('html-to-image');
+          const c = await toCanvas(el, { backgroundColor: '#ffffff', pixelRatio: Math.min(1.5, 900 / Math.max(1, el.offsetWidth)) * (window.devicePixelRatio > 1 ? 1 : 1), cacheBust: false, skipFonts: true,
+            filter: (n: any) => !(n?.dataset && n.dataset.reportSkip === '1') });
+          out.trans = toJpeg(c);
+        }
+        out.transText = (translationPanelMode === 'summary' ? summaryText : translations[page]?.content || '').slice(0, 12000);
+      }
+    } catch (e) { console.warn('[report] bản dịch', e); }
+    return out;
+  }, [currentPage, pdfDoc, translationPanelMode, translations, summaryText]);
 
   const translateCurrentPage = useCallback(async (pageNumber?: number, force = false, engine?: TranslationEngine) => {
     const targetPage = pageNumber ?? currentPage;
@@ -6659,6 +6714,7 @@ export default function App() {
                   <div className={translationPanelMode === 'layout' ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
                     <React.Suspense fallback={<div className="flex-1 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải khung dịch giữ định dạng…</div>}>
                     <LayoutTranslatePanel
+                      onReportPage={user ? () => setReportPageOpen(true) : undefined}
                       key={layoutDocKey}
                       pdfDoc={pdfDoc}
                       numPages={numPages}
@@ -6847,6 +6903,7 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       className="markdown-body select-text pb-60 md:pb-0"
+                      data-report-target="translation"
                       style={{ 
                         fontSize: `${fontSize}px`,
                         fontFamily: fontFamily === 'Inter' ? 'var(--font-sans)' : 
@@ -6866,6 +6923,15 @@ export default function App() {
                           fontSize={fontSize}
                           fontFamily={fontFamily}
                         />
+                      {/* v12.18: báo lỗi trang — cuối bản dịch, không lẫn vào ảnh chụp */}
+                      {user && translations[currentPage]?.status === 'success' && !(activeTranslation && activeTranslation.page === currentPage) && (
+                        <div data-report-skip="1" className="not-prose mt-6 flex justify-end" style={{ fontSize: 11, lineHeight: 1 }}>
+                          <button type="button" onClick={() => setReportPageOpen(true)} title={`Bản dịch trang ${currentPage} chưa ổn? Gửi ảnh trang cho quản trị để sửa`}
+                            className="!min-h-0 inline-flex items-center gap-1 h-7 px-1.5 -mr-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                            <Flag className="w-3 h-3" />Báo lỗi trang này
+                          </button>
+                        </div>
+                      )}
 
                       {/* Mobile Navigation Buttons - Removed as redundant with floating bar */}
                     </motion.div>
@@ -6910,6 +6976,19 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <PageReportDialog
+        open={reportPageOpen}
+        page={currentPage}
+        totalPages={numPages}
+        mode={translationPanelMode as any}
+        docName={currentFileName || 'Tài liệu'}
+        engine={translationPanelMode === 'layout' ? 'layout' : String(selectedEngine)}
+        level={effectiveUserLevel}
+        collect={collectPageReport}
+        onClose={() => setReportPageOpen(false)}
+        showToast={showToast as any}
+      />
 
       {/* Auth Modal */}
       <AnimatePresence>

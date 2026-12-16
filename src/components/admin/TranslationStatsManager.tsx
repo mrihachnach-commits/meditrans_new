@@ -3,9 +3,10 @@
  * Số trang dịch theo loại, theo ngày, theo người dùng; tỉ lệ lỗi, thời gian, dịch lại; gợi ý cải thiện; xuất CSV.
  */
 import React from 'react';
-import { BarChart3, RefreshCw, Download, Loader2, Lightbulb, Search, ArrowDown, ArrowUp } from 'lucide-react';
+import { BarChart3, RefreshCw, Download, Loader2, Lightbulb, Search, ArrowDown, ArrowUp, Bug, Copy, ChevronDown, ChevronRight } from 'lucide-react';
 import { auth } from '../../firebase';
 import { readApiJson } from '../../lib/apiError';
+const cn = (...a: Array<string | false | null | undefined>) => a.filter(Boolean).join(' ');
 import type { Level1LimitsConfig } from '../../services/appSettings';
 import {
   STAT_KINDS, KIND_LABEL, ERR_LABEL, DEV_LABEL, aggregate, previousRange, toCsv,
@@ -147,6 +148,108 @@ function insights(cur: Agg, prev: Agg, phoneShare: number): Array<{ tone: 'warn'
   return out;
 }
 
+interface ErrGroup {
+  id: string; day: string; kind: StatKindKey; reason: string; status: number; msg: string; name: string; stack: string;
+  count: number; users: number; lastEmail: string; lastPages: number[]; lastAt: number | null;
+  dev: Record<string, number>; eng: Record<string, number>; lv: Record<string, number>; ver: Record<string, number>;
+}
+const fmtMap = (m: Record<string, number>, label?: Record<string, string>) =>
+  Object.entries(m || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${label?.[k] || k.replace(/_/g, '.')} ${v}`).join(', ');
+
+/** Văn bản gửi cho người sửa lỗi: không có key, token, email (đã xoá khi ghi) */
+function errorReport(errors: ErrGroup[], from: string, to: string): string {
+  const lines = [`# Nhật ký lỗi dịch MedTran — ${from} → ${to}`, `Tổng: ${errors.reduce((a, e) => a + e.count, 0)} lần lỗi, ${errors.length} nhóm lỗi.`, ''];
+  errors.slice(0, 40).forEach((e, i) => {
+    lines.push(`## ${i + 1}. ${KIND_LABEL[e.kind] || e.kind} · ${ERR_LABEL[e.reason] || e.reason}${e.status ? ` · mã ${e.status}` : ''} · ${e.count} lần · ${e.users} người · ngày ${e.day}`);
+    lines.push(`- Nội dung lỗi: ${e.msg}`);
+    if (e.name && e.name !== 'Error') lines.push(`- Loại lỗi: ${e.name}`);
+    if (e.stack) lines.push(`- Vị trí trong mã: ${e.stack}`);
+    if (e.lastPages?.length) lines.push(`- Trang gặp lỗi (mẫu): ${e.lastPages.join(', ')}`);
+    const eng = fmtMap(e.eng); if (eng) lines.push(`- Cách gọi AI: ${eng}`);
+    const lv = fmtMap(e.lv); if (lv) lines.push(`- Level: ${lv}`);
+    const dev = fmtMap(e.dev, DEV_LABEL); if (dev) lines.push(`- Thiết bị: ${dev}`);
+    const ver = fmtMap(e.ver); if (ver) lines.push(`- Phiên bản: ${ver}`);
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+function ErrorLog({ errors, loading, from, to, showToast }: { errors: ErrGroup[]; loading: boolean; from: string; to: string; showToast: Props['showToast'] }) {
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [kind, setKind] = React.useState<'all' | StatKindKey>('all');
+  const list = kind === 'all' ? errors : errors.filter(e => e.kind === kind);
+  const total = list.reduce((a, e) => a + e.count, 0);
+  const copy = async () => {
+    const text = errorReport(list, from, to);
+    try { await navigator.clipboard.writeText(text); showToast('Đã chép báo cáo lỗi — dán vào tin nhắn gửi người sửa lỗi.', 'success'); }
+    catch {
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('Đã chép báo cáo lỗi.', 'success'); } catch { showToast('Không chép được, hãy dùng "Tải tệp".', 'error'); }
+      ta.remove();
+    }
+  };
+  const download = () => {
+    const blob = new Blob([errorReport(list, from, to)], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `nhat-ky-loi-${from}-${to}.md`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl">
+      <div className="flex flex-wrap items-center gap-2 p-4 pb-3">
+        <h4 className="text-sm font-semibold text-slate-800 mr-auto inline-flex items-center gap-2"><Bug className="w-4 h-4 text-rose-500" />Nhật ký lỗi <span className="font-normal text-slate-400">({total.toLocaleString('vi-VN')} lần, {list.length} nhóm)</span></h4>
+        <select value={kind} onChange={e => setKind(e.target.value as any)} className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700">
+          <option value="all">Mọi loại dịch</option>
+          {STAT_KINDS.map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
+        <button type="button" onClick={copy} disabled={!list.length} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium disabled:opacity-40"><Copy className="w-3.5 h-3.5" />Chép báo cáo để gửi</button>
+        <button type="button" onClick={download} disabled={!list.length} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 disabled:opacity-40"><Download className="w-3.5 h-3.5" />Tải tệp</button>
+      </div>
+      <p className="px-4 -mt-1 pb-3 text-[11px] text-slate-400">Lỗi giống nhau được gom thành 1 nhóm. Nội dung đã tự xoá API key, token, email. Ghi từ bản v12.17.</p>
+      {loading && !errors.length ? <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-300" /></div>
+        : !list.length ? <p className="px-4 pb-5 text-xs text-slate-400">Không có lỗi nào trong khoảng này.</p>
+        : (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {list.slice(0, 200).map(e => {
+            const isOpen = open === e.id;
+            return (
+              <li key={e.id} className="px-4 py-3">
+                <button type="button" onClick={() => setOpen(isOpen ? null : e.id)} className="w-full text-left flex items-start gap-3">
+                  {isOpen ? <ChevronDown className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 mt-0.5 text-slate-400 shrink-0" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded bg-slate-100 text-slate-700"><i className="w-2 h-2 rounded-sm" style={{ background: KIND_COLOR[e.kind] || '#94a3b8' }} />{KIND_LABEL[e.kind] || e.kind}</span>
+                      <span className="px-1.5 h-5 inline-flex items-center rounded bg-rose-50 text-rose-700">{ERR_LABEL[e.reason] || e.reason}</span>
+                      {e.status ? <span className="px-1.5 h-5 inline-flex items-center rounded bg-slate-100 text-slate-600 font-mono">{e.status}</span> : null}
+                      <span className="text-slate-400">{shortDay(e.day)}</span>
+                    </div>
+                    <p className={cn('mt-1 text-xs text-slate-700 font-mono break-words', !isOpen && 'line-clamp-2')}>{e.msg}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-sm font-semibold text-slate-900 tabular-nums">{e.count.toLocaleString('vi-VN')}</p>
+                    <p className="text-[11px] text-slate-400 whitespace-nowrap">{e.users} người</p>
+                  </div>
+                </button>
+                {isOpen && (
+                  <dl className="mt-2 ml-7 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    {e.name && <><dt className="text-slate-400">Loại lỗi</dt><dd className="font-mono">{e.name}</dd></>}
+                    {e.stack && <><dt className="text-slate-400">Vị trí mã</dt><dd className="font-mono break-all">{e.stack}</dd></>}
+                    {e.lastPages?.length ? <><dt className="text-slate-400">Trang (mẫu)</dt><dd>{e.lastPages.join(', ')}</dd></> : null}
+                    {fmtMap(e.eng) && <><dt className="text-slate-400">Cách gọi AI</dt><dd>{fmtMap(e.eng)}</dd></>}
+                    {fmtMap(e.lv) && <><dt className="text-slate-400">Level</dt><dd>{fmtMap(e.lv)}</dd></>}
+                    {fmtMap(e.dev, DEV_LABEL) && <><dt className="text-slate-400">Thiết bị</dt><dd>{fmtMap(e.dev, DEV_LABEL)}</dd></>}
+                    {fmtMap(e.ver) && <><dt className="text-slate-400">Phiên bản</dt><dd>{fmtMap(e.ver)}</dd></>}
+                    {e.lastEmail && <><dt className="text-slate-400">Gần nhất</dt><dd>{e.lastEmail}{e.lastAt ? ` · ${new Date(e.lastAt).toLocaleString('vi-VN')}` : ''}</dd></>}
+                  </dl>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 type SortKey = 'total' | StatKindKey | 'fail' | 'activeDays' | 'lastDay' | 'limitDays';
 
 export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limits }) => {
@@ -160,6 +263,7 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
   const [q, setQ] = React.useState('');
   const [sort, setSort] = React.useState<SortKey>('total');
   const [levelFilter, setLevelFilter] = React.useState<'all' | '1' | 'paid'>('all');
+  const [errors, setErrors] = React.useState<ErrGroup[]>([]);
 
   const load = React.useCallback(async () => {
     if (range.from > range.to) { setError('Ngày bắt đầu phải trước ngày kết thúc.'); return; }
@@ -170,6 +274,9 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
       const r = await fetch(`/api/admin/stats?from=${prevR.from}&to=${range.to}`, { headers: { Authorization: `Bearer ${token}` } });
       const j = await readApiJson(r);
       setData({ stats: j.stats || [], users: j.users || [], from: range.from, to: range.to });
+      // nhật ký lỗi chi tiết (không chặn phần thống kê nếu lỗi)
+      fetch(`/api/admin/stats?errors=1&from=${range.from}&to=${range.to}`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(x => x.ok ? x.json() : { errors: [] }).then(x => setErrors(x.errors || [])).catch(() => setErrors([]));
     } catch (e: any) {
       setError(e?.message || 'Không tải được thống kê.');
     } finally { setLoading(false); }
@@ -288,7 +395,7 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
           <h4 className="text-sm font-semibold text-slate-800 mb-3">Theo loại dịch</h4>
           <table className="w-full text-xs">
             <thead className="text-[11px] text-slate-500">
-              <tr><th className="text-left font-medium pb-2">Loại</th><th className="text-right font-medium pb-2">Trang</th><th className="pb-2 w-[28%]"></th><th className="text-right font-medium pb-2">Lỗi</th><th className="text-right font-medium pb-2">Dịch lại</th><th className="text-right font-medium pb-2">TB/trang</th></tr>
+              <tr><th className="text-left font-medium pb-2">Loại</th><th className="text-right font-medium pb-2">Trang</th><th className="pb-2 w-[28%]"></th><th className="text-right font-medium pb-2">Lỗi</th><th className="text-right font-medium pb-2 whitespace-nowrap pl-2">Dịch lại</th><th className="text-right font-medium pb-2 whitespace-nowrap pl-2">TB/trang</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {STAT_KINDS.map(k => {
@@ -341,6 +448,8 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
           ) : <p className="text-xs text-slate-400">Chưa đủ dữ liệu để gợi ý. Gợi ý xuất hiện khi có lỗi, dịch lại nhiều, người dùng Level 1 chạm hạn mức…</p>}
         </section>
       </div>
+
+      <ErrorLog errors={errors} loading={loading} from={range.from} to={range.to} showToast={showToast} />
 
       {/* Theo người dùng */}
       <section className="bg-white border border-slate-200 rounded-2xl">

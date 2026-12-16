@@ -5,7 +5,7 @@
  * - Cuộc trò chuyện nhận tin + bật/tắt từng loại: Firestore notifyConfig/main (chỉ máy chủ đọc/ghi; quy tắc chặn trình duyệt).
  * - Mọi lỗi gửi Telegram đều nuốt (không làm hỏng việc chính như đăng ký, gửi liên hệ…), chờ tối đa 5 giây.
  */
-export type NotifyEvent = "signup" | "upgrade" | "contact" | "feedback" | "daily";
+export type NotifyEvent = "signup" | "upgrade" | "contact" | "feedback" | "daily" | "pagereport";
 export interface NotifyConfig {
   chatId: string;
   chatTitle: string;
@@ -16,7 +16,7 @@ export interface NotifyConfig {
   approverIds: string[];
   webhook: boolean;
 }
-export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = { signup: true, upgrade: true, contact: true, feedback: true, daily: true };
+export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = { signup: true, upgrade: true, contact: true, feedback: true, daily: true, pagereport: true };
 export const APP_URL = (process.env.APP_BASE_URL || "https://www.medtran.top").replace(/\/+$/, "");
 
 const token = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -146,3 +146,31 @@ export async function botInfo(): Promise<{ username: string; name: string } | nu
 export const vnTime = (d: Date = new Date()) =>
   d.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
 export const vnd = (n: number) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;
+
+/* ---------- v12.18: gửi ảnh (báo lỗi trang) ---------- */
+/** Gửi 1–10 ảnh JPEG (Buffer) thành 1 album, chú thích HTML ở ảnh đầu. Không bao giờ ném lỗi; trả true nếu gửi được. */
+export async function notifyPhotos(db: any, event: NotifyEvent, photos: Buffer[], captionHtml: string, buttons: TgButton[] = []): Promise<boolean> {
+  try {
+    if (!telegramTokenSet() || !photos.length) return false;
+    const cfg = await loadNotifyConfig(db);
+    if (!cfg.chatId || !cfg.events[event]) return false;
+    const t = token();
+    const fd = new FormData();
+    fd.append("chat_id", cfg.chatId);
+    const media = photos.slice(0, 10).map((_, i) => ({ type: "photo", media: `attach://p${i}`, ...(i === 0 ? { caption: captionHtml.slice(0, 1000), parse_mode: "HTML" } : {}) }));
+    fd.append("media", JSON.stringify(media));
+    photos.slice(0, 10).forEach((b, i) => fd.append(`p${i}`, new Blob([new Uint8Array(b)], { type: "image/jpeg" }), `p${i}.jpg`));
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${t}/sendMediaGroup`, { method: "POST", body: fd, signal: ctl.signal });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.ok) throw new Error(String(j?.description || `Telegram HTTP ${r.status}`));
+    } finally { clearTimeout(timer); }
+    if (buttons.length) await sendTo(cfg.chatId, captionHtml.split("\n")[0] || "Báo lỗi trang", buttons).catch(() => undefined);
+    return true;
+  } catch (e: any) {
+    console.warn(`[notify:${event}:photos]`, hideToken(String(e?.message || e)));
+    return false;
+  }
+}

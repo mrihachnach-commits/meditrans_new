@@ -16,6 +16,7 @@ const EVENTS: Array<[string, string, string]> = [
   ['upgrade', 'Yêu cầu nâng hạng', 'Người dùng báo đã chuyển khoản; kết quả duyệt / từ chối'],
   ['contact', 'Tin nhắn Liên hệ', 'Tin gửi từ trang Liên hệ'],
   ['feedback', 'Góp ý', 'Góp ý viết tay và câu trả lời trợ lý bị chấm "Chưa đúng"'],
+  ['pagereport', 'Báo lỗi trang', 'Người dùng bấm "Báo lỗi trang": ảnh trang gốc + bản dịch'],
   ['daily', 'Tổng kết cuối ngày', 'Khoảng 21:00 mỗi ngày (cần CRON_SECRET)'],
 ];
 

@@ -98,7 +98,9 @@ Bản dịch hiện ngay khi AI trả về, ngay cạnh trang gốc. Số liệu
 
 ![Bảng TI-RADS trong bản dịch được dựng lại thành bảng tiếng Việt](/huong-dan/anh/09b-bang-trang-2.webp?v=12165 "Bảng trong tài liệu gốc được dịch thành bảng thật, dễ sao chép.")
 
-Dùng nút **A− / A+** để đổi cỡ chữ bản dịch. Bấm **Tải Word** để tải toàn bộ bản dịch dạng `.docx`, giữ tiêu đề, danh sách và bảng.
+Bấm nút **Aa** để đổi phông và cỡ chữ bản dịch. Bấm **Tải Word** để tải toàn bộ bản dịch dạng `.docx`, giữ tiêu đề, danh sách và bảng.
+
+**Thấy trang dịch chưa ổn?** Ở cuối bản dịch của mỗi trang (cả Dịch thường và Giữ định dạng) có nút **Báo lỗi trang**. Chọn loại lỗi (sai nghĩa, thiếu chữ, vỡ bố cục, sai thuật ngữ…), ghi thêm vài chữ nếu muốn, rồi bấm **Gửi báo lỗi**. MedTran gửi ảnh trang gốc và ảnh bản dịch cho quản trị để sửa. Chỉ gửi trang **không có thông tin nhận dạng người bệnh**.
 
 ## 7. Dịch giữ định dạng và xuất PDF
 

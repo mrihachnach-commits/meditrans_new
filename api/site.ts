@@ -100,6 +100,10 @@ export default async function handler(req: any, res: any) {
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
   }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "pagereport") {
+    const { pageReportSubmitHandler } = await import("../lib/reports/pageReports.js"); // v12.18: báo lỗi trang
+    return pageReportSubmitHandler(req, res);
+  }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "stats") {
     const { statsRecordHandler } = await import("../lib/stats/translationStats.js"); // v12.15: thống kê dịch
     return statsRecordHandler(req, res);

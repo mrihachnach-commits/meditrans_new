@@ -1,7 +1,7 @@
 {
   "name": "medtran",
   "private": true,
-  "version": "12.16.4",
+  "version": "12.18.1",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -31,9 +31,11 @@
     "clsx": "^2.1.1",
     "docx": "^9.6.1",
     "express": "^4.21.2",
+    "fflate": "^0.8.4",
     "file-saver": "^2.0.5",
     "firebase": "^13.5.0",
     "firebase-admin": "^13.10.0",
+    "html-to-image": "^1.11.13",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "pdf-lib": "^1.17.1",
