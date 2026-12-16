@@ -27,6 +27,7 @@ const ALLOWED_MODELS = new Set([
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
   "claude-haiku-5-5", // Coarena
+  "qwen/qwen3.5-9b", // v12.21.2: OpenRouter (dịch)
   "gemini-3-8-flash", "deepseek-v4-1-flash-1017", "kimi-k2-5", "qwen3-8-2-4t-a95b", "glm-5-3-flash", // Coarena
   ...String(process.env.SYSTEM_AI_ALLOWED_MODELS || "")
     .split(",")
@@ -283,6 +284,8 @@ export default async function handler(req: any, res: any) {
       ...rest, model: m,
       ...(reasoning ? { max_completion_tokens: cappedMaxTokens } : { temperature: safeTemperature, max_tokens: cappedMaxTokens }),
       ...(reasoning && (requestPayload as any).reasoning_effort ? { reasoning_effort: (requestPayload as any).reasoning_effort } : {}),
+      // v12.21.2: key Google Gemini — giữ "suy nghĩ" ở mức thấp nhất cho nhanh như dịch bằng key Gemini thường
+      ...(prov === 'gemini' && /^gemini-3/.test(m) ? { reasoning_effort: 'minimal' } : prov === 'gemini' && /^gemini-2\.5-flash(?!-lite)/.test(m) ? { reasoning_effort: 'none' } : {}),
     };
   };
   const providerHeadersFor = (base: string): Record<string, string> => {

@@ -4,6 +4,9 @@ import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
+// v12.21.1: người dùng chọn được model Gemini (Cấu hình Proxy Engine); máy chủ chỉ nhận các model trong danh sách
+// (giữ đồng bộ với GEMINI_KEY_MODELS trong src/services/geminiService.ts)
+const GEMINI_ALLOWED = new Set(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"]);
 const MAX_TEXT_CHARS = 1_000_000;
 const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
@@ -155,7 +158,8 @@ export default async function handler(req: any, res: any) {
     },
   });
 
-  const requestedModel = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : GEMINI_MODEL;
+  const askedModel = typeof body?.model === "string" ? body.model.trim() : "";
+  const requestedModel = GEMINI_ALLOWED.has(askedModel) ? askedModel : GEMINI_MODEL;
   const isThinkingSupported = (
     requestedModel.includes("hydrogen") ||
     requestedModel.includes("neon") ||

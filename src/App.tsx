@@ -8393,7 +8393,7 @@ export default function App() {
                                 </label>
                               ) : (
                                 <p className="text-[10px] text-slate-500 self-end pb-1.5 leading-snug">
-                                  {newKey.provider === 'gemini' ? 'Key Google AI Studio (AIza…), chạy Gemini miễn phí.' : <>Gọi tới <span className="font-mono">{AI_PROVIDERS.find(p => p.id === newKey.provider)?.baseUrl}</span>. Model Tự động: <span className="font-mono">{AUTO_MODELS[newKey.provider]?.normal || '—'}</span>.</>}
+                                  {newKey.provider === 'gemini' ? <>Key Google AI Studio (AIza…). Model Tự động: <span className="font-mono">gemini-3.1-flash-lite</span>, đổi được trong Cấu hình Proxy Engine.</> : <>Gọi tới <span className="font-mono">{AI_PROVIDERS.find(p => p.id === newKey.provider)?.baseUrl}</span>. Model Tự động: <span className="font-mono">{AUTO_MODELS[newKey.provider]?.normal || '—'}</span>.</>}
                                 </p>
                               )}
                             </div>
@@ -8693,13 +8693,13 @@ export default function App() {
               <div className="p-6 space-y-5 overflow-y-auto no-scrollbar">
                 {/* v12.21: bỏ "API Base URL" chung — mỗi key chạy theo nhà cung cấp chọn khi thêm key (Kho API Key) */}
                 <div className="rounded-xl bg-sky-50 border border-sky-100 px-3.5 py-3 text-[11px] text-sky-900 leading-relaxed">
-                  Mỗi key tự gọi đúng nhà cung cấp đã chọn khi thêm key (Kho API Key → Thêm key → Nhà cung cấp). Để model ở <b>Tự động</b>, MedTran chọn model hợp với nhà cung cấp của từng key; chọn model cụ thể thì tên model được đổi cho đúng nhà cung cấp (VD key OpenAI không có Gemini → dùng GPT).
+                  Mỗi key tự gọi đúng nhà cung cấp đã chọn khi thêm key (Kho API Key → Thêm key → Nhà cung cấp), kể cả key <b>Google Gemini</b> (AIza…). Để model ở <b>Tự động</b>, MedTran chọn model hợp với nhà cung cấp của từng key; chọn model cụ thể thì tên model được đổi cho đúng nhà cung cấp (VD key OpenAI không có Gemini → dùng GPT; key Google Gemini chỉ chạy model Gemini, chọn GPT thì key Gemini dùng Tự động).
                   <details className="mt-1.5">
                     <summary className="cursor-pointer font-semibold">Model Tự động theo nhà cung cấp</summary>
                     <ul className="mt-2 space-y-1.5">
                       {Object.entries(AUTO_MODELS).map(([id, m]) => (
                         <li key={id} className="leading-snug">
-                          <b>{AI_PROVIDERS.find(p => p.id === id)?.name || id}:</b>{' '}
+                          <b>{id === 'gemini' ? 'Google Gemini (key AIza…)' : (AI_PROVIDERS.find(p => p.id === id)?.name || id)}:</b>{' '}
                           <span className="font-mono text-[10px] break-all">thường {m.normal} · chuyên sâu {m.deep} · giữ định dạng {m.layout} · OCR {m.ocr}</span>
                         </li>
                       ))}
@@ -8743,11 +8743,13 @@ export default function App() {
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
                       <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
                       <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                      <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                       <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="qwen/qwen3.5-9b">qwen/qwen3.5-9b</option>
                     </select>
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Dành cho chế độ dịch Cơ bản / tự động dịch. Tự động: ShopAIKey & OpenAI gpt-4.1-mini, OpenRouter openai/gpt-4.1-mini, Coarena gemini-3-8-flash.
+                    Dành cho chế độ dịch Cơ bản / tự động dịch. Tự động: Google Gemini gemini-3.1-flash-lite, ShopAIKey & OpenAI gpt-4.1-mini, OpenRouter openai/gpt-4.1-mini, Coarena gemini-3-8-flash. Key Gemini miễn phí: model "preview" / 2.5-flash có hạn mức miễn phí thấp hơn, dễ gặp 429.
                   </p>
                 </div>
 
@@ -8785,12 +8787,14 @@ export default function App() {
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (khuyên dùng)</option>
                       <option value="gpt-6-luna">gpt-6-luna (tắt suy nghĩ)</option>
                       <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                      <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                       <option value="gpt-4.1-mini">gpt-4.1-mini</option>
                       <option value="gpt-4.1">gpt-4.1</option>
+                      <option value="qwen/qwen3.5-9b">qwen/qwen3.5-9b</option>
                     </select>
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Dành riêng cho nút &quot;Dịch Chuyên Sâu&quot;. Tự động: ShopAIKey gemini-3.1-flash-lite, OpenAI gpt-4.1 (OpenAI không có Gemini).
+                    Dành riêng cho nút &quot;Dịch Chuyên Sâu&quot;. Tự động: Google Gemini &amp; ShopAIKey gemini-3.1-flash-lite, OpenAI gpt-4.1 (OpenAI không có Gemini).
                   </p>
                 </div>
 
@@ -8828,9 +8832,10 @@ export default function App() {
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
                       <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
                       <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                      <option value="qwen/qwen3.5-9b">qwen/qwen3.5-9b</option>
                     </select>
                   </div>
-                  <p className="text-[10px] text-slate-400 leading-tight">Dịch các khối chữ của trang PDF có lớp chữ (tab &quot;Giữ định dạng&quot;). Tự động: ShopAIKey &amp; OpenAI gpt-4.1-nano, OpenRouter openai/gpt-4.1-nano, Coarena gemini-3-8-flash. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
+                  <p className="text-[10px] text-slate-400 leading-tight">Dịch các khối chữ của trang PDF có lớp chữ (tab &quot;Giữ định dạng&quot;). Tự động: Google Gemini gemini-3.1-flash-lite, ShopAIKey &amp; OpenAI gpt-4.1-nano, OpenRouter openai/gpt-4.1-nano, Coarena gemini-3-8-flash. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
                 </div>
                 {/* 4. Model Proxy cho OCR giữ định dạng — v12.21: ô nhập + ô chọn như mục 1, 2; trống = Tự động */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
@@ -8868,7 +8873,7 @@ export default function App() {
                       <option value="gpt-6-luna">gpt-6-luna</option>
                     </select>
                   </div>
-                  <p className="text-[10px] text-slate-400 leading-tight">Đọc trang scan / chữ trong hình kèm toạ độ khung chữ. Tự động: ShopAIKey gemini-3.1-flash-lite (toạ độ chính xác nhất), OpenAI gpt-4.1-mini (OpenAI không có Gemini), OpenRouter google/gemini-2.5-flash-lite. DeepSeek không đọc được ảnh. Model có suy nghĩ được tự tắt suy nghĩ.</p>
+                  <p className="text-[10px] text-slate-400 leading-tight">Đọc trang scan / chữ trong hình kèm toạ độ khung chữ. Tự động: Google Gemini &amp; ShopAIKey gemini-3.1-flash-lite (toạ độ chính xác nhất), OpenAI gpt-4.1-mini (OpenAI không có Gemini), OpenRouter google/gemini-2.5-flash-lite. DeepSeek không đọc được ảnh. Model có suy nghĩ được tự tắt suy nghĩ.</p>
                 </div>
 
                 {/* 4. Số luồng đồng thời (Proxy Engine / key hệ thống) */}

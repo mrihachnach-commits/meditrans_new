@@ -2,7 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { isSafeBaseUrlResolved } from "../../api/_safeUrl.js";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
-import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS, providerOfKey, modelForProvider, isOpenAIReasoningModel } from "../../api/_providers.js";
+import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS, providerOfKey, modelForProvider, isOpenAIReasoningModel, isGoogleKeyValue } from "../../api/_providers.js";
 import { redactKeys } from "../../src/utils/redactKeys.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { assertPerm } from "./perms.js";
@@ -58,6 +58,7 @@ const PROVIDERS = new Set([...Object.keys(SERVER_PROVIDER_PRESETS), "custom"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 const TEST_MODEL: Record<string, string> = {
+  gemini: "gemini-3.1-flash-lite",
   openrouter: "openai/gpt-4.1-mini",
   coarena: "gemini-3-8-flash",
   groq: "llama-3.1-8b-instant",
@@ -74,8 +75,9 @@ const toPublic = (id: string, d: any) => ({
   id,
   name: String(d?.name || "Key hệ thống"),
   engine: String(d?.engine || "shopaikey"),
-  provider: String(d?.provider || ""),
-  baseUrl: String(d?.baseUrl || ""),
+  // v12.21.2: key Google (AIza…) luôn là Google Gemini (key cũ lỡ lưu OpenAI cũng hiện đúng và chạy đúng)
+  provider: isGoogleKeyValue(d?.value) ? "gemini" : String(d?.provider || ""),
+  baseUrl: isGoogleKeyValue(d?.value) ? "" : String(d?.baseUrl || ""),
   isActive: d?.isActive === true,
   status: d?.status === "error" ? "error" : "active",
   latencyMs: typeof d?.latencyMs === "number" ? d.latencyMs : null,
@@ -115,7 +117,7 @@ export default async function handler(req: CustomRequest, res: any) {
     if (action === "add") {
       const value = cleanStr(body.value, 4096);
       if (!value || /\s/.test(value)) return res.status(400).json({ error: "Giá trị key không hợp lệ." });
-      const provider = PROVIDERS.has(String(body.provider)) ? String(body.provider) : "shopaikey";
+      const provider = isGoogleKeyValue(body.value) ? "gemini" : PROVIDERS.has(String(body.provider)) ? String(body.provider) : "shopaikey";
       const baseUrl = cleanStr(body.baseUrl, 512).replace(/\/+$/, "");
       if (!(await validBaseUrl(baseUrl))) return res.status(400).json({ error: "Base URL phải là địa chỉ https công khai hợp lệ (không dùng localhost, IP nội bộ hay cổng lạ)." });
       if (provider === "custom" && !baseUrl) return res.status(400).json({ error: "Nhà cung cấp tuỳ chỉnh cần Base URL." });

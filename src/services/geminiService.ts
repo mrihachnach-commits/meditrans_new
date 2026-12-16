@@ -185,6 +185,7 @@ const KEY_ENDPOINTS = new Map<string, { baseUrl: string; provider: string }>();
 /** v12.21: model "Tự động" theo nhà cung cấp của key và theo chức năng. OpenAI không có Gemini → dùng GPT. */
 export type ProxyTask = 'normal' | 'deep' | 'layout' | 'ocr';
 export const AUTO_MODELS: Record<string, Record<ProxyTask, string>> = {
+  gemini: { normal: 'gemini-3.1-flash-lite', deep: 'gemini-3.1-flash-lite', layout: 'gemini-3.1-flash-lite', ocr: 'gemini-3.1-flash-lite' },
   shopaikey: { normal: 'gpt-4.1-mini', deep: 'gemini-3.1-flash-lite', layout: 'gpt-4.1-nano', ocr: 'gemini-3.1-flash-lite' },
   openai: { normal: 'gpt-4.1-mini', deep: 'gpt-4.1', layout: 'gpt-4.1-nano', ocr: 'gpt-4.1-mini' },
   openrouter: { normal: 'openai/gpt-4.1-mini', deep: 'google/gemini-2.5-flash', layout: 'openai/gpt-4.1-nano', ocr: 'google/gemini-2.5-flash-lite' },
@@ -194,11 +195,14 @@ export const AUTO_MODELS: Record<string, Record<ProxyTask, string>> = {
   together: { normal: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', deep: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', layout: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', ocr: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
 };
 /** Model người dùng tự chọn → tên đúng với nhà cung cấp của key (cùng quy tắc với máy chủ api/_providers.ts). */
+/** v12.21.1: model Gemini máy chủ cho phép với key Google (api/ai/gemini.ts có cùng danh sách). */
+export const GEMINI_KEY_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
 export function modelForProviderClient(provider: string, model: string): string {
   const m = String(model || '').trim();
   const bare = m.split('/').pop() || m;
   const native = /^(gpt-|o\d|chatgpt-)/i.test(bare);
   switch (provider) {
+    case 'gemini': return GEMINI_KEY_MODELS.includes(bare) ? bare : AUTO_MODELS.gemini.normal; // model không phải Gemini → Tự động
     case 'openai': return native ? bare : (/nano|lite/i.test(bare) ? 'gpt-4.1-nano' : 'gpt-4.1-mini');
     case 'openrouter':
       if (m.includes('/')) return m;
@@ -212,6 +216,39 @@ export function modelForProviderClient(provider: string, model: string): string 
     default: return m;
   }
 }
+/**
+ * v12.21.2: một số model (Qwen3/3.5, DeepSeek-R1…) trả phần "suy nghĩ" ngay trong nội dung dạng <think>…</think>.
+ * Bộ lọc giữ trạng thái giữa các mảnh stream (thẻ có thể bị cắt ngang giữa hai mảnh).
+ */
+export function makeThinkFilter(): (chunk: string, final?: boolean) => string {
+  let inThink = false;
+  let carry = '';
+  const OPEN = '<think>', CLOSE = '</think>';
+  return (chunk: string, final = false) => {
+    let s = carry + (chunk || '');
+    carry = '';
+    let out = '';
+    while (s) {
+      const tag = inThink ? CLOSE : OPEN;
+      const i = s.indexOf(tag);
+      if (i >= 0) {
+        if (!inThink) out += s.slice(0, i);
+        s = s.slice(i + tag.length);
+        inThink = !inThink;
+        continue;
+      }
+      // giữ lại phần cuối có thể là đầu của thẻ bị cắt
+      let keep = 0;
+      if (!final) for (let k = Math.min(tag.length - 1, s.length); k > 0; k--) if (tag.startsWith(s.slice(-k))) { keep = k; break; }
+      if (!inThink) out += s.slice(0, s.length - keep);
+      carry = keep ? s.slice(-keep) : '';
+      s = '';
+    }
+    return out;
+  };
+}
+export const stripThink = (t: string) => makeThinkFilter()(String(t || ''), true).replace(/^\s+/, '');
+
 /** Đăng ký tạm một key chưa lưu (nút "Dịch thử 1 đoạn" khi thêm key) để gọi đúng nhà cung cấp đã chọn. */
 export function setTempKeyEndpoint(value: string, provider: string, baseUrl?: string) {
   const v = String(value || '').trim();
@@ -651,7 +688,7 @@ export class GeminiService implements TranslationService {
   /** Model chọn được cho dịch giữ định dạng / OCR (phải nằm trong danh sách cho phép của api/ai/chat.ts). */
   /** v10.8: model mặc định của dịch giữ định dạng (người dùng nhập được model khác trong Cài đặt). */
   public static readonly PROXY_LAYOUT_MODEL = 'gpt-4.1-nano';
-  public static readonly PROXY_MODEL_CHOICES = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-6-luna', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gpt-4o-mini', 'gpt-4.1', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash-lite', 'anthropic/claude-sonnet-4.5', 'claude-sonnet-5-5', 'gemini-3-8-flash', 'deepseek-v4-1-flash-1017', 'kimi-k2-5', 'deepseek-chat', 'llama-3.3-70b-versatile'];
+  public static readonly PROXY_MODEL_CHOICES = ['gpt-4.1-nano', 'gpt-4.1-mini', 'gpt-6-luna', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gpt-4o-mini', 'gpt-4.1', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash-lite', 'anthropic/claude-sonnet-4.5', 'claude-sonnet-5-5', 'gemini-3-8-flash', 'deepseek-v4-1-flash-1017', 'kimi-k2-5', 'deepseek-chat', 'llama-3.3-70b-versatile', 'qwen/qwen3.5-9b'];
   public static currentOcrModel(): string {
     const v = (typeof window !== 'undefined' ? localStorage.getItem('mediTrans_proxyModelOcr') : null)?.trim() || '';
     return /^[\w.\-:/]{2,80}$/.test(v) ? v : GeminiService.PROXY_OCR_MODEL; // v11.1: tự nhập tên model
@@ -699,8 +736,16 @@ export class GeminiService implements TranslationService {
 
   public static readonly GEMINI_FREE_MODEL = 'gemini-3.1-flash-lite';
 
-  public mapModelForGoogle(_modelName?: string): string {
-    return GeminiService.GEMINI_FREE_MODEL;
+  public mapModelForGoogle(modelName?: string): string {
+    return modelForProviderClient('gemini', this.mapModelForOpenAI(modelName || this.modelName, 'gemini'));
+  }
+  /** v12.21.1: model cho key Google Gemini theo chức năng — dùng 4 ô model trong Cấu hình Proxy Engine (trống = Tự động). */
+  private geminiModelFor(kind?: string): string {
+    const code = kind === 'ocr' ? GeminiService.OCR_MODEL
+      : kind === 'giu-dinh-dang' ? GeminiService.LAYOUT_MODEL
+      : (kind === 'dich-thuong' && GeminiService.isDeepEngine(this.modelName)) ? this.modelName
+      : '';
+    return modelForProviderClient('gemini', this.mapModelForOpenAI(code, 'gemini'));
   }
 
   /* ---------------- Key Google Gemini Free: chạy server-side qua Gemini 3.1 Flash-Lite ---------------- */
@@ -708,8 +753,8 @@ export class GeminiService implements TranslationService {
   private static deadKeys = new Map<string, number>();
 
   /** Model sẽ dùng cho key Google Gemini miễn phí: luôn dùng Gemini 3.1 Flash-Lite qua máy chủ. */
-  public googleModel(_key: string, _requested?: string): string {
-    return GeminiService.GEMINI_FREE_MODEL;
+  public googleModel(_key: string, requested?: string): string {
+    return this.mapModelForGoogle(requested);
   }
 
   /** Phân loại lỗi Google: model không dùng được / key hỏng / hết hạn mức / khác. */
@@ -766,13 +811,14 @@ export class GeminiService implements TranslationService {
       throw new Error("Vui lòng đăng nhập để sử dụng key Google Gemini.");
     }
     const token = await currentUser.getIdToken();
+    const gModel = this.geminiModelFor(opts.kind);
     const t0 = Date.now();
     const rec = (status: number | string, extra: Partial<{ finish: string }> = {}) =>
       recordAiCall({
         t: t0,
         page: pageOfSignal(signal),
         kind: opts.kind || 'dich-thuong',
-        model: GeminiService.GEMINI_FREE_MODEL,
+        model: gModel,
         status,
         ms: Date.now() - t0,
         ...extra,
@@ -792,7 +838,7 @@ export class GeminiService implements TranslationService {
           systemInstruction: opts.systemInstruction,
           imageBase64: opts.imageBase64,
           thinkingLevel: opts.thinkingLevel || 'LOW',
-          model: GeminiService.GEMINI_FREE_MODEL,
+          model: gModel,
           stream: true,
         }),
         signal,
@@ -867,13 +913,14 @@ export class GeminiService implements TranslationService {
       throw new Error("Vui lòng đăng nhập để sử dụng key Google Gemini.");
     }
     const token = await currentUser.getIdToken();
+    const gModel = this.geminiModelFor(opts.kind);
     const t0 = Date.now();
     const rec = (status: number | string, extra: Partial<{ finish: string }> = {}) =>
       recordAiCall({
         t: t0,
         page: pageOfSignal(signal),
         kind: opts.kind || 'dich-thuong',
-        model: GeminiService.GEMINI_FREE_MODEL,
+        model: gModel,
         status,
         ms: Date.now() - t0,
         ...extra,
@@ -895,7 +942,7 @@ export class GeminiService implements TranslationService {
           thinkingLevel: opts.thinkingLevel || 'LOW',
           responseMimeType: opts.responseMimeType,
           responseSchema: opts.responseSchema,
-          model: GeminiService.GEMINI_FREE_MODEL,
+          model: gModel,
           stream: false,
         }),
         signal,
@@ -1041,13 +1088,14 @@ export class GeminiService implements TranslationService {
       if (response.status === 400 && GeminiService.negotiateReasoning(mappedModel, body.reasoning_effort, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (400): đổi mức suy nghĩ`);
         if (GeminiService.noteProxyModelError(mappedModel, response.status, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (${response.status}): ${errText.slice(0, 200)}`);
       gateOnHttpError(sentEpoch, response, errText);
-      throw new Error(`${providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
+      throw new Error(`${isSystemProxy ? 'Key hệ thống' : providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
     }
     streamOk = true;
 
     if (!response.body) {
       throw new Error("Response body is empty");
     }
+    const thinkF = makeThinkFilter();
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder("utf-8");
@@ -1073,7 +1121,7 @@ export class GeminiService implements TranslationService {
           try {
             const parsed = JSON.parse(jsonStr);
             note(parsed);
-            const content = parsed.choices?.[0]?.delta?.content || parsed.choices?.[0]?.message?.content;
+            const content = thinkF(parsed.choices?.[0]?.delta?.content || parsed.choices?.[0]?.message?.content || '');
             if (content) {
               yieldedAny = true;
               yield content;
@@ -1090,7 +1138,7 @@ export class GeminiService implements TranslationService {
       if (jsonStr && jsonStr !== "[DONE]") {
         try {
           const parsed = JSON.parse(jsonStr);
-          const content = parsed.choices?.[0]?.delta?.content || parsed.choices?.[0]?.message?.content;
+          const content = thinkF(parsed.choices?.[0]?.delta?.content || parsed.choices?.[0]?.message?.content || '', true);
           if (content) yield content;
         } catch (e) {}
       }
@@ -1211,7 +1259,7 @@ export class GeminiService implements TranslationService {
         }
         if (GeminiService.noteProxyModelError(mappedModel, response.status, errText)) throw new Error(`PROXY_MODEL_UNAVAILABLE (${response.status}): ${errText.slice(0, 200)}`);
         gateOnHttpError(sentEpoch, response, errText);
-        throw new Error(`${providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
+        throw new Error(`${isSystemProxy ? 'Key hệ thống' : providerDisplayName(cleanBaseUrl)} Error (${response.status}): ${errText}`);
       }
       data = await response.json();
       const u = data?.usage;
@@ -1223,7 +1271,7 @@ export class GeminiService implements TranslationService {
     } finally {
       proxyGate.release();
     }
-    return data.choices?.[0]?.message?.content || "";
+    return stripThink(data.choices?.[0]?.message?.content || "");
   }
 
   private static shortGoogleError(raw: string): string {

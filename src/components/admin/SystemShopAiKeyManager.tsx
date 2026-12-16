@@ -21,6 +21,7 @@ interface SystemShopAiKeyManagerProps {
 }
 
 const PRESET_BASE: Record<string, string> = {
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
   shopaikey: 'https://api.shopaikey.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
   coarena: 'https://coarena.ai/api/v1',
@@ -30,7 +31,7 @@ const PRESET_BASE: Record<string, string> = {
   together: 'https://api.together.xyz/v1',
 };
 const PROVIDERS: Array<[string, string]> = [
-  ['shopaikey', 'ShopAIKey'], ['openrouter', 'OpenRouter'], ['coarena', 'Coarena'], ['openai', 'OpenAI'],
+  ['gemini', 'Google Gemini (AIza…)'], ['shopaikey', 'ShopAIKey'], ['openrouter', 'OpenRouter'], ['coarena', 'Coarena'], ['openai', 'OpenAI'],
   ['deepseek', 'DeepSeek'], ['groq', 'Groq'], ['together', 'Together'], ['custom', 'Tuỳ chỉnh (nhập Base URL)'],
 ];
 const LEVELS: Array<[number, string]> = [[1, 'Level 1 trở lên (mọi tài khoản)'], [2, 'Level 2 trở lên'], [3, 'Level 3 trở lên'], [4, 'Level 4 trở lên (Chuyên gia)'], [5, 'Chỉ Quản trị']];
@@ -219,7 +220,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
             <label className="block"><span className="text-xs text-slate-500">Tên gợi nhớ</span><input value={newKey.name} onChange={e => setNewKey({ ...newKey, name: e.target.value })} placeholder="VD: OpenRouter #3 — BS Lan" className={inputCls + ' mt-1'} /></label>
             <label className="block"><span className="text-xs text-slate-500">Nhà cung cấp</span>
               <select value={newKey.provider} onChange={e => setNewKey({ ...newKey, provider: e.target.value, baseUrl: PRESET_BASE[e.target.value] ?? '' })} className={inputCls + ' mt-1'}>{PROVIDERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-            <label className="block"><span className="text-xs text-slate-500">Giá trị key</span><input type="password" autoComplete="off" value={newKey.value} onChange={e => setNewKey({ ...newKey, value: e.target.value })} placeholder="sk-… (lưu xong không hiển thị lại)" className={inputCls + ' mt-1 font-mono'} /></label>
+            <label className="block"><span className="text-xs text-slate-500">Giá trị key</span><input type="password" autoComplete="off" value={newKey.value} onChange={e => { const v = e.target.value; const g = /^(AIza|AQ\.)/.test(v.trim()); setNewKey(prev => ({ ...prev, value: v, ...(g ? { provider: 'gemini', baseUrl: PRESET_BASE.gemini } : {}) })); }} placeholder="sk-… (lưu xong không hiển thị lại)" className={inputCls + ' mt-1 font-mono'} /></label>
             <label className="block"><span className="text-xs text-slate-500">Base URL (để trống = theo nhà cung cấp)</span><input value={newKey.baseUrl} onChange={e => setNewKey({ ...newKey, baseUrl: e.target.value })} className={inputCls + ' mt-1 font-mono'} /></label>
           </div>
           <div className="flex flex-wrap items-center gap-4 justify-between">
