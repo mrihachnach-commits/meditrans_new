@@ -5,7 +5,7 @@ import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/fireba
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { monthlyTokenLimitFor } from "../../src/services/pricing.js";
 import { capsFor } from "../../src/services/levels.js";
-import { resolveSystemKeyBaseUrl } from "../_providers.js";
+import { resolveSystemKeyBaseUrl, providerOfKey, modelForProvider, isOpenAIReasoningModel } from "../_providers.js";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { isSafeBaseUrl } from "../_safeUrl.js";
 import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, usageOnAbort, AI_MAX_CONCURRENT } from "../_aiQuota.js";
@@ -272,6 +272,19 @@ export default async function handler(req: any, res: any) {
       return u.toString().replace(/\/+$/, "");
     } catch { return defaultBaseUrl; }
   };
+  // v12.20.2: mỗi key một nhà cung cấp → đổi tên model (và tham số của model OpenAI có suy nghĩ) cho đúng key đó
+  const payloadFor = (keyObj: any, base: string) => {
+    const prov = providerOfKey(keyObj, base);
+    const m = modelForProvider(prov, selectedModel);
+    if (m === selectedModel) return requestPayload;
+    const reasoning = isOpenAIReasoningModel(m);
+    const { temperature: _t, max_tokens: _mt, max_completion_tokens: _mct, reasoning_effort: _re, ...rest } = requestPayload as any;
+    return {
+      ...rest, model: m,
+      ...(reasoning ? { max_completion_tokens: cappedMaxTokens } : { temperature: safeTemperature, max_tokens: cappedMaxTokens }),
+      ...(reasoning && (requestPayload as any).reasoning_effort ? { reasoning_effort: (requestPayload as any).reasoning_effort } : {}),
+    };
+  };
   const providerHeadersFor = (base: string): Record<string, string> => {
     let host = '';
     try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
@@ -308,7 +321,7 @@ export default async function handler(req: any, res: any) {
           'Authorization': `Bearer ${apiKey}`,
           ...providerHeadersFor(keyBaseUrl)
         },
-        body: JSON.stringify(requestPayload),
+        body: JSON.stringify(payloadFor(keyObj, keyBaseUrl)),
         signal: abortController.signal,
         redirect: 'error' // v11.10: không theo chuyển hướng (chống SSRF qua redirect)
       });

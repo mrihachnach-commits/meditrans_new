@@ -182,15 +182,44 @@ export function getProxyMaxConcurrent(): number { return proxyGate.max; }
  * Bảng key → điểm gọi (chỉ nằm trong bộ nhớ trình duyệt của chính chủ, không gửi đi đâu).
  */
 const KEY_ENDPOINTS = new Map<string, { baseUrl: string; provider: string }>();
-/** Model mặc định khi key thuộc nhà cung cấp khác với nhà cung cấp đang cấu hình chung (tên model khác nhau giữa các bên). */
-const PROVIDER_DEFAULT_MODEL: Record<string, string> = {
-  openrouter: 'openai/gpt-4.1-mini',
-  openai: 'gpt-4.1-mini',
-  coarena: 'gemini-3-8-flash',
-  deepseek: 'deepseek-chat',
-  groq: 'llama-3.3-70b-versatile',
-  together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+/** v12.21: model "Tự động" theo nhà cung cấp của key và theo chức năng. OpenAI không có Gemini → dùng GPT. */
+export type ProxyTask = 'normal' | 'deep' | 'layout' | 'ocr';
+export const AUTO_MODELS: Record<string, Record<ProxyTask, string>> = {
+  shopaikey: { normal: 'gpt-4.1-mini', deep: 'gemini-3.1-flash-lite', layout: 'gpt-4.1-nano', ocr: 'gemini-3.1-flash-lite' },
+  openai: { normal: 'gpt-4.1-mini', deep: 'gpt-4.1', layout: 'gpt-4.1-nano', ocr: 'gpt-4.1-mini' },
+  openrouter: { normal: 'openai/gpt-4.1-mini', deep: 'google/gemini-2.5-flash', layout: 'openai/gpt-4.1-nano', ocr: 'google/gemini-2.5-flash-lite' },
+  coarena: { normal: 'gemini-3-8-flash', deep: 'gemini-3-8-flash', layout: 'gemini-3-8-flash', ocr: 'gemini-3-8-flash' },
+  deepseek: { normal: 'deepseek-chat', deep: 'deepseek-chat', layout: 'deepseek-chat', ocr: 'deepseek-chat' },
+  groq: { normal: 'llama-3.3-70b-versatile', deep: 'llama-3.3-70b-versatile', layout: 'llama-3.3-70b-versatile', ocr: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+  together: { normal: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', deep: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', layout: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', ocr: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
 };
+/** Model người dùng tự chọn → tên đúng với nhà cung cấp của key (cùng quy tắc với máy chủ api/_providers.ts). */
+export function modelForProviderClient(provider: string, model: string): string {
+  const m = String(model || '').trim();
+  const bare = m.split('/').pop() || m;
+  const native = /^(gpt-|o\d|chatgpt-)/i.test(bare);
+  switch (provider) {
+    case 'openai': return native ? bare : (/nano|lite/i.test(bare) ? 'gpt-4.1-nano' : 'gpt-4.1-mini');
+    case 'openrouter':
+      if (m.includes('/')) return m;
+      if (native) return `openai/${bare}`;
+      if (/^gemini/i.test(bare)) return `google/${bare}`;
+      if (/^claude/i.test(bare)) return `anthropic/${bare}`;
+      return m;
+    case 'deepseek': return /^deepseek/i.test(bare) ? bare : AUTO_MODELS.deepseek.normal;
+    case 'groq': return /^(llama|meta-llama|qwen|mixtral|gemma|kimi|moonshot)/i.test(m) ? m : AUTO_MODELS.groq.normal;
+    case 'together': return m.includes('/') ? m : AUTO_MODELS.together.normal;
+    default: return m;
+  }
+}
+/** Đăng ký tạm một key chưa lưu (nút "Dịch thử 1 đoạn" khi thêm key) để gọi đúng nhà cung cấp đã chọn. */
+export function setTempKeyEndpoint(value: string, provider: string, baseUrl?: string) {
+  const v = String(value || '').trim();
+  const p = String(provider || '').trim().toLowerCase();
+  if (!v || !p || p === 'gemini') return;
+  const base = normalizeApiBaseUrl(String(baseUrl || '')) || AI_PROVIDERS.find(x => x.id === p)?.baseUrl || '';
+  if (base) KEY_ENDPOINTS.set(v, { baseUrl: base, provider: p });
+}
 export function setKeyEndpoints(list: Array<{ value?: string; provider?: string; baseUrl?: string }>) {
   KEY_ENDPOINTS.clear();
   for (const k of list || []) {
@@ -642,15 +671,25 @@ export class GeminiService implements TranslationService {
     return (engine || '').trim() === 'gemini-3.6-flash';
   }
 
-  private mapModelForOpenAI(modelName: string): string {
+  /**
+   * v12.21: model theo chức năng. Ô cấu hình để trống = "Tự động": lấy model mặc định của nhà cung cấp
+   * (provider; không biết key thì theo ShopAIKey — giống hành vi cũ). Model tự chọn được giữ nguyên ở đây;
+   * modelForKey() đổi tên cho đúng nhà cung cấp của từng key.
+   */
+  private mapModelForOpenAI(modelName: string, provider = 'shopaikey'): string {
     const ls = (k: string) => (typeof window !== 'undefined' ? localStorage.getItem(k) : null)?.trim() || '';
-    // v10.4: dịch giữ định dạng / OCR giữ định dạng có ô chọn model riêng trong Cài đặt (chỉ các model được phép)
-    // v10.8: dịch giữ định dạng: người dùng tự nhập tên model (mặc định gpt-4.1-nano)
-    if (modelName === GeminiService.LAYOUT_MODEL) { const v = ls('mediTrans_proxyModelLayout'); return /^[\w.\-:/]{2,80}$/.test(v) ? v : GeminiService.PROXY_LAYOUT_MODEL; }
-    if (modelName === GeminiService.OCR_MODEL) return GeminiService.currentOcrModel(); // v11.1: tự nhập tên model
+    const auto = AUTO_MODELS[provider] || AUTO_MODELS.shopaikey;
+    if (modelName === GeminiService.LAYOUT_MODEL) { const v = ls('mediTrans_proxyModelLayout'); return /^[\w.\-:/]{2,80}$/.test(v) ? v : auto.layout; }
+    if (modelName === GeminiService.OCR_MODEL) { const v = ls('mediTrans_proxyModelOcr'); return /^[\w.\-:/]{2,80}$/.test(v) ? v : auto.ocr; }
     if (modelName.startsWith(GeminiService.OCR_AS)) return modelName.slice(GeminiService.OCR_AS.length); // v11.2: model OCR dự phòng
-    if (GeminiService.isDeepEngine(modelName)) return ls('mediTrans_customOpenAIModelDeep') || GeminiService.PROXY_DEEP_MODEL;
-    return ls('mediTrans_customOpenAIModelNormal') || ls('mediTrans_customOpenAIModel') || GeminiService.PROXY_NORMAL_MODEL;
+    if (GeminiService.isDeepEngine(modelName)) return ls('mediTrans_customOpenAIModelDeep') || auto.deep;
+    return ls('mediTrans_customOpenAIModelNormal') || ls('mediTrans_customOpenAIModel') || auto.normal;
+  }
+  /** Nhà cung cấp của một key: key có nhà cung cấp riêng → nhà cung cấp đó; key hệ thống → ShopAIKey (máy chủ tự đổi theo từng key). */
+  private providerOfKey(key: string): string {
+    const k = (key || '').trim();
+    if (k === 'system_proxy') return 'shopaikey';
+    return KEY_ENDPOINTS.get(k)?.provider || detectProvider(this.getGlobalProxyBase()).id || 'shopaikey';
   }
 
   /** Model cố định → không tự đổi model khi proxy báo lỗi model (lỗi được báo thẳng cho người dùng). */
@@ -898,12 +937,10 @@ export class GeminiService implements TranslationService {
     return `${ep?.baseUrl || this.getGlobalProxyBase()}/chat/completions`;
   }
 
-  /** Model cho key thuộc nhà cung cấp khác cấu hình chung (tên model không dùng chung được giữa các bên). */
-  private modelForKey(key: string, mapped: string): string {
-    const ep = KEY_ENDPOINTS.get((key || '').trim());
-    if (!ep) return mapped;
-    if (detectProvider(this.getGlobalProxyBase()).id === ep.provider) return mapped;
-    return PROVIDER_DEFAULT_MODEL[ep.provider] || mapped;
+  /** v12.21: model gửi đi cho MỘT key = model của chức năng (tự chọn hoặc Tự động theo nhà cung cấp), đổi tên đúng nhà cung cấp. */
+  private modelForKey(key: string, modelName: string): string {
+    const prov = this.providerOfKey(key);
+    return modelForProviderClient(prov, this.mapModelForOpenAI(modelName, prov));
   }
 
   private async *callOpenAIStream(
@@ -915,7 +952,7 @@ export class GeminiService implements TranslationService {
     signal?: AbortSignal
   ): AsyncGenerator<string> {
     const cleanBaseUrl = this.getProxyBaseUrl(key);
-    const mappedModel = this.modelForKey(key, this.mapModelForOpenAI(model));
+    const mappedModel = this.modelForKey(key, model);
 
     const messages: any[] = [];
     if (systemInstruction) {
@@ -1082,7 +1119,7 @@ export class GeminiService implements TranslationService {
     meta?: { finish?: string }
   ): Promise<string> {
     const cleanBaseUrl = this.getProxyBaseUrl(key);
-    const mappedModel = this.modelForKey(key, this.mapModelForOpenAI(model));
+    const mappedModel = this.modelForKey(key, model);
 
     const messages: any[] = [];
     if (systemInstruction) {
@@ -1281,7 +1318,7 @@ export class GeminiService implements TranslationService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cleanKey}`, ...providerExtraHeaders(this.getProxyBaseUrl(cleanKey)) },
         body: JSON.stringify(GeminiService.adaptOpenAIBody({
-          model: this.modelForKey(cleanKey, this.mapModelForOpenAI(this.modelName)),
+          model: this.modelForKey(cleanKey, this.modelName),
           messages: [{ role: 'user', content: 'hi' }],
           max_tokens: 16
         }))
@@ -1959,7 +1996,7 @@ Return ONLY JSON: {"t":[{"id":"…","v":"…"}]} containing every id.`;
     const ocrModelName = opts.fallback ? GeminiService.ocrFallbackModel() : GeminiService.currentOcrModel();
     const OCR_CALL = opts.fallback ? GeminiService.OCR_AS + ocrModelName : GeminiService.OCR_MODEL;
     // v10.4: model GPT không quen định dạng box_2d của Gemini → nhắc rõ thứ tự (y trước x) và thang 0–1000
-    const gptBoxHint = /^(gpt|o\d)/i.test(ocrModelName)
+    const gptBoxHint = (/^(gpt|o\d)/i.test(ocrModelName) || (this.apiKeys || []).filter((k: string) => !k.startsWith('AIza')).some((k: string) => /^(gpt|o\d)/i.test(this.modelForKey(k, OCR_CALL).split('/').pop() || '')))
       ? `
 COORDINATES: box_2d is [ymin, xmin, ymax, xmax] — the VERTICAL position (y, from the top edge) comes FIRST, then the horizontal position (x, from the left edge). Use a 0-1000 scale for both axes (0 = top/left edge, 1000 = bottom/right edge), NOT pixels. Measure each box carefully against the page: a block in the right column has xmin > 500; a footer near the bottom has ymin > 900.`
       : '';

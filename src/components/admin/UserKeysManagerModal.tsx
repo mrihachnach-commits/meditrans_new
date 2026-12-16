@@ -32,6 +32,7 @@ interface MaskedKey {
 export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user, onClose, showToast, staffLevel, getIdToken }) => {
   const isFull = staffLevel >= 5;
   const [keys, setKeys] = useState<MaskedKey[]>([]);
+  const [system, setSystem] = useState<{ privateKeys: Array<{ id: string; name: string; masked: string; active: boolean; status: string; shared: number }>; poolCount: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -52,6 +53,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
     try {
       const data = await call('GET', `?uid=${encodeURIComponent(user.uid)}`);
       setKeys(Array.isArray(data?.keys) ? data.keys : []);
+      setSystem(data?.system || null);
     } catch (e: any) {
       showToast('Không tải được danh sách key: ' + (e?.message || ''), 'error');
     } finally {
@@ -137,7 +139,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-4 bg-emerald-50/80 rounded-2xl border border-emerald-100/80 flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-semibold text-emerald-600">Gemini miễn phí</p>
@@ -147,12 +149,33 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
             </div>
             <div className="p-4 bg-purple-50/80 rounded-2xl border border-purple-100/80 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-semibold text-purple-600">Key hệ thống khác (Level 4+)</p>
+                <p className="text-[10px] font-semibold text-purple-600">Key proxy riêng (Level 4+)</p>
                 <p className="text-xl font-semibold text-purple-900">{proxyKeysCount} key</p>
               </div>
               <Shield className="w-6 h-6 text-purple-500 opacity-60" />
             </div>
+            <div className="p-4 bg-sky-50/80 rounded-2xl border border-sky-100/80 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-semibold text-sky-700">Key hệ thống được chia sẻ</p>
+                <p className="text-xl font-semibold text-sky-900">{system ? system.privateKeys.length : '—'} key riêng</p>
+                {system && <p className="text-[11px] text-sky-700">+ {system.poolCount} key toàn hệ thống dùng được</p>}
+              </div>
+              <KeyRound className="w-6 h-6 text-sky-500 opacity-60" />
+            </div>
           </div>
+          {system && system.privateKeys.length > 0 && (
+            <div className="border border-sky-100 rounded-2xl divide-y divide-sky-50 bg-white">
+              {system.privateKeys.map(k => (
+                <div key={k.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
+                  <span className="text-slate-800 font-medium truncate flex-1 min-w-[140px]">{k.name}</span>
+                  <span className="text-xs font-mono text-slate-500">{k.masked}</span>
+                  {k.shared > 1 && <span className="text-[11px] px-1.5 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200">dùng chung {k.shared} người</span>}
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded ${!k.active ? 'bg-slate-100 text-slate-500' : k.status === 'error' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>{!k.active ? 'Đang tắt' : k.status === 'error' ? 'Lỗi lần thử trước' : 'Hoạt động'}</span>
+                </div>
+              ))}
+              <p className="px-4 py-2 text-[11px] text-slate-500">Chia sẻ / thu hồi ở Hệ thống → Key hệ thống. Người dùng chỉ thấy "[Hệ thống] Key Hệ Thống", không biết số key.</p>
+            </div>
+          )}
 
           {isFull && (!isAdding ? (
             <button

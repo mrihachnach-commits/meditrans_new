@@ -39,3 +39,54 @@ export function resolveSystemKeyBaseUrl(keyObj: any): string {
     return '';
   }
 }
+
+/** Nhà cung cấp suy ra từ Base URL (khi key lưu Base URL riêng) hoặc trường provider. */
+export function providerOfKey(keyObj: any, base: string): string {
+  let host = '';
+  try { host = new URL(base).hostname.toLowerCase(); } catch { /* ignore */ }
+  if (host === 'api.openai.com') return 'openai';
+  if (host === 'openrouter.ai') return 'openrouter';
+  if (host.endsWith('shopaikey.com')) return 'shopaikey';
+  if (host.endsWith('coarena.ai')) return 'coarena';
+  if (host === 'api.deepseek.com') return 'deepseek';
+  if (host === 'api.groq.com') return 'groq';
+  if (host.endsWith('together.xyz')) return 'together';
+  return String(keyObj?.provider || '').trim().toLowerCase();
+}
+
+const OPENAI_NATIVE = /^(gpt-|o\d|chatgpt-)/i;
+const PROVIDER_FALLBACK_MODEL: Record<string, string> = {
+  openai: 'gpt-4.1-mini',
+  deepseek: 'deepseek-chat',
+  groq: 'llama-3.3-70b-versatile',
+  together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+};
+
+/**
+ * v12.20.2: kho key hệ thống có thể trộn nhiều nhà cung cấp, còn trình duyệt chỉ gửi MỘT tên model
+ * (vd. gemini-3.1-flash-lite của ShopAIKey). Đổi tên model cho đúng nhà cung cấp của từng key:
+ *  - OpenAI: giữ model gpt-/o-series (bỏ tiền tố "openai/"), model khác → gpt-4.1-mini (bản nhỏ "nano" giữ nano)
+ *  - OpenRouter: thêm tiền tố hãng nếu thiếu (openai/…, google/…, anthropic/…)
+ *  - DeepSeek / Groq / Together: model riêng của họ
+ *  - ShopAIKey / Coarena / tuỳ chỉnh: giữ nguyên
+ */
+export function modelForProvider(provider: string, model: string): string {
+  const m = String(model || '').trim();
+  const bare = m.split('/').pop() || m;
+  switch (provider) {
+    case 'openai':
+      if (OPENAI_NATIVE.test(bare)) return bare;
+      return /nano|lite/i.test(bare) ? 'gpt-4.1-nano' : PROVIDER_FALLBACK_MODEL.openai;
+    case 'openrouter':
+      if (m.includes('/')) return m;
+      if (OPENAI_NATIVE.test(bare)) return `openai/${bare}`;
+      if (/^gemini/i.test(bare)) return `google/${bare}`;
+      if (/^claude/i.test(bare)) return `anthropic/${bare}`;
+      return m;
+    case 'deepseek': return /^deepseek/i.test(bare) ? bare : PROVIDER_FALLBACK_MODEL.deepseek;
+    case 'groq': return PROVIDER_FALLBACK_MODEL.groq;
+    case 'together': return m.includes('/') ? m : PROVIDER_FALLBACK_MODEL.together;
+    default: return m;
+  }
+}
+export const isOpenAIReasoningModel = (model: string) => /^(gpt-5|gpt-6|o\d)/i.test(String(model).split('/').pop() || '');

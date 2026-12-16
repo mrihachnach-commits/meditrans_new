@@ -1,6 +1,8 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkStaff, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
+import { getEffectiveUserLevel } from "../../src/types.js";
+import { accessibleKeys } from "../systemKeys/access.js";
 
 /**
  * Key cá nhân của thành viên — dành cho nhân sự quản trị.
@@ -52,7 +54,21 @@ export default async function handler(req: CustomRequest, res: any) {
           createdAt: x.createdAt?.toDate ? x.createdAt.toDate().toISOString() : (typeof x.createdAt === "string" ? x.createdAt : null),
         };
       });
-      return res.status(200).json({ keys });
+      // v12.20.2: key hệ thống người này đang được dùng (chỉ quản trị thấy; người dùng không biết số key)
+      let system: any = null;
+      try {
+        const db = requireAdminDb();
+        const [sk, us] = await Promise.all([db.collection("systemShopAiKeys").get(), db.collection("users").doc(uid).get()]);
+        const level = getEffectiveUserLevel((us.exists ? us.data() : null) as any, false);
+        const docs = sk.docs.map((d: any) => ({ id: d.id, ...(d.data() || {}) }));
+        const priv = docs.filter((d: any) => d.scope === "users" && Array.isArray(d.assignees) && d.assignees.includes(uid));
+        const { pool } = accessibleKeys(docs as any, uid, level);
+        system = {
+          privateKeys: priv.map((d: any) => ({ id: d.id, name: String(d.name || "Key hệ thống"), masked: maskKeyServer(d.value), active: d.isActive === true, status: d.status === "error" ? "error" : "active", shared: Array.isArray(d.assignees) ? d.assignees.length : 0 })),
+          poolCount: pool.length,
+        };
+      } catch (e: any) { console.warn("[user-keys] system", e?.message); }
+      return res.status(200).json({ keys, system });
     }
 
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });

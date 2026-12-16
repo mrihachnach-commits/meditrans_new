@@ -2,7 +2,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { isSafeBaseUrlResolved } from "../../api/_safeUrl.js";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
-import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_providers.js";
+import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS, providerOfKey, modelForProvider, isOpenAIReasoningModel } from "../../api/_providers.js";
+import { redactKeys } from "../../src/utils/redactKeys.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { assertPerm } from "./perms.js";
 
@@ -79,6 +80,7 @@ const toPublic = (id: string, d: any) => ({
   status: d?.status === "error" ? "error" : "active",
   latencyMs: typeof d?.latencyMs === "number" ? d.latencyMs : null,
   masked: maskKeyServer(d?.value),
+  lastTestMessage: String(d?.lastTestMessage || ""),
   scope: keyScope(d),
   minLevel: keyMinLevel(d),
   assignees: keyAssignees(d).map((uid: string) => ({ uid, email: String(d?.assigneeInfo?.[uid]?.e || ""), name: String(d?.assigneeInfo?.[uid]?.n || "") })),
@@ -209,34 +211,66 @@ export default async function handler(req: CustomRequest, res: any) {
     }
 
     if (action === "test") {
-      // v11.20: không còn cổng cứng; thiếu nhà cung cấp/Base URL → báo rõ
+      // v12.20.2: thử như khi dịch thật: kiểm tra key (/models), chọn model mà key có, đọc lỗi của nhà cung cấp,
+      // key bị từ chối → dò xem key thuộc nhà cung cấp nào để gợi ý sửa.
       const base = resolveSystemKeyBaseUrl(cur) || String(process.env.SYSTEM_AI_BASE_URL || "").trim().replace(/\/+$/, "");
       if (!base) return res.status(400).json({ error: "Key này chưa chọn nhà cung cấp hoặc chưa có Base URL." });
-      const provider = String(cur.provider || "").toLowerCase();
-      const model = TEST_MODEL[provider] || String(process.env.SYSTEM_AI_DEFAULT_MODEL || "gpt-4.1-mini");
+      const keyVal = String(cur.value || "").trim();
+      const prov = providerOfKey(cur, base);
       const started = Date.now();
-      let ok = false;
-      let message = "";
+      const auth = { Authorization: `Bearer ${keyVal}` };
+      const readErr = async (r: Response) => {
+        try { const j: any = await r.json(); const e = j?.error || j; return { code: String(e?.code || e?.type || ""), msg: redactKeys(String(e?.message || "")).slice(0, 180) }; }
+        catch { return { code: "", msg: "" }; }
+      };
+      // 1) key có hợp lệ không (không tốn token)
+      let modelsStatus = 0; let modelIds: string[] = [];
+      try {
+        const r = await fetch(`${base}/models`, { headers: auth, signal: AbortSignal.timeout(10_000), redirect: "error" });
+        modelsStatus = r.status;
+        if (r.ok) { const j: any = await r.json().catch(() => null); modelIds = Array.isArray(j?.data) ? j.data.map((m: any) => String(m?.id || "")).filter(Boolean).slice(0, 2000) : []; }
+      } catch { modelsStatus = -1; }
+      // 2) chọn model: model dịch thật của nhà cung cấp này; OpenAI ưu tiên model có trong danh sách của key
+      let model = modelForProvider(prov, TEST_MODEL[prov] || String(process.env.SYSTEM_AI_DEFAULT_MODEL || "gpt-4.1-mini"));
+      if (prov === "openai" && modelIds.length && !modelIds.includes(model)) {
+        model = ["gpt-4.1-mini", "gpt-4o-mini", "gpt-4.1-nano", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4o"].find(m => modelIds.includes(m)) || model;
+      }
+      const reasoning = isOpenAIReasoningModel(model);
+      let ok = false; let message = ""; let suggestProvider = "";
       try {
         const r = await fetch(`${base}/chat/completions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${String(cur.value || "").trim()}` },
-          body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with: OK" }], max_tokens: 5 }),
-          signal: AbortSignal.timeout(20_000),
+          headers: { "Content-Type": "application/json", ...auth },
+          body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with: OK" }], ...(reasoning ? { max_completion_tokens: 32 } : { max_tokens: 16 }) }),
+          signal: AbortSignal.timeout(25_000),
           redirect: "error",
         });
-        if (r.ok) { ok = true; message = "Hoạt động tốt"; }
-        else if (r.status === 401 || r.status === 403) message = `Key bị từ chối (${r.status})`;
-        else if (r.status === 402) message = "Hết số dư (402)";
-        else if (r.status === 429) { ok = true; message = "Key hợp lệ nhưng đang hết lượt tạm thời (429)"; }
-        else if (r.status === 400 || r.status === 404) { ok = true; message = `Key hợp lệ; model thử "${model}" không có ở nhà cung cấp này (${r.status})`; }
-        else message = `Nhà cung cấp lỗi (${r.status})`;
+        if (r.ok) { ok = true; message = `Hoạt động tốt (model ${model})`; }
+        else {
+          const e = await readErr(r);
+          const detail = [e.code, e.msg].filter(Boolean).join(": ");
+          if (r.status === 429 && /insufficient_quota|billing|credit|balance/i.test(detail)) message = `Tài khoản nhà cung cấp hết số dư / hạn mức (429)${detail ? " — " + detail : ""}`;
+          else if (r.status === 429) { ok = true; message = `Key hợp lệ, đang hết lượt tạm thời (429)${detail ? " — " + detail : ""}`; }
+          else if (r.status === 402) message = `Hết số dư (402)${detail ? " — " + detail : ""}`;
+          else if ((r.status === 400 || r.status === 404) && modelsStatus === 200) { ok = true; message = `Key hợp lệ; model thử "${model}" chưa dùng được (${r.status})${detail ? " — " + detail : ""}`; }
+          else if (r.status === 401 || r.status === 403) message = `Key bị từ chối (${r.status})${detail ? " — " + detail : ""}`;
+          else message = `Nhà cung cấp lỗi (${r.status})${detail ? " — " + detail : ""}`;
+          if ((r.status === 401 || r.status === 403) && modelsStatus !== 200) {
+            // 3) có thể chọn nhầm nhà cung cấp → dò nhanh các nhà cung cấp khác
+            const probes = await Promise.all(Object.entries(SERVER_PROVIDER_PRESETS).filter(([id]) => id !== prov).map(async ([id, url]) => {
+              try { const pr = await fetch(`${url}/models`, { headers: auth, signal: AbortSignal.timeout(8_000), redirect: "error" }); return pr.ok ? id : ""; }
+              catch { return ""; }
+            }));
+            suggestProvider = probes.find(Boolean) || "";
+            if (suggestProvider) message += `. Key này dùng được ở ${suggestProvider} — có thể đã chọn nhầm nhà cung cấp.`;
+          }
+        }
       } catch (e: any) {
-        message = e?.name === "TimeoutError" ? "Quá thời gian chờ (20 giây)" : "Không kết nối được nhà cung cấp";
+        message = e?.name === "TimeoutError" ? "Quá thời gian chờ (25 giây)" : "Không kết nối được nhà cung cấp";
       }
       const latencyMs = Date.now() - started;
-      await ref.update({ status: ok ? "active" : "error", lastTestedAt: FieldValue.serverTimestamp(), latencyMs });
-      return res.status(200).json({ success: ok, latencyMs, message });
+      await ref.update({ status: ok ? "active" : "error", lastTestedAt: FieldValue.serverTimestamp(), latencyMs, lastTestMessage: message.slice(0, 300) });
+      return res.status(200).json({ success: ok, latencyMs, message, suggestProvider });
     }
 
     return res.status(400).json({ error: "Thao tác không hợp lệ." });

@@ -9,7 +9,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from '
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
-import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints } from './services/geminiService';
+import { GeminiService, getProxyMaxConcurrent, setProxyMaxConcurrent, setKeyEndpoints, AUTO_MODELS, setTempKeyEndpoint } from './services/geminiService';
 import { Logo, LogoWithText } from './components/Logo';
 import { AnnouncementBell, AnnouncementModal, useAnnouncements, usePersonalNotices } from './components/AnnouncementCenter';
 import { isDemoActive, announcementSeenKey, effectivePricing } from './services/appSettings';
@@ -849,7 +849,8 @@ export default function App() {
   const handleTestNewKey = async () => {
     const trimmed = newKey.value.trim();
     if (!trimmed) return;
-    const isGoogleFree = effectiveUserLevel < 4 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmed);
+    const isGoogleFree = effectiveUserLevel < 4 || newKey.provider === 'gemini';
+    if (!isGoogleFree) setTempKeyEndpoint(trimmed, newKey.provider, newKey.baseUrl); // v12.21: thử đúng nhà cung cấp đã chọn
     setNewKeyTestResult({ loading: true });
     try {
       const res = await translationService.current.testSingleKeyTranslation(
@@ -1840,8 +1841,25 @@ export default function App() {
   
   const [ownedKeys, setOwnedKeys] = useState<any[]>([]);
   // Level 4+: key của từng hệ thống gọi đúng điểm gọi của hệ thống đó
+  // v12.21: bỏ "API Base URL" chung → key cũ chưa ghi nhà cung cấp được gắn đúng nhà cung cấp nó đang gọi (một lần), để không đổi hành vi
+  const providerMigratedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    setKeyEndpoints(effectiveUserLevel >= 4 ? ownedKeys : []);
+    const legacyBase = (() => { try { return localStorage.getItem('mediTrans_customBaseUrl') || ''; } catch { return ''; } })();
+    const legacyProvider = legacyBase ? (detectProvider(legacyBase).id || 'shopaikey') : 'shopaikey';
+    const list = ownedKeys.map(k => {
+      const isGem = k.engine === 'gemini' || k.provider === 'gemini' || isKnownGeminiPrefix(String(k.value || ''));
+      if (isGem || (k.provider && k.provider !== '')) return k;
+      const det = detectProviderFromKey(String(k.value || '')).provider;
+      const provider = det !== 'shopaikey' ? det : legacyProvider;
+      const patch: any = { provider };
+      if (provider === 'custom' && legacyBase) patch.baseUrl = legacyBase.replace(/\/+$/, '');
+      if (effectiveUserLevel >= 4 && k.id && !providerMigratedRef.current.has(k.id) && (provider !== 'custom' || patch.baseUrl)) {
+        providerMigratedRef.current.add(k.id);
+        updateDoc(doc(db, 'apiKeys', k.id), { ...patch, updatedAt: serverTimestamp() }).catch(() => { /* thử lại lần sau */ providerMigratedRef.current.delete(k.id); });
+      }
+      return { ...k, ...patch };
+    });
+    setKeyEndpoints(effectiveUserLevel >= 4 ? list : []);
   }, [ownedKeys, effectiveUserLevel]);
   const [sharedKeys, setSharedKeys] = useState<any[]>([]);
   const [isOwnedKeysLoaded, setIsOwnedKeysLoaded] = useState(false);
@@ -1995,7 +2013,8 @@ export default function App() {
     }
   }, [selectedKeyId]);
   const [isAddingKey, setIsAddingKey] = useState(false);
-  const [newKey, setNewKey] = useState({ name: '', value: '', engine: 'shopaikey' });
+  // v12.21: provider = nhà cung cấp của key (gemini | shopaikey | openrouter | coarena | openai | deepseek | groq | together | custom)
+  const [newKey, setNewKey] = useState({ name: '', value: '', engine: 'shopaikey', provider: 'shopaikey', baseUrl: '' });
   const [keyToDelete, setKeyToDelete] = useState<any | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [keyCheckResults, setKeyCheckResults] = useState<{ 
@@ -2701,7 +2720,11 @@ export default function App() {
       return;
     }
 
-    const isGoogleFreeKey = effectiveUserLevel < 4 || newKey.engine === 'gemini' || isKnownGeminiPrefix(trimmedVal);
+    const isGoogleFreeKey = effectiveUserLevel < 4 || newKey.provider === 'gemini';
+    if (!isGoogleFreeKey && newKey.provider === 'custom' && !/^https:\/\/[^\s]+$/i.test(newKey.baseUrl.trim())) {
+      showToast("Nhà cung cấp Tuỳ chỉnh cần Base URL bắt đầu bằng https://", "error");
+      return;
+    }
 
     if (userKeys.some(k => k.ownerId === user.uid && (k.value || '').trim() === trimmedVal)) {
       showToast("Key này đã có trong Kho của bạn.", "info");
@@ -2714,20 +2737,19 @@ export default function App() {
       return;
     }
     // Level 1–3: chỉ dùng key Gemini miễn phí (key hệ thống AI khác từ Gói Chuyên gia Level 4+)
-    if (effectiveUserLevel < 4 && (newKey.engine !== 'gemini' || (!isKnownGeminiPrefix(trimmedVal) && trimmedVal.startsWith('sk-')))) {
+    if (effectiveUserLevel < 4 && (!isKnownGeminiPrefix(trimmedVal) && trimmedVal.startsWith('sk-'))) {
       showToast("Key của các hệ thống AI khác (ShopAIKey, OpenRouter, Coarena, OpenAI…) dành cho Gói Chuyên gia (Level 4) trở lên. Level 2 & 3 dùng key Google Gemini miễn phí.", "error");
       return;
     }
-    const detected = detectProviderFromKey(trimmedVal);
-
     try {
       const keyData = {
         ownerId: user.uid,
         ownerEmail: user.email,
         name: newKey.name.trim() || (isGoogleFreeKey ? 'Gemini Free' : 'Proxy Key'),
         engine: isGoogleFreeKey ? 'gemini' : 'shopaikey',
-        // Level 4+: ghi nhớ nhà cung cấp của key để gọi đúng điểm gọi (OpenRouter, Coarena...)
-        ...(!isGoogleFreeKey && detected.provider !== 'shopaikey' ? { provider: detected.provider } : {}),
+        // v12.21: luôn ghi nhà cung cấp đã chọn → key gọi đúng điểm gọi, không phụ thuộc cấu hình chung
+        provider: isGoogleFreeKey ? 'gemini' : newKey.provider,
+        ...(!isGoogleFreeKey && newKey.provider === 'custom' ? { baseUrl: newKey.baseUrl.trim().replace(/\/+$/, '') } : {}),
         value: trimmedVal,
         status: 'active',
         createdAt: serverTimestamp(),
@@ -2742,7 +2764,7 @@ export default function App() {
         "success"
       );
       setIsAddingKey(false);
-      setNewKey({ name: '', value: '', engine: effectiveUserLevel < 4 ? 'gemini' : 'shopaikey' });
+      setNewKey({ name: '', value: '', engine: effectiveUserLevel < 4 ? 'gemini' : 'shopaikey', provider: effectiveUserLevel < 4 ? 'gemini' : 'shopaikey', baseUrl: '' });
       setNewKeyTestResult(null);
     } catch (error: any) {
       console.error("Failed to add key:", error);
@@ -8141,7 +8163,7 @@ export default function App() {
                       </div>
                       <div>
                         <h4 className="text-xs font-semibold text-slate-800">Cấu hình Proxy Engine</h4>
-                        <p className="text-[11px] text-slate-500 leading-tight">Tuỳ chỉnh Nhà cung cấp AI, Base URL &amp; Model (Level 4+)</p>
+                        <p className="text-[11px] text-slate-500 leading-tight">Model theo chức năng, số luồng (Level 4+)</p>
                       </div>
                     </div>
                     <button 
@@ -8331,13 +8353,14 @@ export default function App() {
                               value={newKey.value}
                               onChange={(e) => {
                                 const val = e.target.value;
+                                // v12.21: gợi ý nhà cung cấp theo tiền tố key; người dùng vẫn đổi được ở ô "Nhà cung cấp"
+                                const det = detectProviderFromKey(val);
                                 const isGem = effectiveUserLevel < 4 || isKnownGeminiPrefix(val);
-                                const isSk = val.trim().startsWith('sk-');
-                                setNewKey(prev => ({
-                                  ...prev,
-                                  value: val,
-                                  engine: isGem ? 'gemini' : (isSk ? 'shopaikey' : prev.engine)
-                                }));
+                                const guessed = isGem ? 'gemini' : (det.provider !== 'shopaikey' ? det.provider : '');
+                                setNewKey(prev => {
+                                  const provider = guessed || (prev.provider === 'gemini' && val.trim().startsWith('sk-') ? 'shopaikey' : prev.provider);
+                                  return { ...prev, value: val, provider, engine: provider === 'gemini' ? 'gemini' : 'shopaikey' };
+                                });
                               }}
                               className="w-full pl-3 pr-10 py-2 bg-white border border-indigo-100 rounded-xl text-xs mb-2 focus:ring-2 focus:ring-indigo-500 outline-none font-mono"
                             />
@@ -8350,32 +8373,29 @@ export default function App() {
                             </button>
                           </div>
                           {effectiveUserLevel >= 4 && (
-                            <div className="flex items-center gap-2 mb-3">
-                              <span className="text-[10px] font-semibold text-slate-500">Loại Key:</span>
-                              <button
-                                type="button"
-                                onClick={() => setNewKey(prev => ({ ...prev, engine: 'shopaikey' }))}
-                                className={cn(
-                                  "px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition",
-                                  newKey.engine !== 'gemini'
-                                    ? "bg-sky-600 text-white border-sky-600"
-                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                )}
-                              >
-                                Key hệ thống khác
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setNewKey(prev => ({ ...prev, engine: 'gemini' }))}
-                                className={cn(
-                                  "px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition",
-                                  newKey.engine === 'gemini'
-                                    ? "bg-emerald-600 text-white border-emerald-600"
-                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                )}
-                              >
-                                Gemini Free
-                              </button>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+                              <label className="block">
+                                <span className="text-[10px] font-semibold text-slate-500">Nhà cung cấp</span>
+                                <select
+                                  value={newKey.provider}
+                                  onChange={(e) => { const provider = e.target.value; setNewKey(prev => ({ ...prev, provider, engine: provider === 'gemini' ? 'gemini' : 'shopaikey' })); setNewKeyTestResult(null); }}
+                                  className="mt-1 w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                                >
+                                  <option value="gemini">Google Gemini (miễn phí)</option>
+                                  {AI_PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.id === 'custom' ? 'Tuỳ chỉnh (nhập Base URL)' : p.name}</option>)}
+                                </select>
+                              </label>
+                              {newKey.provider === 'custom' ? (
+                                <label className="block">
+                                  <span className="text-[10px] font-semibold text-slate-500">Base URL (tương thích OpenAI)</span>
+                                  <input type="text" value={newKey.baseUrl} onChange={(e) => setNewKey(prev => ({ ...prev, baseUrl: e.target.value }))} placeholder="https://…/v1"
+                                    className="mt-1 w-full px-3 py-2 bg-white border border-indigo-100 rounded-xl text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none" />
+                                </label>
+                              ) : (
+                                <p className="text-[10px] text-slate-500 self-end pb-1.5 leading-snug">
+                                  {newKey.provider === 'gemini' ? 'Key Google AI Studio (AIza…), chạy Gemini miễn phí.' : <>Gọi tới <span className="font-mono">{AI_PROVIDERS.find(p => p.id === newKey.provider)?.baseUrl}</span>. Model Tự động: <span className="font-mono">{AUTO_MODELS[newKey.provider]?.normal || '—'}</span>.</>}
+                                </p>
+                              )}
                             </div>
                           )}
                           <div className="flex justify-between items-center gap-2">
@@ -8467,9 +8487,27 @@ export default function App() {
                                 >
                                   <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                     <span className="text-xs font-semibold text-slate-700">{keyDisplayName(key.name)}</span>
-                                    {isProxy ? (
+                                    {isProxy && !key.isSystem && key.ownerId === user.uid && effectiveUserLevel >= 4 && key.provider !== 'custom' ? (
+                                      // v12.21: đổi nhà cung cấp ngay trên key (thay cho "API Base URL" chung đã bỏ)
+                                      <label className="text-[10px] bg-sky-100 text-sky-700 font-semibold pl-1.5 pr-0.5 py-0.5 rounded-md flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                        <Globe className="w-2.5 h-2.5" />
+                                        <select
+                                          aria-label={`Nhà cung cấp của ${keyDisplayName(key.name)}`}
+                                          value={key.provider && key.provider !== 'gemini' ? key.provider : ''}
+                                          onChange={async (e) => {
+                                            const provider = e.target.value || 'shopaikey';
+                                            try { await updateDoc(doc(db, 'apiKeys', key.id), { provider, updatedAt: serverTimestamp() }); showToast(`Key "${keyDisplayName(key.name)}" sẽ gọi ${AI_PROVIDERS.find(p => p.id === provider)?.name || provider}.`, 'success'); }
+                                            catch (err: any) { handleFirestoreError(err, OperationType.UPDATE, 'apiKeys'); }
+                                          }}
+                                          className="bg-transparent text-[10px] font-semibold text-sky-700 outline-none cursor-pointer"
+                                        >
+                                          {!(key.provider && key.provider !== 'gemini') && <option value="">Chưa chọn (ShopAIKey)</option>}
+                                          {AI_PROVIDERS.filter(p => p.id !== 'custom').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                        </select>
+                                      </label>
+                                    ) : isProxy ? (
                                       <span className="text-[10px] bg-sky-100 text-sky-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                                        <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : 'Proxy Key'}
+                                        <Globe className="w-2.5 h-2.5" /> {key.isSystem ? 'Hệ thống' : (AI_PROVIDERS.find(p => p.id === key.provider)?.name || 'Proxy Key')}
                                       </span>
                                     ) : (
                                       <span className="text-[10px] bg-emerald-100 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-md flex items-center gap-1" title="Key Google Gemini miễn phí">
@@ -8653,63 +8691,20 @@ export default function App() {
               </div>
 
               <div className="p-6 space-y-5 overflow-y-auto no-scrollbar">
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-slate-700 block">
-                    1. API Base URL (Máy chủ API Proxy):
-                  </label>
-                  <input 
-                    type="text"
-                    value={customBaseUrl}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCustomBaseUrl(val);
-                      setProxyConfig(prev => ({ ...prev, baseUrl: val }));
-                    }}
-                    onBlur={(e) => {
-                      const val = e.target.value.trim();
-                      if (val && !/^https?:\/\/.+/i.test(val)) {
-                        showToast('Base URL phải bắt đầu bằng http:// hoặc https://', 'error');
-                        return;
-                      }
-                      void saveProxyEngineConfig({ baseUrl: val });
-                    }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    placeholder="https://api.shopaikey.com/v1"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 outline-none text-slate-800"
-                  />
-                  <div className="flex flex-wrap gap-2 pt-0.5">
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        void saveProxyEngineConfig({ provider: 'shopaikey', baseUrl: 'https://api.shopaikey.com/v1' });
-                      }}
-                      className="px-3 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg text-[10px] font-semibold transition-colors"
-                    >
-                      ShopAIKey (Mặc định)
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        void saveProxyEngineConfig({ provider: 'openai', baseUrl: 'https://api.openai.com/v1' });
-                      }}
-                      className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-semibold transition-colors"
-                    >
-                      OpenAI Official
-                    </button>
-                    {AI_PROVIDERS.filter(p => !['shopaikey', 'openai', 'custom'].includes(p.id)).map(p => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          void saveProxyEngineConfig({ provider: p.id, baseUrl: p.baseUrl });
-                        }}
-                        className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-semibold transition-colors"
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[10px] text-slate-400 leading-snug">OpenRouter: gõ tên model dạng <span className="font-mono">vendor/model</span> (vd. openai/gpt-4.1-mini, google/gemini-2.5-flash-lite, anthropic/claude-sonnet-4.5). Coarena: gpt-6-luna, claude-sonnet-5-5, gemini-3-8-flash... (danh sách tại coarena.ai/docs). Hoặc nhập bất kỳ Base URL tương thích OpenAI nào ở ô trên (DeepSeek, Groq, Together, Cohere, Mistral, proxy riêng...). Key của nhà cung cấp đã chọn nhập ở mục API Key như bình thường.</p>
+                {/* v12.21: bỏ "API Base URL" chung — mỗi key chạy theo nhà cung cấp chọn khi thêm key (Kho API Key) */}
+                <div className="rounded-xl bg-sky-50 border border-sky-100 px-3.5 py-3 text-[11px] text-sky-900 leading-relaxed">
+                  Mỗi key tự gọi đúng nhà cung cấp đã chọn khi thêm key (Kho API Key → Thêm key → Nhà cung cấp). Để model ở <b>Tự động</b>, MedTran chọn model hợp với nhà cung cấp của từng key; chọn model cụ thể thì tên model được đổi cho đúng nhà cung cấp (VD key OpenAI không có Gemini → dùng GPT).
+                  <details className="mt-1.5">
+                    <summary className="cursor-pointer font-semibold">Model Tự động theo nhà cung cấp</summary>
+                    <ul className="mt-2 space-y-1.5">
+                      {Object.entries(AUTO_MODELS).map(([id, m]) => (
+                        <li key={id} className="leading-snug">
+                          <b>{AI_PROVIDERS.find(p => p.id === id)?.name || id}:</b>{' '}
+                          <span className="font-mono text-[10px] break-all">thường {m.normal} · chuyên sâu {m.deep} · giữ định dạng {m.layout} · OCR {m.ocr}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 </div>
 
                 {/* 2. Model Proxy - Dịch Thường (Cơ bản) */}
@@ -8717,7 +8712,7 @@ export default function App() {
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
-                      2. Model Proxy cho Dịch Thường (Cơ bản):
+                      1. Model Proxy cho Dịch Thường (Cơ bản):
                     </label>
                     <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">Flash / Basic</span>
                   </div>
@@ -8732,17 +8727,17 @@ export default function App() {
                         void saveProxyEngineConfig({ modelNormal: e.target.value.trim() });
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                      placeholder="Mặc định: gpt-4.1-mini..."
-                      className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 outline-none text-slate-800"
+                      placeholder="Tự động theo nhà cung cấp"
+                      className="flex-1 min-w-0 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-sky-500 outline-none text-slate-800"
                     />
                     <select
                       value={customOpenAIModelNormal}
                       onChange={(e) => {
                         void saveProxyEngineConfig({ modelNormal: e.target.value });
                       }}
-                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer"
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer max-w-[48%]"
                     >
-                      <option value="">Mặc định (gpt-4.1-mini)</option>
+                      <option value="">Tự động (theo nhà cung cấp)</option>
                       <option value="gpt-4.1-mini">gpt-4.1-mini (khuyên dùng)</option>
                       <option value="gpt-6-luna">gpt-6-luna (tắt suy nghĩ, chậm hơn)</option>
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
@@ -8752,7 +8747,7 @@ export default function App() {
                     </select>
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Dành cho chế độ dịch Cơ bản / tự động dịch. Tốc độ xử lý cực nhanh.
+                    Dành cho chế độ dịch Cơ bản / tự động dịch. Tự động: ShopAIKey & OpenAI gpt-4.1-mini, OpenRouter openai/gpt-4.1-mini, Coarena gemini-3-8-flash.
                   </p>
                 </div>
 
@@ -8761,7 +8756,7 @@ export default function App() {
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                      3. Model Proxy cho Dịch Chuyên Sâu:
+                      2. Model Proxy cho Dịch Chuyên Sâu:
                     </label>
                     <span className="text-[10px] font-semibold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">Deep / Pro</span>
                   </div>
@@ -8776,17 +8771,17 @@ export default function App() {
                         void saveProxyEngineConfig({ modelDeep: e.target.value.trim() });
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                      placeholder="Mặc định: gemini-3.1-flash-lite..."
-                      className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-purple-500 outline-none text-slate-800"
+                      placeholder="Tự động theo nhà cung cấp"
+                      className="flex-1 min-w-0 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-purple-500 outline-none text-slate-800"
                     />
                     <select
                       value={customOpenAIModelDeep}
                       onChange={(e) => {
                         void saveProxyEngineConfig({ modelDeep: e.target.value });
                       }}
-                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer"
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer max-w-[48%]"
                     >
-                      <option value="">Mặc định (gemini-3.1-flash-lite)</option>
+                      <option value="">Tự động (theo nhà cung cấp)</option>
                       <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (khuyên dùng)</option>
                       <option value="gpt-6-luna">gpt-6-luna (tắt suy nghĩ)</option>
                       <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
@@ -8795,81 +8790,85 @@ export default function App() {
                     </select>
                   </div>
                   <p className="text-[10px] text-slate-400 leading-tight">
-                    Dành riêng cho nút &quot;Dịch Chuyên Sâu&quot;. Mặc định gemini-3.1-flash-lite.
+                    Dành riêng cho nút &quot;Dịch Chuyên Sâu&quot;. Tự động: ShopAIKey gemini-3.1-flash-lite, OpenAI gpt-4.1 (OpenAI không có Gemini).
                   </p>
                 </div>
 
-                {/* Model Proxy cho Dịch giữ định dạng */}
+                {/* 3. Model Proxy cho Dịch giữ định dạng — v12.21: ô nhập + ô chọn như mục 1, 2; trống = Tự động */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                    Model Proxy cho Dịch giữ định dạng:
+                    3. Model Proxy cho Dịch giữ định dạng:
                   </label>
-                  <input
-                    type="text"
-                    list="layout-model-list"
-                    value={proxyConfig.modelLayout}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setProxyConfig(prev => ({ ...prev, modelLayout: val }));
-                    }}
-                    placeholder="Mặc định: gpt-4.1-nano"
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v && !/^[\w.\-:/]{2,80}$/.test(v)) { showToast('Tên model không hợp lệ (chỉ chữ, số, dấu . - _ : /).', 'error'); return; }
-                      void saveProxyEngineConfig({ modelLayout: v });
-                      showToast(`Dịch giữ định dạng dùng ${v || 'gpt-4.1-nano (mặc định)'}.`, 'success');
-                    }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500 outline-none text-slate-800"
-                  />
-                  <datalist id="layout-model-list">
-                    <option value="gpt-4.1-nano" />
-                    <option value="gpt-4.1-mini" />
-                    <option value="gpt-4o-mini" />
-                    <option value="gpt-4.1" />
-                    <option value="gpt-6-luna" />
-                    <option value="gemini-3.1-flash-lite" />
-                    <option value="gemini-3.5-flash-lite" />
-                    <option value="gemini-3-flash-preview" />
-                  </datalist>
-                  <p className="text-[10px] text-slate-400 leading-tight">Dịch các khối chữ của trang PDF có lớp chữ (tab &quot;Giữ định dạng&quot;). Gõ tên model bất kỳ mà proxy hỗ trợ, hoặc để trống để dùng gpt-4.1-nano. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={proxyConfig.modelLayout}
+                      onChange={(e) => { const val = e.target.value; setProxyConfig(prev => ({ ...prev, modelLayout: val })); }}
+                      placeholder="Tự động theo nhà cung cấp"
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v && !/^[\w.\-:/]{2,80}$/.test(v)) { showToast('Tên model không hợp lệ (chỉ chữ, số, dấu . - _ : /).', 'error'); return; }
+                        void saveProxyEngineConfig({ modelLayout: v });
+                      }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                      className="flex-1 min-w-0 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500 outline-none text-slate-800"
+                    />
+                    <select
+                      value={proxyConfig.modelLayout}
+                      onChange={(e) => { const v = e.target.value; setProxyConfig(prev => ({ ...prev, modelLayout: v })); void saveProxyEngineConfig({ modelLayout: v }); }}
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer max-w-[48%]"
+                    >
+                      <option value="">Tự động (theo nhà cung cấp)</option>
+                      <option value="gpt-4.1-nano">gpt-4.1-nano (khuyên dùng)</option>
+                      <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                      <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="gpt-4.1">gpt-4.1</option>
+                      <option value="gpt-6-luna">gpt-6-luna</option>
+                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                      <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                    </select>
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-tight">Dịch các khối chữ của trang PDF có lớp chữ (tab &quot;Giữ định dạng&quot;). Tự động: ShopAIKey &amp; OpenAI gpt-4.1-nano, OpenRouter openai/gpt-4.1-nano, Coarena gemini-3-8-flash. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
                 </div>
-                {/* Model Proxy cho OCR giữ định dạng */}
+                {/* 4. Model Proxy cho OCR giữ định dạng — v12.21: ô nhập + ô chọn như mục 1, 2; trống = Tự động */}
                 <div className="space-y-2 pt-3 border-t border-slate-100">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                    Model Proxy cho OCR giữ định dạng:
+                    4. Model Proxy cho OCR giữ định dạng:
                   </label>
-                  <input
-                    type="text"
-                    list="ocr-model-list"
-                    value={proxyConfig.modelOcr}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setProxyConfig(prev => ({ ...prev, modelOcr: val }));
-                    }}
-                    placeholder="Mặc định: gemini-3.1-flash-lite"
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v && !/^[\w.\-:/]{2,80}$/.test(v)) { showToast('Tên model không hợp lệ (chỉ chữ, số, dấu . - _ : /).', 'error'); return; }
-                      void saveProxyEngineConfig({ modelOcr: v });
-                      showToast(`OCR giữ định dạng dùng ${v || 'model mặc định'}.`, 'success');
-                    }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500 outline-none text-slate-800"
-                  />
-                  <datalist id="ocr-model-list">
-                    <option value="gemini-3.1-flash-lite" />
-                    <option value="gemini-3.5-flash-lite" />
-                    <option value="gemini-3-flash-preview" />
-                    <option value="gpt-4.1-nano" />
-                    <option value="gpt-4.1-mini" />
-                    <option value="gpt-4o-mini" />
-                    <option value="gpt-4.1" />
-                    <option value="gpt-6-luna" />
-                  </datalist>
-                  <p className="text-[10px] text-slate-400 leading-tight">Đọc trang scan / chữ trong hình kèm toạ độ khung chữ. Gõ tên model bất kỳ mà proxy hỗ trợ, hoặc để trống để dùng gemini-3.1-flash-lite. Model Gemini cho toạ độ chính xác nhất; model có suy nghĩ được tự tắt suy nghĩ. Với key hệ thống, model ngoài danh sách cho phép sẽ tự về model mặc định của máy chủ.</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={proxyConfig.modelOcr}
+                      onChange={(e) => { const val = e.target.value; setProxyConfig(prev => ({ ...prev, modelOcr: val })); }}
+                      placeholder="Tự động theo nhà cung cấp"
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v && !/^[\w.\-:/]{2,80}$/.test(v)) { showToast('Tên model không hợp lệ (chỉ chữ, số, dấu . - _ : /).', 'error'); return; }
+                        void saveProxyEngineConfig({ modelOcr: v });
+                      }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                      className="flex-1 min-w-0 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500 outline-none text-slate-800"
+                    />
+                    <select
+                      value={proxyConfig.modelOcr}
+                      onChange={(e) => { const v = e.target.value; setProxyConfig(prev => ({ ...prev, modelOcr: v })); void saveProxyEngineConfig({ modelOcr: v }); }}
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-semibold outline-none cursor-pointer max-w-[48%]"
+                    >
+                      <option value="">Tự động (theo nhà cung cấp)</option>
+                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (khuyên dùng)</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                      <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                      <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+                      <option value="gpt-4.1-nano">gpt-4.1-nano</option>
+                      <option value="gpt-4o-mini">gpt-4o-mini</option>
+                      <option value="gpt-4.1">gpt-4.1</option>
+                      <option value="gpt-6-luna">gpt-6-luna</option>
+                    </select>
+                  </div>
+                  <p className="text-[10px] text-slate-400 leading-tight">Đọc trang scan / chữ trong hình kèm toạ độ khung chữ. Tự động: ShopAIKey gemini-3.1-flash-lite (toạ độ chính xác nhất), OpenAI gpt-4.1-mini (OpenAI không có Gemini), OpenRouter google/gemini-2.5-flash-lite. DeepSeek không đọc được ảnh. Model có suy nghĩ được tự tắt suy nghĩ.</p>
                 </div>
 
                 {/* 4. Số luồng đồng thời (Proxy Engine / key hệ thống) */}
@@ -8877,7 +8876,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="proxy-max-concurrent-input" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
-                      4. Số yêu cầu đồng thời tối đa:
+                      5. Số yêu cầu đồng thời tối đa:
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input

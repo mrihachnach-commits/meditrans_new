@@ -11,7 +11,7 @@ interface Assignee { uid: string; email: string; name: string }
 interface SystemKeyView {
   id: string; name: string; engine: string; provider: string; baseUrl: string; isActive: boolean;
   status: 'active' | 'error'; latencyMs: number | null; masked: string; createdAt: string | null;
-  scope: Scope; minLevel: number; assignees: Assignee[]; sharedAt: string | null;
+  scope: Scope; minLevel: number; assignees: Assignee[]; sharedAt: string | null; lastTestMessage?: string;
 }
 interface UserLite { uid: string; email: string; name: string; level: number; blocked: boolean }
 
@@ -63,7 +63,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   const [editData, setEditData] = useState({ name: '', value: '', provider: 'shopaikey', baseUrl: '', isActive: true });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [isTestingAll, setIsTestingAll] = useState(false);
-  const [testResults, setTestResults] = useState<Record<string, { success: boolean; latencyMs?: number; message?: string }>>({});
+  const [testResults, setTestResults] = useState<Record<string, { success: boolean; latencyMs?: number; message?: string; suggestProvider?: string }>>({});
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('unshared');
@@ -320,6 +320,23 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                     )}
                   </div>
                 </div>
+                {(() => {
+                  const msg = res?.message || (k.status === 'error' ? k.lastTestMessage : '');
+                  if (!msg || isEditing) return null;
+                  const bad = res ? !res.success : k.status === 'error';
+                  const sug = res?.suggestProvider;
+                  return (
+                    <div className={`mt-3 text-xs rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 ${bad ? 'bg-rose-50 text-rose-800 border border-rose-100' : 'bg-slate-50 text-slate-600 border border-slate-100'}`}>
+                      <span className="flex-1 min-w-[200px] break-words">{msg}</span>
+                      {sug && (
+                        <button onClick={async () => {
+                          try { await api('POST', { action: 'update', id: k.id, provider: sug, baseUrl: '' }); showToast(`Đã đổi nhà cung cấp sang ${sug}. Đang chạy thử lại…`, 'info'); await reload(); await handleTestSingleKey({ ...k, provider: sug }); }
+                          catch (e: any) { showToast('Không đổi được nhà cung cấp: ' + e.message, 'error'); }
+                        }} className="h-7 px-2.5 rounded-md bg-white border border-rose-200 text-rose-700 font-medium hover:bg-rose-100">Đổi sang {PROVIDERS.find(p => p[0] === sug)?.[1] || sug}</button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
