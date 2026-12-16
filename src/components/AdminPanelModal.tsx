@@ -16,10 +16,13 @@ import { PaymentAutoManager } from './admin/PaymentAutoManager';
 import { SeoManager } from './admin/SeoManager';
 import { TranslationStatsManager } from './admin/TranslationStatsManager';
 import { PageReportsManager } from './admin/PageReportsManager';
+import { DocActivityManager } from './admin/DocActivityManager';
+import { PurgeLogsPanel } from './admin/PurgeLogsPanel';
+import { AdminRolesManager } from './admin/AdminRolesManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag, History, KeyRound } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -43,6 +46,8 @@ interface AdminPanelModalProps {
   getIdToken: () => Promise<string>;
   /** v12.5: mở thẳng một nhóm (liên kết từ Telegram: /app/?admin=upgrade) */
   initialGroup?: string;
+  /** v12.20: quyền theo nhóm quản trị (null = chưa tải → coi như đủ quyền) */
+  staffPerms?: { primary: boolean; perms: string[]; roleName: string } | null;
 }
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
@@ -64,22 +69,24 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   appSettings,
   currentUserEmail,
   getIdToken,
-  initialGroup
+  initialGroup,
+  staffPerms
 }) => {
   const isFull = staffLevel >= 5;
+  const can = (p: string) => isFull && (isPrimaryAdmin || !staffPerms || staffPerms.primary || staffPerms.perms.includes(p));
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'stats' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
+  type Group = 'users' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>(() => {
-    const ok = ['users', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
+    const ok = ['users', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
     return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
   });
   const [pendingUpgrades, setPendingUpgrades] = useState(0);
   const refreshPending = React.useCallback(() => {
-    if (!isFull) return;
+    if (!can('upgrade')) return;
     getCountFromServer(query(collection(db, 'upgradeRequests'), where('status', '==', 'pending')))
       .then(s => setPendingUpgrades(s.data().count)).catch(() => { /* chưa đăng quy tắc v12.5 */ });
-  }, [isFull]);
+  }, [isFull, staffPerms, isPrimaryAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { refreshPending(); }, [refreshPending]);
   const [sysTab, setSysTab] = useState<SysTab>('health');
 
@@ -87,28 +94,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   type Section = 'people' | 'revenue' | 'content' | 'ops';
   const SECTION_LABEL: Record<Section, string> = { people: 'Người dùng', revenue: 'Doanh thu', content: 'Nội dung & hỗ trợ', ops: 'Vận hành' };
   const groups: Array<{ id: Group; section: Section; label: string; hint: string; icon: React.ElementType; show: boolean; badge?: number }> = [
-    { id: 'users', section: 'people', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: true },
-    { id: 'stats', section: 'people', label: 'Thống kê dịch', hint: 'Số trang theo loại, người dùng, lỗi', icon: BarChart3, show: isFull },
-    { id: 'upgrade', section: 'people', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản, tìm theo mã', icon: CreditCard, show: isFull, badge: pendingUpgrades },
-    { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, tài khoản nhận tiền', icon: Sliders, show: isFull },
+    { id: 'users', section: 'people', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: can('users') },
+    { id: 'stats', section: 'people', label: 'Thống kê dịch', hint: 'Số trang theo loại, người dùng, lỗi', icon: BarChart3, show: can('stats') },
+    { id: 'docs', section: 'people', label: 'Nhật ký tài liệu', hint: 'Ai xem, lưu, chia sẻ, nhận tài liệu nào', icon: History, show: can('docs') },
+    { id: 'upgrade', section: 'people', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản, tìm theo mã', icon: CreditCard, show: can('upgrade'), badge: pendingUpgrades },
+    { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
     { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
-    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: isFull },
-    { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: true },
-    { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: true },
-    { id: 'reports', section: 'content', label: 'Báo lỗi trang', hint: 'Ảnh trang dịch lỗi người dùng gửi, xuất ZIP', icon: Flag, show: isFull },
-    { id: 'inbox', section: 'content', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: isFull },
+    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: can('settings') },
+    { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: can('site') },
+    { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: can('seo') },
+    { id: 'reports', section: 'content', label: 'Báo lỗi trang', hint: 'Ảnh trang dịch lỗi người dùng gửi, xuất ZIP', icon: Flag, show: can('reports') },
+    { id: 'inbox', section: 'content', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng', icon: MessagesSquare, show: can('inbox') },
     { id: 'assistant', section: 'content', label: 'Trợ lý MedTran', hint: 'Cấu hình AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
     { id: 'notify', section: 'ops', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
-    { id: 'logs', section: 'ops', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: isFull },
-    { id: 'system', section: 'ops', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: isFull },
+    { id: 'logs', section: 'ops', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: can('logs') },
+    { id: 'roles', section: 'ops', label: 'Nhóm quản trị', hint: 'Tạo nhóm, giao quyền, rà soát', icon: KeyRound, show: isPrimaryAdmin },
+    { id: 'system', section: 'ops', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: can('system') || can('syskeys') },
   ];
   const sysTabs: Array<{ id: SysTab; label: string; show: boolean }> = [
-    { id: 'health', label: 'Kiểm tra hệ thống', show: true },
-    { id: 'keys', label: 'Key hệ thống', show: true },
-    { id: 'danger', label: 'Đặt lại toàn bộ', show: isPrimaryAdmin },
+    { id: 'health', label: 'Kiểm tra hệ thống', show: can('system') },
+    { id: 'keys', label: 'Key hệ thống', show: can('syskeys') },
+    { id: 'danger', label: 'Xoá nhật ký & đặt lại', show: isPrimaryAdmin },
   ];
-  const current = groups.find(g => g.id === group && g.show) ? group : 'users';
-  const sub = sysTabs.find(t => t.id === sysTab && t.show) ? sysTab : 'health';
+  const current: Group = groups.find(g => g.id === group && g.show) ? group : (groups.find(g => g.show)?.id || 'users');
+  const sub: SysTab = sysTabs.find(t => t.id === sysTab && t.show) ? sysTab : (sysTabs.find(t => t.show)?.id || 'health');
 
   return (
     <div className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -119,7 +128,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Shield className="w-5 h-5 text-amber-600 shrink-0" />
             <h2 id="admin-title" className="font-semibold text-slate-900 text-base">Quản trị</h2>
-            <span className="text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : 'Quản trị · Level 5'}</span>
+            <span className="text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : `Quản trị · Level 5${staffPerms?.roleName ? ` · nhóm ${staffPerms.roleName}` : ''}`}</span>
           </div>
           <button onClick={onClose} aria-label="Đóng"
             className="p-2 -m-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 transition-colors">
@@ -194,6 +203,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
             {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
+            {current === 'docs' && isFull && <DocActivityManager showToast={showToast} />}
+            {current === 'roles' && isPrimaryAdmin && <AdminRolesManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'stats' && isFull && <TranslationStatsManager showToast={showToast} level1Limits={appSettings?.level1Limits} />}
             {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
             {current === 'seo' && <SeoManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />}
@@ -207,7 +218,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
             {current === 'system' && sub === 'health' && <SystemHealthPanel showToast={showToast} getIdToken={getIdToken} />}
             {current === 'system' && sub === 'keys' && <SystemShopAiKeyManager showToast={showToast} getIdToken={getIdToken} />}
-            {current === 'system' && sub === 'danger' && isPrimaryAdmin && <FactoryResetPanel showToast={showToast} />}
+            {current === 'system' && sub === 'danger' && isPrimaryAdmin && <><PurgeLogsPanel showToast={showToast} getIdToken={getIdToken} /><FactoryResetPanel showToast={showToast} /></>}
           </div>
         </div>
       </div>

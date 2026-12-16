@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { logDocAction, errText } from './services/docActivity';
 import { dlog } from './utils/dlog';
 import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
 import * as pdfjs from 'pdfjs-dist';
@@ -675,8 +676,11 @@ export default function App() {
     return !!val && !isKnownGeminiPrefix(val);
   };
 
+  // v12.20: Level 1–3 được dùng key hệ thống khi quản trị chia sẻ (riêng hoặc toàn hệ thống từ Level thấp hơn)
+  const sharedSystemPoolRef = useRef(false);
   const isKeyAllowedForLevel = (k: { id?: string; value?: string; engine?: string; isSystem?: boolean; disabled?: boolean; levelLocked?: boolean }, level: number) => {
     if (!k || k.disabled || k.levelLocked) return false;
+    if (level < 4 && k.id === 'system_proxy') return sharedSystemPoolRef.current;
     // Level 4+: key của mọi hệ thống + key hệ thống (qua máy chủ).
     if (level >= 4) return k.id === 'system_proxy' || !!(k.value || '').trim();
     // Level 2 & 3: chỉ dùng key Google Gemini miễn phí (Level 2: tối đa 1 key; Level 3: nhiều key tự đảo).
@@ -710,7 +714,7 @@ export default function App() {
           ? !isKeyShopAIKey(targetKey || { value: trimmedVal })
           : (targetKey ? !isKeyShopAIKey(targetKey) : isKnownGeminiPrefix(trimmedVal))
       );
-      if (!isGoogleFree && effectiveUserLevel < 4) {
+      if (!isGoogleFree && !isSys && effectiveUserLevel < 4) {
         setKeyTestResults(prev => ({
           ...prev,
           [keyId]: { success: false, error: "Key Proxy / hệ thống AI khác chỉ dành cho Gói Chuyên gia (Level 4) trở lên." }
@@ -1172,6 +1176,7 @@ export default function App() {
     setShowExplorer(false);
     setIsLocalOnly(true);
     setCurrentFileName(localFile.name);
+    void logDocAction('view', { docName: localFile.name, detail: 'Tệp trên máy (chưa lưu)' });
     
     // On mobile, switch to split view automatically when opening a file
     if (window.innerWidth < 768) {
@@ -1272,6 +1277,7 @@ export default function App() {
       } catch (error: any) {
         console.warn("Could not save document record to Firestore:", error);
       }
+      void logDocAction('save_drive', { docName: fileToUpload.name, docId: uploadedDriveFile.id });
 
       setIsLocalOnly(false);
 
@@ -1285,6 +1291,7 @@ export default function App() {
       }, 1500);
     } catch (error: any) {
       console.error("Error uploading to Google Drive:", error);
+      void logDocAction('save_drive', { docName: fileToUpload.name, ok: false, detail: errText(error) });
       setUploadTasks(prev => prev.map(t => 
         t.id === taskId ? { ...t, status: 'error' } : t
       ));
@@ -1443,6 +1450,23 @@ export default function App() {
     return getEffectiveUserLevel(currentUserProfile, false);
   }, [user, userRole, currentUserProfile]);
   const isStaff = effectiveUserLevel >= 5;
+  // v12.20: quyền theo nhóm quản trị (máy chủ quyết định; chưa tải xong thì coi như đủ quyền để không khoá nhầm)
+  const [staffPerms, setStaffPerms] = useState<{ primary: boolean; perms: string[]; roleName: string } | null>(null);
+  useEffect(() => {
+    if (!user || !isStaff) { setStaffPerms(null); return; }
+    let alive = true;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const r = await fetch('/api/admin/admin-roles?me=1', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (alive) setStaffPerms({ primary: j.primary === true, perms: Array.isArray(j.perms) ? j.perms : [], roleName: String(j.roleName || '') });
+      } catch { /* giữ mặc định */ }
+    })();
+    return () => { alive = false; };
+  }, [user, isStaff]);
+  const staffCan = useCallback((p: string) => isStaff && (effectiveUserLevel >= 6 || !staffPerms || staffPerms.primary || staffPerms.perms.includes(p)), [isStaff, effectiveUserLevel, staffPerms]);
   useEffect(() => {
     if (!upgradeInit || !user || !isUserProfileLoaded) return;
     try { sessionStorage.removeItem('medtran_pending_upgrade'); } catch { /* */ }
@@ -1835,7 +1859,7 @@ export default function App() {
   }, []);
   const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number }>({ state: 'unknown' });
   useEffect(() => {
-    if (!user || effectiveUserLevel < 4) {
+    if (!user) {
       setSystemPool({ state: 'unknown' });
       return;
     }
@@ -1867,8 +1891,9 @@ export default function App() {
       }
     });
 
-    // Virtual system Key Pool choice for Level >= 4 (Chuyên gia & Quản trị)
-    if (effectiveUserLevel >= 4) {
+    // Virtual system Key Pool choice for Level >= 4 (Chuyên gia & Quản trị) — v12.20: và mọi Level được chia sẻ key hệ thống
+    sharedSystemPoolRef.current = systemPool.state === 'on';
+    if (effectiveUserLevel >= 4 || systemPool.state === 'on') {
       if (!combined.find(k => k.id === 'system_proxy')) {
         const off = systemPool.state === 'off';
         combined.push({
@@ -2283,7 +2308,7 @@ export default function App() {
 
   // Số key của từng thành viên (Level 4–5) — lấy từ máy chủ, KHÔNG đọc giá trị key của ai
   const fetchUserKeysMap = useCallback(async () => {
-    if (!user || !isStaff) { setUserKeysMap({}); return; }
+    if (!user || !isStaff || !staffCan('userkeys')) { setUserKeysMap({}); return; }
     try {
       const token = await user.getIdToken();
       const r = await fetch('/api/admin/user-keys?summary=1', { headers: { Authorization: `Bearer ${token}` } });
@@ -2291,7 +2316,7 @@ export default function App() {
     } catch (err) {
       console.warn("User keys map fetch error:", err);
     }
-  }, [user, isStaff]);
+  }, [user, isStaff, staffCan]);
   useEffect(() => { fetchUserKeysMap(); }, [fetchUserKeysMap]);
 
   /** v11.20: ghi nhật ký thay đổi tài khoản (users/{uid}/history) — lỗi ghi không chặn thao tác chính */
@@ -2878,7 +2903,7 @@ export default function App() {
   }, [isAuthReady, user, isStaff]);
 
   const fetchAllUsers = async () => {
-    if (!isStaff || !user) return;
+    if (!isStaff || !user || !staffCan('users')) return;
     fetchUserKeysMap();
     setIsFetchingUsers(true);
     
@@ -3261,6 +3286,7 @@ export default function App() {
         translations
       });
       showToast("Đã tải tệp Word (.docx)", "success");
+      void logDocAction('export', { docId: fileId || undefined, docName: currentFileName, detail: `Word, ${availablePages.length} trang` });
     } catch (error: any) {
       console.error("Error generating docx:", error);
       // Fallback to markdown if docx fails
@@ -3608,6 +3634,7 @@ export default function App() {
     setFileId(fileData.id);
     setFileOwnerId(fileData.ownerId || user?.uid || null);
     setCurrentFileName(fileData.name);
+    if (!isAutoRestore) void logDocAction('view', { docId: fileData.id, docName: fileData.name, ownerId: fileData.ownerId || undefined });
     setShowExplorer(false);
     setIsLocalOnly(false);
 
@@ -3697,6 +3724,7 @@ export default function App() {
       showToast("Vui lòng đăng nhập để mở tài liệu.", "info");
       return;
     }
+    if (!isAutoRestore) void logDocAction('open_drive', { docId: driveFile.id, docName: driveFile.name });
 
     // v10.3: dọn tài liệu cũ NGAY (trước đây không tăng thế hệ, không huỷ dịch toàn bộ, bản dịch đệm bị xoá sau khi tải)
     const gen = beginFileSwitch();
@@ -5857,6 +5885,7 @@ export default function App() {
               onBulkTranslate={handleBulkTranslateFromExplorer}
               onOpenGoogleDrive={() => setShowDrivePickerModal(true)}
               showToast={showToast}
+              ensureDriveAccess={ensureDriveAccess}
             />
           </div>
         ) : (
@@ -9214,6 +9243,7 @@ export default function App() {
           onUpdateRole={updateUserRole}
           onDeleteUser={deleteUserAccount}
           staffLevel={effectiveUserLevel}
+          staffPerms={staffPerms}
           isPrimaryAdmin={isPrimaryAdminUser(user)}
           appSettings={appSettings}
           currentUserEmail={user?.email || ''}

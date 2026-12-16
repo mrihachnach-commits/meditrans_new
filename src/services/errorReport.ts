@@ -6,6 +6,7 @@
  *   window.dispatchEvent(new CustomEvent('meditran:client-error', { detail: { kind, code, message, path } }))
  * Cùng một lỗi chỉ gửi 1 lần / 10 phút; tối đa 30 lần mỗi phiên.
  */
+import { redactKeys } from '../utils/redactKeys';
 import { auth } from '../firebase';
 import { call, isMysqlStore } from './translationStore';
 
@@ -30,7 +31,7 @@ async function send(info: ClientErrorInfo) {
   try {
     await call('logError', {
       kind: info.kind, code: String(info.code || '').slice(0, 64),
-      message: String(info.message || '').slice(0, 500), path: String(info.path || '').slice(0, 200),
+      message: redactKeys(String(info.message || '')).slice(0, 500), path: redactKeys(String(info.path || '')).slice(0, 200),
     });
   } catch { /* máy chủ lỗi: thôi */ }
 }

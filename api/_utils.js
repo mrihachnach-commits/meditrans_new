@@ -269,6 +269,16 @@ export const isFirebaseQuotaError = (e) => {
   const msg = String(e?.message || e?.details || "");
   return code === 8 || code === "resource-exhausted" || /RESOURCE_EXHAUSTED|quota (exceeded|limit)|exceeded.*quota/i.test(msg);
 };
+// v12.20: không gửi / ghi bất kỳ chuỗi nào giống key hay token (bản rút gọn của src/utils/redactKeys.ts)
+export const redactSecrets = (t) => String(t ?? "")
+  .replace(/(Bearer|Basic)\s+[A-Za-z0-9_\-.=+/]{8,}/gi, "$1 [đã ẩn]")
+  .replace(/((?:api[_-]?key|key|token|secret|password|authorization)["']?\s*[:=]\s*["']?)[^\s"'&,;]{6,}/gi, "$1[đã ẩn]")
+  .replace(/AIza[0-9A-Za-z_\-]{10,}/g, "[đã ẩn]")
+  .replace(/\b(?:sk|pk|rk)[-_](?:[A-Za-z0-9]+[-_])*[A-Za-z0-9]{8,}/g, "[đã ẩn]")
+  .replace(/\b(?:gsk|xai|hf|ghp|gho|glpat|ya29)[-_.][A-Za-z0-9_\-.]{8,}/g, "[đã ẩn]")
+  .replace(/\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}(?:\.[A-Za-z0-9_\-]+)?/g, "[đã ẩn]")
+  .replace(/\b[A-Za-z0-9_\-]{32,}\b/g, "[đã ẩn]")
+  .replace(/(?:\.\.\.|…|•{2,})[A-Za-z0-9]{3,6}\b/g, "[đã ẩn]");
 export const reportServerError = async (info) => {
   const url = String(process.env.TRANSLATION_API_URL || process.env.VITE_TRANSLATION_API_URL || "").trim();
   const secret = String(process.env.TRANSLATION_API_SERVER_SECRET || process.env.TRANSLATION_API_PURGE_SECRET || "").trim();
@@ -278,7 +288,7 @@ export const reportServerError = async (info) => {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Purge-Secret": secret },
       body: JSON.stringify({ action: "site.logError", kind: info.kind || "http500", code: String(info.code || "").slice(0, 64),
-        message: String(info.message || "").slice(0, 500), path: String(info.path || "").slice(0, 200), uid: info.uid || "" }),
+        message: redactSecrets(info.message).slice(0, 500), path: redactSecrets(info.path).slice(0, 200), uid: info.uid || "" }),
       redirect: "error",
       signal: AbortSignal.timeout(3000),
     });
@@ -288,7 +298,7 @@ export const reportServerError = async (info) => {
 export const sendApiError = (res, err, fallback = "Lỗi hệ thống") => {
   const status = Number(err?.status) || 500;
   if (!err?.status || status >= 500) {
-    console.error("[Server] API error:", err?.message || err?.error || err, err?.details || "");
+    console.error("[Server] API error:", redactSecrets(err?.message || err?.error || err), redactSecrets(err?.details || ""));
     const quota = isFirebaseQuotaError(err);
     // Không chờ: ghi nhật ký song song với câu trả lời
     void reportServerError({

@@ -1,7 +1,8 @@
+import { redactKeys } from "../../src/utils/redactKeys.js";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { firebaseConfig, getAdminApp, CustomRequest } from "../firebaseAdmin.js";
-import { checkAdmin, sendApiError, requireAdminDb, isFirebaseQuotaError, reportServerError } from "../../api/_utils.js";
+import { checkAdmin, sendApiError, requireAdminDb, isFirebaseQuotaError, reportServerError, isPrimaryAdminToken } from "../../api/_utils.js";
 import { callTranslationServer, purgeTranslationStore } from "../../api/_translationApi.js";
 
 /**
@@ -62,6 +63,37 @@ export default async function handler(req: CustomRequest, res: any) {
         const r = await callTranslationServer("site.fix", { what: body.what });
         if (!r.ok) return res.status(502).json({ error: mysqlProblem(r) });
         return res.status(200).json({ fixed: r.data?.fixed ?? 0 });
+      }
+      // v12.20: xoá toàn bộ nhật ký (có thể chứa key do nhà cung cấp AI trả về) — chỉ quản trị viên chính
+      if (body.action === "purgeLogs") {
+        if (!isPrimaryAdminToken(caller)) return res.status(403).json({ error: "Chỉ quản trị viên chính xoá được toàn bộ nhật ký." });
+        const allowed = ["errors", "adminLogs", "translationErrors", "docActivity"];
+        const targets: string[] = Array.isArray(body.targets) ? body.targets.filter((t: any) => allowed.includes(t)) : allowed;
+        const db = requireAdminDb();
+        const out: Record<string, number | string> = {};
+        const wipe = async (col: string) => {
+          let n = 0;
+          for (let guard = 0; guard < 200; guard++) {
+            const snap = await db.collection(col).limit(400).get();
+            if (snap.empty) break;
+            const b = db.batch();
+            snap.docs.forEach((d: any) => b.delete(d.ref));
+            await b.commit();
+            n += snap.size;
+            if (snap.size < 400) break;
+          }
+          return n;
+        };
+        for (const t of targets) {
+          try {
+            if (t === "errors") {
+              const r = await callTranslationServer("site.fix", { what: "clearErrors" });
+              out[t] = r.ok ? Number(r.data?.fixed ?? 0) : mysqlProblem(r);
+            } else out[t] = await wipe(t);
+          } catch (e: any) { out[t] = "lỗi: " + redactKeys(e?.message || e).slice(0, 120); }
+        }
+        (req as any).auditSummary = `Xoá toàn bộ nhật ký: ${Object.entries(out).map(([k, v]) => `${k} ${v}`).join(", ")}`;
+        return res.status(200).json({ success: true, result: out });
       }
       if (body.action === "purgeOrphan") {
         const uid = String(body.uid || "");
@@ -127,7 +159,11 @@ export default async function handler(req: CustomRequest, res: any) {
     const my: any = { configured: r.configured, ok: r.ok, ms: r.ms };
     if (!r.configured) my.error = "Chưa bật MySQL: thiếu VITE_TRANSLATION_API_URL hoặc TRANSLATION_API_PURGE_SECRET (≥ 32 ký tự) trên Vercel.";
     else if (!r.ok) my.error = mysqlProblem(r);
-    else my.diag = r.data;
+    else {
+      my.diag = r.data;
+      // v12.20: nhật ký lỗi cũ có thể chứa key do nhà cung cấp AI trả về → luôn che trước khi gửi về trình duyệt
+      if (Array.isArray(my.diag?.recentErrors)) my.diag.recentErrors = my.diag.recentErrors.map((e: any) => ({ ...e, message: redactKeys(e?.message), path: redactKeys(e?.path) }));
+    }
     results.mysql = my;
 
     // ---- Đồng bộ: dữ liệu MySQL của tài khoản đã bị xoá trên Firebase ----

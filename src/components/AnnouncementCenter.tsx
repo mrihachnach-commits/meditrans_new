@@ -5,7 +5,7 @@
  * sửa nội dung một thông báo thì nó hiện lại như thông báo mới.
  */
 import React from 'react';
-import { Bell, X, Megaphone, Tag, AlertTriangle, CheckCircle2, Info, Pin, FlaskConical, Mail, Clock, XCircle, PartyPopper } from 'lucide-react';
+import { Bell, X, Megaphone, Tag, AlertTriangle, CheckCircle2, Info, Pin, FlaskConical, Mail, Clock, XCircle, PartyPopper, Share2 } from 'lucide-react';
 import { collection, query, orderBy, limit, onSnapshot, writeBatch, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
@@ -149,7 +149,7 @@ export const AnnouncementModal: React.FC<{
               <h3 className="text-[11px] font-semibold text-slate-500">Của bạn</h3>
               {personal.slice(0, 5).map(n => {
                 const st = NOTICE_STYLE[n.status] || NOTICE_STYLE.pending;
-                const Icon = st.icon;
+                const Icon = n.kind === 'share' ? Share2 : st.icon;
                 const t = n.createdAt?.toDate ? n.createdAt.toDate() : null;
                 return (
                   <article key={n.id} className={`rounded-xl border p-4 ${st.border}`}>

@@ -52,7 +52,7 @@ Sau khi đăng nhập, bạn vào màn hình **Quản lý tài liệu**. Từ đ
 - **Mở từ Drive**: mở tài liệu đã lưu trên Google Drive.
 - **Tạo thư mục** để sắp xếp tài liệu theo chuyên đề.
 - **Tìm kiếm** theo tên, **sắp xếp** theo tên, thời gian hoặc dung lượng.
-- Xem tài liệu người khác chia sẻ trong thẻ **Được chia sẻ**.
+- Tài liệu đồng nghiệp gửi cho bạn hiện trong thẻ **Được chia sẻ** (có số đếm màu đỏ) và được hỏi ngay khi bạn mở ứng dụng.
 
 ![Màn hình Quản lý tài liệu với thư mục và tệp PDF](/huong-dan/anh/04-quan-ly-tai-lieu.webp?v=12165 "Quản lý tài liệu: thư mục màu vàng, tệp PDF màu xanh.")
 
@@ -60,7 +60,7 @@ Bấm nút **⋮** ở góc mỗi tệp để mở menu: **Dịch toàn bộ**, 
 
 ![Menu thao tác của một tệp PDF](/huong-dan/anh/05-menu-tai-lieu.webp "Menu của một tệp: dịch toàn bộ ngay từ ngoài, chia sẻ, di chuyển, đổi tên, xoá.")
 
-**Chia sẻ** gửi tài liệu cho đồng nghiệp qua email tài khoản MedTran của họ. Người nhận thấy tài liệu trong thẻ **Được chia sẻ**.
+**Chia sẻ** gửi tài liệu cho đồng nghiệp qua email tài khoản MedTran của họ. Lần mở MedTran tiếp theo, người nhận được hỏi **Nhận** hay **Từ chối**. Bấm **Nhận**, Google hiện cửa sổ chọn tệp: bấm **Chọn** một lần để cho phép MedTran mở tệp của người gửi. MedTran tạo bản sao (kèm toàn bộ bản dịch) trong thư mục MedTran trên Google Drive của người nhận và đưa vào mục **Của tôi**. Thẻ **Được chia sẻ** chỉ giữ những tài liệu chưa trả lời; đã nhận hoặc đã từ chối thì tự ẩn. Kết quả chia sẻ, nhận hay từ chối (thành công hoặc lỗi) đều được báo trong chuông **Thông báo** cho cả người chia sẻ lẫn người nhận.
 
 ![Hộp thoại chia sẻ tài liệu qua email](/huong-dan/anh/06-chia-se.webp "Chia sẻ tài liệu: nhập email người nhận rồi bấm Chia sẻ ngay.")
 

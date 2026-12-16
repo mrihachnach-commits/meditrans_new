@@ -6,6 +6,7 @@
  * Gửi sau 20 giây yên lặng, khi đủ 15 trang, hoặc khi người dùng rời trang (fetch keepalive).
  * Gửi lỗi → giữ lại trong localStorage, gửi bù lần sau.
  */
+import { redactKeys } from '../utils/redactKeys';
 import { auth } from '../firebase';
 import { getTodayDateString } from './usageTracker';
 
@@ -51,7 +52,7 @@ export function classifyError(e: unknown): StatErr {
 
 /** Xoá mọi thứ nhạy cảm khỏi nội dung lỗi: API key, token, tham số key=, email; cắt ngắn */
 export function sanitizeErrorText(t: unknown, max = 300): string {
-  return String(t ?? '')
+  return redactKeys(String(t ?? ''))
     .replace(/AIza[0-9A-Za-z_\-]{20,}/g, '[key]')
     .replace(/\b(sk|pk|rk|gsk|xai)-[A-Za-z0-9_\-]{8,}/g, '[key]')
     .replace(/([?&](?:key|api_key|apikey|token|access_token|auth)=)[^&\s"']+/gi, '$1[ẩn]')

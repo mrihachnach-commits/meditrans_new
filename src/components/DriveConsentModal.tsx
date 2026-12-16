@@ -7,17 +7,19 @@ import React, { useState } from 'react';
 import { HardDrive, ShieldCheck, FolderOpen, Loader2, X, Laptop } from 'lucide-react';
 import { connectGoogleDrive } from '../services/googleDriveService';
 
-export type DriveConsentReason = 'save' | 'open' | 'share';
+export type DriveConsentReason = 'save' | 'open' | 'share' | 'receive';
 
 const TITLE: Record<DriveConsentReason, string> = {
   save: 'Lưu tài liệu lên Google Drive',
   open: 'Mở tài liệu đã lưu trên Google Drive',
   share: 'Chia sẻ tài liệu qua Google Drive',
+  receive: 'Nhận tài liệu được chia sẻ',
 };
 const LEAD: Record<DriveConsentReason, string> = {
   save: 'Tệp PDF sẽ được lưu vào thư mục MedTran trên Google Drive của bạn, để mở lại trên máy khác và chia sẻ cho đồng nghiệp.',
   open: 'Tài liệu này được lưu trên Google Drive của bạn. MedTran cần quyền Drive để mở lại tệp.',
   share: 'Để người nhận mở được tệp, MedTran cần cấp quyền xem tệp trên Google Drive của bạn.',
+  receive: 'Bản sao tài liệu sẽ được lưu vào thư mục MedTran trên Google Drive của bạn, kèm toàn bộ bản dịch.',
 };
 
 export const DriveConsentModal: React.FC<{ reason: DriveConsentReason; onDone: (ok: boolean) => void }> = ({ reason, onDone }) => {

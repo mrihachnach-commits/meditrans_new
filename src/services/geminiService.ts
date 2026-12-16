@@ -565,7 +565,7 @@ export class GeminiService implements TranslationService {
     await this.waitForKeyRateLimit(key);
     
     const isProxy = this.isCurrentKeyProxy(key);
-    dlog(`[MedTran] Using key: ...${key.substring(key.length - 4)} (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
+    dlog(`[MedTran] Using key (${isProxy ? 'Proxy / Hệ thống' : 'Google Gemini'}) — engine "${this.modelName}" → model ${isProxy ? this.mapModelForOpenAI(this.modelName) : this.googleModel(key)}`);
     return { ai: null, key };
   }
 
@@ -594,12 +594,12 @@ export class GeminiService implements TranslationService {
 
     if (exhaustedKey) {
       const waitTime = isQuotaError ? 20000 : 5000;
-      console.warn(`[MedTran] Key ...${exhaustedKey.slice(-4)} ${isQuotaError ? 'QUOTA EXHAUSTED' : 'ERROR'}. Cooldown: ${waitTime}ms`);
+      console.warn(`[MedTran] Một key ${isQuotaError ? 'QUOTA EXHAUSTED' : 'ERROR'}. Cooldown: ${waitTime}ms`);
       this.exhaustedKeys.add(exhaustedKey);
       
       setTimeout(() => {
         this.exhaustedKeys.delete(exhaustedKey);
-        dlog(`[MedTran] Key ...${exhaustedKey.slice(-4)} recovered.`);
+        dlog(`[MedTran] Key hồi phục.`);
       }, waitTime);
     }
     
@@ -692,9 +692,9 @@ export class GeminiService implements TranslationService {
     if (alive.length === 0) {
       const raw = String(error?.message || error || '');
       const code = GeminiService.shortGoogleError(raw);
-      throw new Error(`Key Google Gemini ...${key.slice(-4)} bị từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, đã bật "Generative Language API", hoặc dùng key khác.`);
+      throw new Error(`Key Google Gemini bị từ chối (${code}). Hãy kiểm tra: key còn hiệu lực, đã bật "Generative Language API", hoặc dùng key khác.`);
     }
-    console.warn(`[MedTran] Key Google ...${key.slice(-4)} bị từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
+    console.warn(`[MedTran] Một key Google bị từ chối → tạm bỏ qua 10 phút, dùng key khác.`);
   }
 
   private isKeyDead(key: string): boolean {

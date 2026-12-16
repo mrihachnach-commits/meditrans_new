@@ -73,6 +73,19 @@ service cloud.firestore {
       return isAdmin();
     }
 
+    // v12.20: quyền theo nhóm quản trị. Quản trị chưa gán nhóm (adminRole rỗng) = Toàn quyền như trước.
+    function myAdminRoleId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('adminRole', '');
+    }
+    function hasPerm(p) {
+      return isPrimaryAdmin() || (isAdmin() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        myAdminRoleId() == '' ||
+        (exists(/databases/$(database)/documents/adminRoles/$(myAdminRoleId())) &&
+         get(/databases/$(database)/documents/adminRoles/$(myAdminRoleId())).data.get('perms', []).hasAny([p]))
+      ));
+    }
+
     // Quản trị viên chính (Level 6) — người duy nhất cấp/thu hồi quyền Quản trị (Level 5)
     function isPrimaryAdmin() {
       return request.auth != null && (
@@ -83,7 +96,8 @@ service cloud.firestore {
 
     // Đổi vai trò quản trị (Level 5) chỉ Quản trị viên chính (Level 6) được làm
     function roleChangeAllowed() {
-      return incoming().get('role', 'user') == existing().get('role', 'user') ||
+      return (incoming().get('role', 'user') == existing().get('role', 'user') &&
+              incoming().get('adminRole', '') == existing().get('adminRole', '')) ||
              isPrimaryAdmin();
     }
 
@@ -339,11 +353,11 @@ service cloud.firestore {
     // ===============================================================
 
     match /users {
-      allow list: if isStaff();
+      allow list: if hasPerm('users');
     }
 
     match /users/{userId} {
-      allow list: if isStaff();
+      allow list: if hasPerm('users');
 
       // v11.20: nhật ký thay đổi tài khoản (Level, thời hạn, gói Lưu trữ, khoá, vai trò) — Quản trị ghi/đọc, không sửa/xoá
       // v12.5.2: thông báo riêng (máy chủ tạo khi gửi / duyệt / từ chối yêu cầu nâng cấp); chủ tài khoản chỉ đánh dấu đã đọc hoặc xoá
@@ -353,7 +367,7 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read is bool;
         allow delete: if isOwner(userId);
         // v12.5.6: Quản trị (Level 5+) gửi thông báo khi đổi Level / ngày / gói Lưu trữ / vai trò của tài khoản
-        allow create: if isAdmin() &&
+        allow create: if hasPerm('users') &&
           incoming().keys().hasOnly(['kind', 'status', 'title', 'body', 'read', 'createdAt']) &&
           incoming().kind == 'account' && incoming().status in ['up', 'down', 'changed'] &&
           incoming().title is string && incoming().title.size() <= 120 &&
@@ -362,7 +376,7 @@ service cloud.firestore {
       }
       match /history/{entryId} {
         allow read: if isStaff();
-        allow create: if isStaff() &&
+        allow create: if hasPerm('users') &&
           incoming().keys().hasOnly(['type', 'summary', 'by', 'byEmail', 'at', 'from', 'to', 'expiresAt', 'days']) &&
           incoming().type in ['create', 'level', 'storage', 'block', 'role', 'password'] &&
           incoming().summary is string && incoming().summary.size() <= 300 &&
@@ -373,7 +387,7 @@ service cloud.firestore {
       // v10.3: isSelf (không xét isBlocked) để người bị khoá vẫn đọc được trạng thái của mình
       allow get: if isSelf(userId) || isStaff();
       // Quản trị viên (Level 5+) tạo hồ sơ cho người khác; người dùng tự tạo hồ sơ của mình (chỉ hồ sơ thường)
-      allow create: if (isAdmin() && (!(incoming().get('role', 'user') in ['admin', 'deputy']) || isPrimaryAdmin())) || (isSignedIn() && isSelf(userId) && (
+      allow create: if (hasPerm('users') && ((!(incoming().get('role', 'user') in ['admin', 'deputy']) && incoming().get('adminRole', '') == '') || isPrimaryAdmin())) || (isSignedIn() && isSelf(userId) && (
           isValidUser(incoming()) && 
           isValidUserResource(incoming()) &&
           incoming().uid == request.auth.uid &&
@@ -383,11 +397,11 @@ service cloud.firestore {
           (!('levelExpiresAt' in incoming()) || incoming().levelExpiresAt == null) &&
           incoming().get('cloudStorageEnabled', false) == false &&
           (!('cloudStorageExpiresAt' in incoming()) || incoming().cloudStorageExpiresAt == null) &&
-          !('planId' in incoming()) && !('monthlyTokenLimit' in incoming()) &&
+          !('planId' in incoming()) && !('monthlyTokenLimit' in incoming()) && !('adminRole' in incoming()) &&
           incoming().get('isBlocked', false) == false
       ));
       // Level 5+: quản lý tài khoản thành viên; đổi role Level 5 chỉ Level 6 (Quản trị viên chính).
-      allow update: if (isAdmin() && roleChangeAllowed() && (
+      allow update: if (hasPerm('users') && roleChangeAllowed() && (
         isPrimaryAdmin() ||
         !(existing().get('role', 'user') in ['admin', 'deputy'])
       )) || (
@@ -395,7 +409,7 @@ service cloud.firestore {
         isValidUser(incoming()) && 
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL'])
       );
-      allow delete: if isAdmin() && (isPrimaryAdmin() || !(existing().get('role', 'user') in ['admin', 'deputy']));
+      allow delete: if hasPerm('users') && (isPrimaryAdmin() || !(existing().get('role', 'user') in ['admin', 'deputy']));
 
       match /settings/{settingId} {
         allow get: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
@@ -495,15 +509,15 @@ service cloud.firestore {
 
     match /blacklist/{email} {
       allow get: if isSignedIn() && (('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == email) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && isValidBlacklist(incoming());
-      allow delete: if isAdmin();
+      allow list: if hasPerm('users');
+      allow create, update: if hasPerm('users') && isValidBlacklist(incoming());
+      allow delete: if hasPerm('users');
     }
 
     // Cấu hình giới hạn Level 1 & bảng giá gói nâng cấp / lưu trữ (chỉ Quản trị Level 5+ sửa)
     match /appConfig/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isAdmin() && docId == 'settings' && isValidAppConfig(incoming());
+      allow create, update: if hasPerm('settings') && docId == 'settings' && isValidAppConfig(incoming());
       allow delete: if isPrimaryAdmin();
     }
 
@@ -519,8 +533,8 @@ service cloud.firestore {
     }
     // v12.3: hội thoại với trợ lý MedTran và góp ý — chỉ máy chủ ghi; Quản trị (Level 5+) xem, đánh dấu, ghi chú, xoá
     match /assistantChats/{docId} {
-      allow read, delete: if isAdmin();
-      allow update: if isAdmin() &&
+      allow read, delete: if hasPerm('inbox');
+      allow update: if hasPerm('inbox') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewed', 'adminNote']) &&
         request.resource.data.get('reviewed', false) is bool &&
         request.resource.data.get('adminNote', '') is string && request.resource.data.get('adminNote', '').size() <= 2000;
@@ -528,12 +542,17 @@ service cloud.firestore {
     }
     // v12.5: yêu cầu nâng hạng — chỉ máy chủ tạo/duyệt (api/site, api/admin/upgrade-requests); người dùng xem yêu cầu của mình
     match /upgradeRequests/{docId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow read: if hasPerm('upgrade') || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+    // v12.20: nhóm quản trị — chỉ máy chủ ghi (/api/admin/admin-roles); quản trị đọc được để biết quyền
+    match /adminRoles/{roleId} {
+      allow read: if isAdmin();
       allow write: if false;
     }
     // v12.5: Nhật ký quản trị — append-only; ứng dụng chỉ ghi tên chính người thao tác; máy chủ ghi thao tác qua /api/admin/*
     match /adminLogs/{docId} {
-      allow read: if isAdmin();
+      allow read: if hasPerm('logs');
       allow create: if isAdmin() &&
         incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'summary', 'targetUid', 'targetEmail', 'source', 'at']) &&
         incoming().actorUid == request.auth.uid &&
@@ -555,8 +574,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /feedback/{docId} {
-      allow read, delete: if isAdmin();
-      allow update: if isAdmin() &&
+      allow read, delete: if hasPerm('inbox');
+      allow update: if hasPerm('inbox') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'handledBy', 'handledAt']) &&
         request.resource.data.get('status', 'new') in ['new', 'seen', 'done'] &&
         request.resource.data.get('adminNote', '') is string && request.resource.data.get('adminNote', '').size() <= 2000;

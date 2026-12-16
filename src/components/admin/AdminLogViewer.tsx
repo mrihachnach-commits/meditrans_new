@@ -2,6 +2,7 @@
  * v12.5: Quản trị → Nhật ký quản trị (Level 5+ xem; Quản trị viên chính xoá được nhật ký cũ).
  * Mỗi dòng: ai, lúc nào, làm gì, với tài khoản nào. Nguồn: máy chủ (/api/admin/*) và ứng dụng (thao tác ghi thẳng Firestore).
  */
+import { redactKeys } from '../../utils/redactKeys';
 import React from 'react';
 import { collection, query, where, orderBy, limit, getDocs, Timestamp, writeBatch } from 'firebase/firestore';
 import { ScrollText, Loader2, Download, Search, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -36,7 +37,7 @@ export const AdminLogViewer: React.FC<{ showToast: Toast; isPrimaryAdmin: boolea
       const end = new Date(start.getTime() + 86400_000);
       const snap = await getDocs(query(collection(db, 'adminLogs'),
         where('at', '>=', Timestamp.fromDate(start)), where('at', '<', Timestamp.fromDate(end)), orderBy('at', 'desc'), limit(1000)));
-      setRows(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setRows(snap.docs.map(d => { const x: any = d.data(); return { id: d.id, ...x, summary: redactKeys(x.summary) }; }));
     } catch { showToast('Không đọc được nhật ký (cần đăng quy tắc Firestore v12.5).', 'error'); }
     finally { setLoading(false); }
   }, [day, showToast]);

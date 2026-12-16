@@ -1,3 +1,5 @@
+import { redactKeys } from "../../src/utils/redactKeys.js";
+import { accessibleKeys, orderKeys } from "../../lib/systemKeys/access.js";
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
@@ -74,7 +76,7 @@ const sanitizeMessages = (messages: any): any[] | null => {
 
 // v10.3: lỗi từ AI Provider — chỉ trả đoạn ngắn đã che chuỗi giống key (client cần thông tin này để đổi reasoning_effort/response_format)
 const safeUpstreamText = (t: string): string =>
-  String(t || '').replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9_\-]{8,}/gi, '$1-***').substring(0, 200);
+  redactKeys(String(t || '')).substring(0, 200);
 
 // v8.0: mặc định gpt-4.1-mini (đổi bằng biến môi trường SYSTEM_AI_DEFAULT_MODEL)
 const DEFAULT_MODEL = (process.env.SYSTEM_AI_DEFAULT_MODEL || "gpt-4.1-mini").trim();
@@ -145,8 +147,19 @@ export default async function handler(req: any, res: any) {
   }
 
   const effectiveLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
-  if (effectiveLevel < 4) {
-    return res.status(403).json({ error: "Kho key hệ thống chỉ dành cho Gói Chuyên gia (Level 4) và Quản trị viên." });
+
+  // v12.20: key hệ thống được chia sẻ riêng (mọi Level) hoặc toàn hệ thống (từ Level quản trị đặt, mặc định 4)
+  let allSysKeys: any[] = [];
+  try {
+    const snap = await adminDb.collection("systemShopAiKeys").where("isActive", "==", true).get();
+    allSysKeys = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+  } catch (e: any) {
+    console.error("[api/ai/chat] Error fetching systemShopAiKeys:", redactKeys(e.message));
+  }
+  const access = accessibleKeys(allSysKeys, uid, effectiveLevel);
+  if (!access.mine.length && !access.pool.length) {
+    if (allSysKeys.length === 0) return res.status(503).json({ error: "Hệ thống hiện chưa có API Key khả dụng." });
+    return res.status(403).json({ error: "Bạn chưa được chia sẻ key hệ thống. Liên hệ quản trị viên, hoặc dùng key của bạn trong Kho API Key." });
   }
 
   // 3. Body size limit check (~4MB)
@@ -183,18 +196,8 @@ export default async function handler(req: any, res: any) {
     console.warn(`[api/ai/chat] Model "${model}" không nằm trong danh sách cho phép, dùng ${DEFAULT_MODEL}.`);
   }
 
-  // 4. Fetch active systemShopAiKeys from Admin Firestore
-  let systemKeys: Array<{ id: string; value: string; name?: string }> = [];
-  try {
-    const snap = await adminDb.collection("systemShopAiKeys").where("isActive", "==", true).get();
-    systemKeys = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-  } catch (e: any) {
-    console.error("[api/ai/chat] Error fetching systemShopAiKeys:", e.message);
-  }
-
-  if (systemKeys.length === 0) {
-    return res.status(503).json({ error: "Hệ thống hiện chưa có API Key khả dụng." });
-  }
+  // 4. Key được dùng: key chia sẻ riêng trước, rồi key toàn hệ thống (xoay vòng trong từng nhóm)
+  const systemKeys: Array<{ id: string; value: string; name?: string }> = orderKeys(access.mine, access.pool, roundRobinCounter++) as any;
 
   // v10.4: model OpenAI có suy nghĩ (gpt-5.x / gpt-6.x / o-series) không nhận temperature và max_tokens
   const isOpenAIReasoning = /^(gpt-5|gpt-6|o\d)/i.test(String(selectedModel).split('/').pop() || '');
@@ -222,7 +225,11 @@ export default async function handler(req: any, res: any) {
     maxConcurrent: effectiveMaxConcurrent,
     ratePerMin: effectiveRatePerMin,
     // Hạn mức tháng theo gói/ghi đè của admin (0 = không giới hạn). Admin không bị giới hạn.
-    monthlyLimit: isAdmin ? 0 : monthlyTokenLimitFor(userProfile, effectiveLevel),
+    monthlyLimit: isAdmin ? 0
+      // v12.20: Level 1–3 dùng key toàn hệ thống (không có key riêng) → theo hạn mức gói khởi điểm
+      : (effectiveLevel < 4 && !access.mine.length && typeof userProfile?.monthlyTokenLimit !== "number")
+        ? monthlyTokenLimitFor({ level: 4 }, 4)
+        : monthlyTokenLimitFor(userProfile, effectiveLevel),
   });
   if (isDenied(ticket)) {
     res.setHeader?.("Retry-After", String(ticket.retryAfter));
@@ -281,15 +288,14 @@ export default async function handler(req: any, res: any) {
     if (!res.writableEnded) abortController.abort();
   });
   const failStatuses: number[] = [];
-  const startIndex = roundRobinCounter % systemKeys.length;
-  roundRobinCounter = (roundRobinCounter + 1) % systemKeys.length;
+  const startIndex = 0; // v12.20: đã xếp thứ tự (key riêng trước) ở orderKeys
 
   for (let attempt = 0; attempt < systemKeys.length; attempt++) {
     const keyObj = systemKeys[(startIndex + attempt) % systemKeys.length];
     const apiKey = (keyObj.value || "").trim();
     if (!apiKey) continue;
 
-    const maskedKey = apiKey.length >= 4 ? `...${apiKey.slice(-4)}` : "...";
+    const maskedKey = `#${(startIndex + attempt) % systemKeys.length + 1}`; // v12.20: không ghi ký tự nào của key vào nhật ký
 
     const keyBaseUrl = resolveKeyBaseUrl(keyObj);
     if (!keyBaseUrl) { console.warn(`[api/ai/chat] Key ${maskedKey} chưa có nhà cung cấp / Base URL — bỏ qua`); continue; }
@@ -309,11 +315,11 @@ export default async function handler(req: any, res: any) {
 
       if (!upstreamRes.ok) {
         const errText = await upstreamRes.text().catch(() => "");
-        console.warn(`[api/ai/chat] Key ${maskedKey} returned status ${upstreamRes.status}: ${errText.substring(0, 150)}`);
+        console.warn(`[api/ai/chat] Key ${maskedKey} returned status ${upstreamRes.status}: ${redactKeys(errText.substring(0, 150))}`);
         
         // Key hệ thống hỏng (401/403), hết số dư (402), hết lượt (429), máy chủ lỗi (5xx) → thử key hệ thống kế tiếp
         if ([401, 402, 403, 429].includes(upstreamRes.status) || upstreamRes.status >= 500) {
-          lastErrorMsg = `Upstream status ${upstreamRes.status}: ${errText.substring(0, 100)}`;
+          lastErrorMsg = `Upstream status ${upstreamRes.status}: ${redactKeys(errText.substring(0, 100))}`;
           failStatuses.push(upstreamRes.status);
           continue;
         }
@@ -393,7 +399,7 @@ export default async function handler(req: any, res: any) {
         else if (!res.writableEnded) res.end();
         return;
       }
-      console.warn(`[api/ai/chat] Network error with key ${maskedKey}:`, fetchErr.message);
+      console.warn(`[api/ai/chat] Network error with key ${maskedKey}:`, redactKeys(fetchErr.message));
       lastErrorMsg = fetchErr.message;
       // Luồng đã bắt đầu gửi cho trình duyệt → không thể thử key khác; báo lỗi trong luồng rồi kết thúc.
       if (res.headersSent) {

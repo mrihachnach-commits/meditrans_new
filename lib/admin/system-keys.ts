@@ -3,6 +3,8 @@ import { isSafeBaseUrlResolved } from "../../api/_safeUrl.js";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
 import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_providers.js";
+import { getEffectiveUserLevel } from "../../src/types.js";
+import { assertPerm } from "./perms.js";
 
 /**
  * Kho key hệ thống — CHỈ Quản trị viên (Level 5).
@@ -14,7 +16,43 @@ import { resolveSystemKeyBaseUrl, SERVER_PROVIDER_PRESETS } from "../../api/_pro
  * POST { action: 'update', id, name?, value? (để trống = giữ key cũ), provider?, baseUrl?, isActive? }
  * POST { action: 'toggle', id } | { action: 'delete', id } | { action: 'test', id }
  * POST { action: 'reveal', id } → { value } — chỉ Level 5, mỗi lần xem/sao chép đều ghi dấu (lastRevealedAt/By)
+ * v12.20: POST { action: 'share', id, scope: 'none'|'all'|'users', minLevel?, assignees?: uid[] }
+ *   none  = chưa chia sẻ (cất kho, không ai dùng)
+ *   all   = toàn hệ thống: mọi tài khoản từ Level `minLevel` (mặc định 4) trở lên
+ *   users = từng người cụ thể (mọi Level) — người nhận chỉ được báo "được chia sẻ key hệ thống", không biết số key hay giá trị
+ *   Key cũ chưa có `scope` = 'all' từ Level 4 (giữ nguyên hành vi trước v12.20).
  */
+export const keyScope = (d: any): "none" | "all" | "users" => (d?.scope === "none" || d?.scope === "users" ? d.scope : "all");
+export const keyMinLevel = (d: any): number => { const n = Math.floor(Number(d?.minLevel)); return n >= 1 && n <= 6 ? n : 4; };
+export const keyAssignees = (d: any): string[] => (Array.isArray(d?.assignees) ? d.assignees.map(String) : []);
+const MAX_ASSIGNEES = 200;
+
+function shareNotice(gained: boolean) {
+  return gained
+    ? { kind: "account", status: "up", title: "Bạn được chia sẻ key hệ thống",
+        body: "Quản trị viên đã chia sẻ key hệ thống của MedTran cho bạn. Mở Kho API Key, chọn \"[Hệ thống] Key Hệ Thống\" để dịch như key bình thường. Key được giữ bí mật trên máy chủ.",
+        read: false, createdAt: FieldValue.serverTimestamp() }
+    : { kind: "account", status: "changed", title: "Key hệ thống không còn được chia sẻ",
+        body: "Quản trị viên đã ngừng chia sẻ key hệ thống cho bạn. Hãy dùng key của bạn trong Kho API Key, hoặc liên hệ quản trị viên.",
+        read: false, createdAt: FieldValue.serverTimestamp() };
+}
+/** Báo cho người mới có / vừa mất quyền dùng key hệ thống được chia sẻ riêng (không nói số key) */
+async function notifyShareChanges(db: any, before: Map<string, number>, after: Map<string, number>) {
+  const batch = db.batch();
+  let n = 0;
+  for (const uid of new Set([...before.keys(), ...after.keys()])) {
+    const b = before.get(uid) || 0, a = after.get(uid) || 0;
+    if (!!b === !!a) continue;
+    batch.set(db.collection("users").doc(uid).collection("notifications").doc(), shareNotice(a > 0));
+    if (++n >= 400) break;
+  }
+  if (n) await batch.commit().catch((e: any) => console.warn("[system-keys] notify", e?.message));
+}
+const countAssigned = (docs: Array<{ id: string; d: any }>) => {
+  const m = new Map<string, number>();
+  for (const { d } of docs) if (keyScope(d) === "users") for (const u of keyAssignees(d)) m.set(u, (m.get(u) || 0) + 1);
+  return m;
+};
 const PROVIDERS = new Set([...Object.keys(SERVER_PROVIDER_PRESETS), "custom"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -41,6 +79,10 @@ const toPublic = (id: string, d: any) => ({
   status: d?.status === "error" ? "error" : "active",
   latencyMs: typeof d?.latencyMs === "number" ? d.latencyMs : null,
   masked: maskKeyServer(d?.value),
+  scope: keyScope(d),
+  minLevel: keyMinLevel(d),
+  assignees: keyAssignees(d).map((uid: string) => ({ uid, email: String(d?.assigneeInfo?.[uid]?.e || ""), name: String(d?.assigneeInfo?.[uid]?.n || "") })),
+  sharedAt: d?.sharedAt?.toDate ? d.sharedAt.toDate().toISOString() : null,
   createdAt: d?.createdAt?.toDate ? d.createdAt.toDate().toISOString() : (typeof d?.createdAt === "string" ? d.createdAt : null),
 });
 
@@ -52,10 +94,16 @@ export default async function handler(req: CustomRequest, res: any) {
     const col = db.collection("systemShopAiKeys");
 
     if (req.method === "GET") {
-      const snap = await col.get();
+      const [snap, us] = await Promise.all([col.get(), db.collection("users").select("email", "displayName", "level", "levelExpiresAt", "role", "isBlocked").get()]);
       const keys = snap.docs.map((d: any) => toPublic(d.id, d.data()));
       keys.sort((a: any, b: any) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
-      return res.status(200).json({ keys });
+      // danh sách để chọn người nhận (không cần quyền "Tài khoản")
+      const users = us.docs.map((d: any) => {
+        const x = d.data() || {};
+        return { uid: d.id, email: String(x.email || ""), name: String(x.displayName || ""), level: getEffectiveUserLevel(x as any, false), blocked: x.isBlocked === true };
+      }).filter((u: any) => u.email);
+      const staff = (req as any).staff;
+      return res.status(200).json({ keys, users, canReveal: !staff || staff.primary || staff.perms?.includes("syskeys_reveal") });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -78,6 +126,10 @@ export default async function handler(req: CustomRequest, res: any) {
         provider,
         baseUrl,
         isActive: body.isActive !== false,
+        // v12.20: key mới mặc định "chưa chia sẻ" để quản trị chia cho từng người, tránh nhiều người dùng chung một key
+        scope: body.scope === "all" ? "all" : "none",
+        minLevel: Math.min(6, Math.max(1, Math.floor(Number(body.minLevel)) || 4)),
+        assignees: [],
         status: "active",
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
@@ -92,7 +144,32 @@ export default async function handler(req: CustomRequest, res: any) {
     if (!snap.exists) return res.status(404).json({ error: "Không tìm thấy key." });
     const cur = snap.data() || {};
 
+    if (action === "share") {
+      const scope = body.scope === "users" || body.scope === "all" ? body.scope : "none";
+      const minLevel = Math.min(6, Math.max(1, Math.floor(Number(body.minLevel)) || 4));
+      const wanted: string[] = scope === "users" && Array.isArray(body.assignees) ? [...new Set<string>(body.assignees.map(String).filter((u: string) => ID_RE.test(u)))] : [];
+      if (wanted.length > MAX_ASSIGNEES) return res.status(400).json({ error: `Mỗi key chia sẻ tối đa ${MAX_ASSIGNEES} người.` });
+      if (scope === "users" && !wanted.length) return res.status(400).json({ error: "Chọn ít nhất một người nhận." });
+      const info: Record<string, { e: string; n: string }> = {};
+      if (wanted.length) {
+        const docs = await db.getAll(...wanted.map(u => db.collection("users").doc(u)));
+        for (const d of docs) if (d.exists) { const x = d.data() || {}; info[d.id] = { e: String(x.email || "").slice(0, 120), n: String(x.displayName || "").slice(0, 80) }; }
+      }
+      const assignees = wanted.filter(u => info[u]);
+      if (scope === "users" && !assignees.length) return res.status(400).json({ error: "Không tìm thấy tài khoản người nhận." });
+      const all = (await col.get()).docs.map((d: any) => ({ id: d.id, d: d.data() }));
+      const before = countAssigned(all);
+      const patch = { scope, minLevel, assignees, assigneeInfo: info, sharedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() };
+      await ref.update(patch); // update thay nguyên các trường (assignees, assigneeInfo), không gộp người cũ
+      const after = countAssigned(all.map(k => (k.id === id ? { id, d: { ...k.d, scope, assignees } } : k)));
+      await notifyShareChanges(db, before, after);
+      const label = scope === "none" ? "chưa chia sẻ" : scope === "all" ? `toàn hệ thống từ Level ${minLevel}` : `${assignees.length} người: ${assignees.map(u => info[u].e).slice(0, 5).join(", ")}${assignees.length > 5 ? "…" : ""}`;
+      (req as any).auditSummary = `Chia sẻ key hệ thống "${String(cur.name || id)}" → ${label}`;
+      return res.status(200).json({ success: true });
+    }
+
     if (action === "reveal") {
+      if ((req as any).staff) assertPerm((req as any).staff, "syskeys_reveal");
       // Quản trị viên (Level 5) xem/sao chép key: chỉ trả khi được yêu cầu rõ, không lưu đệm, có ghi dấu
       await ref.update({ lastRevealedAt: FieldValue.serverTimestamp(), lastRevealedBy: String(caller?.uid || "") });
       console.info(`[system-keys] Key ${id} được xem bởi ${caller?.uid || "?"}`);
@@ -105,7 +182,9 @@ export default async function handler(req: CustomRequest, res: any) {
     }
 
     if (action === "delete") {
+      const all = (await col.get()).docs.map((d: any) => ({ id: d.id, d: d.data() }));
       await ref.delete();
+      await notifyShareChanges(db, countAssigned(all), countAssigned(all.filter(k => k.id !== id)));
       return res.status(200).json({ success: true });
     }
 

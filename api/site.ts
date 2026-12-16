@@ -100,6 +100,14 @@ export default async function handler(req: any, res: any) {
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
   }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "docact") {
+    const { docActivityHandler } = await import("../lib/docs/docActivity.js"); // v12.19: nhật ký tài liệu + thông báo chia sẻ
+    return docActivityHandler(req, res);
+  }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "shareinbox") {
+    const { shareInboxHandler } = await import("../lib/share/shareInbox.js"); // v12.19: nhận / từ chối tài liệu được chia sẻ
+    return shareInboxHandler(req, res);
+  }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "pagereport") {
     const { pageReportSubmitHandler } = await import("../lib/reports/pageReports.js"); // v12.18: báo lỗi trang
     return pageReportSubmitHandler(req, res);

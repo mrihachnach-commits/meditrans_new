@@ -8,19 +8,10 @@ import { firebaseConfig } from "./lib/firebaseAdmin.js";
 import pingHandler from "./api/ping";
 import storeHandler from "./api/store"; // v12.0.5: cầu nối tới API lưu bản dịch
 import assistantHandler from "./api/assistant"; // v12.2: trợ lý MedTran
-import diagnosticsHandler from "./lib/admin/diagnostics";
-import createUserHandler from "./lib/admin/create-user";
-import listUsersHandler from "./lib/admin/list-users";
-import deleteUserHandler from "./lib/admin/delete-user";
-import changePasswordHandler from "./lib/admin/change-password";
 import driveDownloadHandler from "./api/drive/download";
 import aiChatHandler from "./api/ai/chat";
 import aiGeminiHandler from "./api/ai/gemini";
 import aiStatusHandler from "./api/ai/status";
-import systemKeysHandler from "./lib/admin/system-keys";
-import userKeysHandler from "./lib/admin/user-keys";
-import factoryResetHandler from "./lib/admin/factory-reset";
-import postsHandler from "./lib/admin/posts";
 import siteHandler from "./api/site";
 import adminActionHandler from "./api/admin/[action]";
 import indexHandler from "./api/index";
@@ -58,23 +49,10 @@ async function start() {
   app.post("/api/store", storeHandler);
   app.get("/api/assistant", assistantHandler);
   app.post("/api/assistant", assistantHandler);
-  app.get("/api/admin/diagnostics", diagnosticsHandler);
-  app.post("/api/admin/diagnostics", diagnosticsHandler);
-  app.post("/api/admin/create-user", createUserHandler);
-  app.get("/api/admin/list-users", listUsersHandler);
-  app.post("/api/admin/delete-user", deleteUserHandler);
-  app.post("/api/admin/change-password", changePasswordHandler);
   app.get("/api/drive/download", driveDownloadHandler);
   app.post("/api/ai/chat", aiChatHandler);
   app.post("/api/ai/gemini", aiGeminiHandler);
   app.get("/api/ai/status", aiStatusHandler);
-  app.get("/api/admin/system-keys", systemKeysHandler);
-  app.post("/api/admin/system-keys", systemKeysHandler);
-  app.get("/api/admin/user-keys", userKeysHandler);
-  app.post("/api/admin/user-keys", userKeysHandler);
-  app.post("/api/admin/factory-reset", factoryResetHandler);
-  app.get("/api/admin/posts", postsHandler);
-  app.post("/api/admin/posts", postsHandler);
   // v12.7: các route quản trị còn lại (nâng hạng, Telegram, thanh toán tự động) dùng chung bộ định tuyến như trên Vercel
   app.all("/api/admin/:action", adminActionHandler); // bộ định tuyến tự đọc tên route từ URL
   app.get("/api/site", siteHandler);

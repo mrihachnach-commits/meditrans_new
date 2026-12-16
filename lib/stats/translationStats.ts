@@ -1,3 +1,4 @@
+import { redactKeys } from "../../src/utils/redactKeys.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { checkStaff, requireAdminDb, sendApiError, verifyUserToken } from "../../api/_utils.js";
 
@@ -103,7 +104,7 @@ export async function statsRecordHandler(req: any, res: any) {
       const ver = cleanText(b.v, 20).replace(/[.\/#$[\]]/g, "_");
       for (const [sig, g] of groups) {
         const data: any = {
-          day, month, sig, kind: g.kind, reason: g.reason, status: g.st, msg: g.msg,
+          day, month, sig, kind: g.kind, reason: g.reason, status: g.st, msg: redactKeys(g.msg),
           count: FieldValue.increment(g.n),
           uids: FieldValue.arrayUnion(uid),
           lastUid: uid, lastEmail: String(decoded?.email || "").slice(0, 200),
@@ -143,7 +144,7 @@ export async function statsAdminHandler(req: any, res: any) {
       const errors = es.docs.map((d: any) => {
         const x = d.data() || {};
         return {
-          id: d.id, day: x.day, kind: x.kind, reason: x.reason, status: x.status || 0, msg: x.msg || "", name: x.name || "", stack: x.stack || "",
+          id: d.id, day: x.day, kind: x.kind, reason: x.reason, status: x.status || 0, msg: redactKeys(x.msg || ""), name: redactKeys(x.name || ""), stack: redactKeys(x.stack || ""),
           count: Number(x.count) || 0, users: Array.isArray(x.uids) ? x.uids.length : 0, lastEmail: x.lastEmail || "",
           lastPages: x.lastPages || [], lastAt: x.lastAt?.toMillis ? x.lastAt.toMillis() : null,
           dev: x.dev || {}, eng: x.eng || {}, lv: x.lv || {}, ver: x.ver || {},

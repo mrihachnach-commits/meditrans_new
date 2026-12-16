@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { isMysqlStore, copyDocRemote, deleteDocRemote } from '../services/translationStore';
 import * as docStore from '../services/docStore';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -56,6 +56,8 @@ import { cn } from '../../lib/utils.js';
 import { motion, AnimatePresence } from 'motion/react';
 import { saveAs } from 'file-saver';
 import { downloadDriveFileAsArrayBuffer, uploadFileToDrive, shareDriveFileWithEmail } from '../services/googleDriveService';
+import { getShareInbox, ackShare, shareKey, type ShareAck } from '../services/shareInbox';
+import { logDocAction, errText } from '../services/docActivity';
 import { showAlert } from './ConfirmDialog';
 
 interface FolderData {
@@ -88,6 +90,8 @@ interface FileExplorerProps {
   onAddToNotebook?: (file: FileData) => void;
   /** v10.3: thông báo (chia sẻ thành công / lỗi) */
   showToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
+  /** v12.19: hỏi quyền Google Drive trước khi nhận tài liệu được chia sẻ */
+  ensureDriveAccess?: (reason: 'receive') => Promise<boolean>;
 }
 
 // v10.3: kiểm tra email đơn giản trước khi chia sẻ
@@ -102,7 +106,7 @@ const isSafeDownloadUrl = (url: string): boolean => {
   }
 };
 
-export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUploadStart, onLocalFileOpen, onBulkTranslate, onOpenGoogleDrive, onAddToNotebook, showToast }) => {
+export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUploadStart, onLocalFileOpen, onBulkTranslate, onOpenGoogleDrive, onAddToNotebook, showToast, ensureDriveAccess }) => {
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'my' | 'shared'>('my');
   const [myFolders, setMyFolders] = useState<FolderData[]>([]);
@@ -312,8 +316,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
         setMyFolders(prev => [newFolder, ...prev]);
         setFolders(prev => [newFolder, ...prev]);
       }
+      if (user) void logDocAction('folder_create', { docName: trimmed });
     } catch (error) {
       console.error("Error creating folder:", error);
+      if (user) void logDocAction('folder_create', { docName: trimmed, ok: false, detail: errText(error) });
     } finally {
       setNewFolderName('');
       setShowNewFolderModal(false);
@@ -336,23 +342,30 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
     e.target.value = '';
   };
 
+  const itemName = (type: 'file' | 'folder', id: string) =>
+    type === 'file' ? (files.find(f => f.id === id)?.name || '') : (folders.find(f => f.id === id)?.name || '');
   const handleDeleteItem = async () => {
     if (!user || !showDeleteConfirm) return;
+    const delAct = showDeleteConfirm.type === 'file' ? 'delete' : 'folder_delete';
+    const delInfo = { docId: showDeleteConfirm.id, docName: itemName(showDeleteConfirm.type, showDeleteConfirm.id) };
 
     try {
       if (isMysqlStore()) {
         // v11.15: xoá tài liệu = xoá hồ sơ + bản dịch + chia sẻ trên MySQL; xoá thư mục: nội dung chuyển lên thư mục cha
         if (showDeleteConfirm.type === 'file') { await deleteDocRemote(user.uid, showDeleteConfirm.id); docStore.notifyDocsChanged(); }
         else await docStore.deleteFolder(showDeleteConfirm.id);
+        void logDocAction(delAct, delInfo);
         return;
       }
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       const path = `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`;
       await deleteDoc(doc(db, `users/${user.uid}/${collectionName}`, showDeleteConfirm.id));
+      void logDocAction(delAct, delInfo);
       if (collectionName === 'documents' && isMysqlStore()) {
         await deleteDocRemote(user.uid, showDeleteConfirm.id).catch(e => console.warn('[MySQL] Chưa xoá được bản dịch:', e));
       }
     } catch (error: any) {
+      void logDocAction(delAct, { ...delInfo, ok: false, detail: errText(error) });
       if (isMysqlStore()) { showToast?.(error?.message || 'Không xoá được.', 'error'); return; }
       const collectionName = showDeleteConfirm.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/${collectionName}/${showDeleteConfirm.id}`);
@@ -363,6 +376,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
 
   const handleRename = async () => {
     if (!user || !showRenameModal || !renameValue.trim()) return;
+    const rnAct = showRenameModal.type === 'file' ? 'rename' : 'folder_rename';
+    const rnInfo = { docId: showRenameModal.id, docName: `${itemName(showRenameModal.type, showRenameModal.id)} → ${renameValue.trim()}` };
 
     try {
       if (isMysqlStore()) {
@@ -374,9 +389,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           name: renameValue.trim()
         });
       }
+      void logDocAction(rnAct, rnInfo);
       setShowRenameModal(null);
       setRenameValue('');
     } catch (error: any) {
+      void logDocAction(rnAct, { ...rnInfo, ok: false, detail: errText(error) });
       if (isMysqlStore()) { showToast?.(error?.message || 'Không đổi tên được.', 'error'); return; }
       const collectionName = showRenameModal.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/${collectionName}/${showRenameModal.id}`);
@@ -390,9 +407,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
    * - Chép kèm bản dịch thường, bản dịch giữ định dạng và tóm tắt.
    * Trước đây lỗi vì gửi trường undefined (token) nên Firestore từ chối, không có gì xảy ra.
    */
-  const handleCloneSharedFile = async (file: FileData, targetFolderId: string | null) => {
-    if (!user) return;
-    setLoading(true);
+  const lastCloneErr = React.useRef('');
+  const handleCloneSharedFile = async (file: FileData, targetFolderId: string | null, opts: { strict?: boolean; stay?: boolean } = {}): Promise<string | null> => {
+    if (!user) return null;
+    if (!opts.stay) setLoading(true);
     showToast?.(`Đang lưu bản sao "${file.name}" vào Của tôi...`, 'info');
     try {
       // 1. Tệp PDF: thử tạo bản sao trên Google Drive của mình
@@ -408,6 +426,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           copiedToMyDrive = true;
         } catch (e) {
           console.warn('[Clone] Không chép được tệp sang Drive của bạn, dùng tệp gốc:', e);
+          // v12.19: "Nhận" phải có bản sao thật trên Drive của người nhận → dừng, giữ ở danh sách chờ
+          if (opts.strict) throw e;
         }
       }
 
@@ -460,6 +480,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       }
 
       setShowMoveModal(null);
+      if (opts.stay) {
+        showToast?.(`Đã nhận "${file.name}": bản sao đã lưu vào thư mục MedTran trên Drive và mục Của tôi (${copied} trang bản dịch).`, 'success');
+        return newDocRef.id;
+      }
       setViewMode('my');
       setCurrentFolderId(targetFolderId);
       setPath(targetFolderId ? [{ id: null, name: 'Của tôi' }, { id: targetFolderId, name: myFolders.find(f => f.id === targetFolderId)?.name || 'Thư mục' }] : [{ id: null, name: 'Của tôi' }]);
@@ -468,13 +492,87 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
           (file.driveFileId && !copiedToMyDrive ? '. Chưa chép được tệp PDF sang Drive của bạn: bản sao vẫn dùng tệp của người chia sẻ.' : '.'),
         'success'
       );
+      return newDocRef.id;
     } catch (error: any) {
       console.error("Error cloning shared file:", error);
+      lastCloneErr.current = errText(error);
       showToast?.('Không lưu được bản sao: ' + (error?.message || 'lỗi không xác định'), 'error');
-      if (!isMysqlStore()) handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/documents`);
+      if (!isMysqlStore() && !opts.strict) handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/documents`);
+      return null;
     } finally {
-      setLoading(false);
+      if (!opts.stay) setLoading(false);
     }
+  };
+
+  // ---------- v12.19: hộp nhận tài liệu được chia sẻ ----------
+  const [shareAcks, setShareAcks] = useState<Record<string, ShareAck>>({});
+  const [shareOwners, setShareOwners] = useState<Record<string, { name: string; email: string }>>({});
+  const [sharedAll, setSharedAll] = useState<FileData[]>([]);
+  const [acksLoaded, setAcksLoaded] = useState(false);
+  const [receivingId, setReceivingId] = useState<string | null>(null);
+  const [showInboxPrompt, setShowInboxPrompt] = useState(false);
+  const pendingShared = sharedAll.filter(f => !shareAcks[shareKey(f.ownerId, f.id)]);
+
+  const loadShareInbox = useCallback(async () => {
+    if (!user?.email || !user.emailVerified) return;
+    try {
+      let list: FileData[] = [];
+      if (isMysqlStore()) list = (await docStore.listSharedDocs()) as any;
+      else {
+        const snap = await getDocs(query(collectionGroup(db, 'documents'), where('sharedWith', 'array-contains', user.email.trim().toLowerCase())));
+        list = snap.docs.map(d => ({ id: d.id, ...d.data() } as FileData));
+      }
+      const owners = [...new Set(list.map(f => f.ownerId).filter(Boolean))] as string[];
+      const inbox = await getShareInbox(owners);
+      setShareAcks(inbox.acks);
+      setShareOwners(inbox.owners);
+      setSharedAll(list);
+      setAcksLoaded(true);
+      const pend = list.filter(f => !inbox.acks[shareKey(f.ownerId, f.id)]);
+      // hỏi 1 lần mỗi phiên cho mỗi nhóm tài liệu mới
+      const sig = pend.map(f => f.id).sort().join(',');
+      if (pend.length && sessionStorage.getItem('medtran_share_prompt') !== sig) {
+        sessionStorage.setItem('medtran_share_prompt', sig);
+        setShowInboxPrompt(true);
+      }
+    } catch (e) { console.warn('[ShareInbox]', e); }
+  }, [user]);
+  useEffect(() => {
+    void loadShareInbox();
+    if (!isMysqlStore()) return;
+    return docStore.onDocsChanged(() => { void loadShareInbox(); });
+  }, [loadShareInbox]);
+
+  const senderLabel = (f: FileData) => {
+    const o = f.ownerId ? shareOwners[f.ownerId] : undefined;
+    return o?.name || o?.email || 'Đồng nghiệp';
+  };
+
+  const receiveShared = async (file: FileData) => {
+    if (receivingId) return;
+    if (ensureDriveAccess && !(await ensureDriveAccess('receive'))) return;
+    setReceivingId(file.id);
+    lastCloneErr.current = '';
+    try {
+      const copyId = await handleCloneSharedFile(file, null, { strict: true, stay: true });
+      const actInfo = { docId: file.id, docName: file.name, ownerId: file.ownerId };
+      if (!copyId) { // chưa chọn tệp trong cửa sổ Google / lỗi → giữ trong danh sách chờ
+        void logDocAction('accept', { ...actInfo, ok: false, detail: lastCloneErr.current || 'Chưa chọn tệp trong cửa sổ Google' });
+        return;
+      }
+      void logDocAction('accept', { ...actInfo, detail: undefined });
+      const key = shareKey(file.ownerId, file.id);
+      setShareAcks(a => ({ ...a, [key]: { s: 'accepted', at: Date.now(), copyId } }));
+      try { await ackShare(key, 'accepted', copyId); } catch (e) { console.warn('[ShareInbox] ack', e); }
+      docStore.notifyDocsChanged?.();
+    } finally { setReceivingId(null); }
+  };
+  const declineShared = async (file: FileData) => {
+    const key = shareKey(file.ownerId, file.id);
+    setShareAcks(a => ({ ...a, [key]: { s: 'declined', at: Date.now() } }));
+    void logDocAction('decline', { docId: file.id, docName: file.name, ownerId: file.ownerId });
+    try { await ackShare(key, 'declined'); showToast?.(`Đã từ chối "${file.name}".`, 'info'); }
+    catch (e: any) { showToast?.(e?.message || 'Không lưu được lựa chọn.', 'error'); }
   };
 
   const handleMoveItem = async (targetFolderId: string | null) => {
@@ -488,10 +586,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       return;
     }
 
+    const mvAct = showMoveModal.type === 'file' ? 'move' : 'folder_move';
+    const mvInfo = { docId: showMoveModal.id, docName: itemName(showMoveModal.type, showMoveModal.id), target: targetFolderId ? (myFolders.find(f => f.id === targetFolderId)?.name || targetFolderId) : 'Của tôi' };
     try {
       if (isMysqlStore()) {
         if (showMoveModal.type === 'file') await docStore.updateDoc2(showMoveModal.id, { folderId: targetFolderId });
         else await docStore.updateFolder(showMoveModal.id, { parentId: targetFolderId });
+        void logDocAction(mvAct, mvInfo);
         setShowMoveModal(null);
         return;
       }
@@ -500,8 +601,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
         folderId: targetFolderId, // for files
         parentId: targetFolderId  // for folders
       });
+      void logDocAction(mvAct, mvInfo);
       setShowMoveModal(null);
     } catch (error: any) {
+      void logDocAction(mvAct, { ...mvInfo, ok: false, detail: errText(error) });
       if (isMysqlStore()) { showToast?.(error?.message || 'Không di chuyển được.', 'error'); return; }
       const collectionName = showMoveModal.type === 'file' ? 'documents' : 'folders';
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/${collectionName}/${showMoveModal.id}`);
@@ -521,10 +624,12 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       return;
     }
     setIsSharing(true);
+    const shInfo = { docId: showShareModal.id, docName: showShareModal.name, target: targetEmail };
+    const DRIVE_WARN = 'chưa cấp được quyền xem tệp trên Google Drive của người chia sẻ';
     if (isMysqlStore()) {
       try {
         const r = await docStore.shareDoc(showShareModal.id, targetEmail);
-        if (r.status === 'limit') { showToast?.('Mỗi tài liệu chỉ chia sẻ tối đa 50 email.', 'error'); return; }
+        if (r.status === 'limit') { void logDocAction('share', { ...shInfo, ok: false, detail: 'Tài liệu đã chia sẻ đủ 50 email' }); showToast?.('Mỗi tài liệu chỉ chia sẻ tối đa 50 email.', 'error'); return; }
         // Cấp quyền xem tệp PDF trên Google Drive cho người nhận (không có thì người nhận không mở được tệp)
         let driveOk = true;
         if (r.document.driveFileId) {
@@ -543,10 +648,12 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             driveOk ? 'success' : 'info'
           );
         }
+        void logDocAction('share', { ...shInfo, detail: driveOk || !r.document.driveFileId ? undefined : DRIVE_WARN });
         docStore.notifyDocsChanged();
         setShareEmail('');
         setShowShareModal(null);
       } catch (e: any) {
+        void logDocAction('share', { ...shInfo, ok: false, detail: errText(e) });
         showToast?.(e?.message || 'Không chia sẻ được.', 'error');
       } finally {
         setIsSharing(false);
@@ -567,10 +674,12 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             try { await shareDriveFileWithEmail(String(data.driveFileId), targetEmail); regranted = true; }
             catch (e) { console.warn('[Share] Không cấp lại được quyền Drive:', e); }
           }
+          void logDocAction('share', { ...shInfo, detail: !data.driveFileId || regranted ? undefined : DRIVE_WARN });
           showToast?.(regranted
             ? `Tài liệu đã được chia sẻ cho ${targetEmail}; đã cấp lại quyền xem tệp trên Google Drive.`
             : `Tài liệu đã được chia sẻ cho ${targetEmail}.`, 'info');
         } else if (currentSharedWith.length >= 50) {
+          void logDocAction('share', { ...shInfo, ok: false, detail: 'Tài liệu đã chia sẻ đủ 50 email' });
           showToast?.('Mỗi tài liệu chỉ chia sẻ tối đa 50 email.', 'error');
           return;
         } else {
@@ -583,6 +692,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
             try { await shareDriveFileWithEmail(String(data.driveFileId), targetEmail); }
             catch (e) { driveOk = false; console.warn('[Share] Không cấp được quyền Drive:', e); }
           }
+          void logDocAction('share', { ...shInfo, detail: driveOk ? undefined : DRIVE_WARN });
           showToast?.(
             driveOk
               ? `Đã chia sẻ "${showShareModal.name}" cho ${targetEmail}. Người nhận đăng nhập bằng email này để mở hoặc lưu bản sao.`
@@ -594,6 +704,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       setShareEmail('');
       setShowShareModal(null);
     } catch (error: any) {
+      void logDocAction('share', { ...shInfo, ok: false, detail: errText(error) });
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/documents/${showShareModal.id}`);
     } finally {
       setIsSharing(false);
@@ -687,6 +798,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
               >
                 <Users className="w-3.5 h-3.5" />
                 Được chia sẻ
+                {pendingShared.length > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold inline-flex items-center justify-center">{pendingShared.length}</span>}
               </button>
             </div>
             {viewMode === 'my' && (
@@ -792,8 +904,77 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
       </div>
 
       {/* Content */}
+      {showInboxPrompt && pendingShared.length > 0 && (
+        <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Tài liệu được chia sẻ cho bạn">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setShowInboxPrompt(false)} />
+          <div className="relative bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-4 max-h-[85dvh] overflow-y-auto">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><Users className="w-5 h-5" /></span>
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Có {pendingShared.length} tài liệu được chia sẻ cho bạn</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Nhận để lưu bản sao (kèm bản dịch) vào thư mục MedTran trên Google Drive của bạn.</p>
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {pendingShared.slice(0, 5).map(file => (
+                <li key={file.id} className="border border-slate-200 rounded-xl p-3">
+                  <p className="text-sm font-medium text-slate-800 truncate">{file.name}</p>
+                  <p className="text-xs text-slate-500 truncate">Từ {senderLabel(file)}</p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button type="button" onClick={() => declineShared(file)} disabled={receivingId === file.id} className="h-8 px-3 rounded-lg text-xs border border-slate-200 text-slate-600 disabled:opacity-40">Từ chối</button>
+                    <button type="button" onClick={() => receiveShared(file)} disabled={!!receivingId} className="h-8 px-4 rounded-lg text-xs font-semibold bg-indigo-600 text-white disabled:opacity-50 inline-flex items-center gap-1.5">
+                      {receivingId === file.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}{receivingId === file.id ? 'Đang nhận…' : 'Nhận'}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-between items-center gap-2">
+              {pendingShared.length > 5 ? <button type="button" onClick={() => { setShowInboxPrompt(false); setViewMode('shared'); setCurrentFolderId(null); setPath([{ id: 'shared', name: 'Được chia sẻ' }]); }} className="text-xs text-indigo-600 font-medium">Xem tất cả ({pendingShared.length})</button> : <span />}
+              <button type="button" onClick={() => setShowInboxPrompt(false)} className="h-9 px-4 rounded-xl text-sm text-slate-600 hover:bg-slate-100">Để sau</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-3 sm:p-6 no-scrollbar">
-        {loading ? (
+        {viewMode === 'shared' ? (
+          /* v12.19: chỉ hiện tài liệu được chia sẻ CHƯA xác nhận; nhận xong (đã có bản sao) hoặc từ chối thì ẩn */
+          !acksLoaded ? (
+            <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-4">
+              <Loader2 className="w-10 h-10 animate-spin text-indigo-500" />
+              <p className="text-sm font-medium">Đang tải tài liệu được chia sẻ...</p>
+            </div>
+          ) : pendingShared.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 gap-2 py-10">
+              <Users className="w-10 h-10 opacity-30" />
+              <p className="text-sm font-medium text-slate-600">Không có tài liệu nào đang chờ nhận</p>
+              <p className="text-xs max-w-xs">Tài liệu bạn đã nhận nằm trong mục <b>Của tôi</b> (thư mục MedTran trên Google Drive).</p>
+            </div>
+          ) : (
+            <div className="max-w-3xl mx-auto space-y-3">
+              <p className="text-xs text-slate-500">Đồng nghiệp chia sẻ cho bạn. Bấm <b>Nhận</b> để lưu bản sao (kèm bản dịch) vào thư mục MedTran trên Google Drive của bạn. Google sẽ hỏi bạn bấm <b>“Chọn”</b> tệp một lần để cho phép MedTran mở tệp của người gửi.</p>
+              {pendingShared.map(file => (
+                <div key={file.id} className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 shrink-0"><FileText className="w-6 h-6 text-indigo-600" /></div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 truncate">{file.name}</p>
+                      <p className="text-xs text-slate-500 truncate">Từ <b className="font-medium text-slate-700">{senderLabel(file)}</b>{file.size ? ` · ${(file.size / 1024 / 1024).toFixed(1)} MB` : ''}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 shrink-0">
+                    <button type="button" onClick={() => onFileSelect(file)} className="h-9 px-3 rounded-xl text-xs text-slate-600 hover:bg-slate-100">Xem trước</button>
+                    <button type="button" onClick={() => declineShared(file)} disabled={receivingId === file.id} className="h-9 px-3 rounded-xl text-xs border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40">Từ chối</button>
+                    <button type="button" onClick={() => receiveShared(file)} disabled={!!receivingId} className="h-9 px-4 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                      {receivingId === file.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      {receivingId === file.id ? 'Đang nhận…' : 'Nhận'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        ) : loading ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-4">
             <Loader2 className="w-10 h-10 animate-spin text-indigo-500" />
             <p className="text-sm font-medium">Đang tải tài liệu...</p>
@@ -985,15 +1166,18 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                               const buf = await downloadDriveFileAsArrayBuffer(file.driveFileId, { name: file.name });
                               const blob = new Blob([buf], { type: 'application/pdf' });
                               saveAs(blob, file.name);
+                              void logDocAction('download', { docId: file.id, docName: file.name });
                             } else if (file.downloadUrl) {
                               // v10.3: không fetch URL tuỳ ý lấy từ Firestore
                               if (!isSafeDownloadUrl(file.downloadUrl)) throw new Error('Liên kết tải tệp không hợp lệ');
                               const res = await fetch(file.downloadUrl);
                               const blob = await res.blob();
                               saveAs(blob, file.name);
+                              void logDocAction('download', { docId: file.id, docName: file.name });
                             }
                           } catch (err: any) {
                             console.error("Lỗi khi tải file:", err);
+                            void logDocAction('download', { docId: file.id, docName: file.name, ok: false, detail: errText(err) });
                             void showAlert("Không thể tải file: " + (err.message || "Lỗi mạng"));
                           } finally {
                             setDownloadingFileId(null);
@@ -1087,19 +1271,6 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                           <span>Xóa</span>
                         </button>
                       </>
-                    )}
-                    {viewMode === 'shared' && (
-                       <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setShowMoveModal({ id: file.id, type: 'file' });
-                          setActiveMenuId(null);
-                        }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center gap-2.5 transition-colors"
-                      >
-                        <Move className="w-4 h-4 text-slate-400" />
-                        <span>Di chuyển về của tôi</span>
-                      </button>
                     )}
                   </div>
                 </div>

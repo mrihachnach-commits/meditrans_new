@@ -1,3 +1,4 @@
+import { redactKeys } from '../../utils/redactKeys';
 import { readApiJson } from '../../lib/apiError';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Database, Flame, UploadCloud, Trash2, Wrench, ExternalLink, Globe } from 'lucide-react';
@@ -279,7 +280,7 @@ export const SystemHealthPanel: React.FC<{
                       <td className="py-2 pr-3 whitespace-nowrap">{fmt(e.lastAt)}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">{KIND_LABEL[e.kind] || e.kind}{e.code ? <span className="text-slate-400"> ({e.code})</span> : null}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">{SOURCE_LABEL[e.source] || e.source}</td>
-                      <td className="py-2 pr-3"><div className="max-w-[420px] break-words">{e.message}</div>{e.path && <div className="text-slate-400 font-mono truncate max-w-[420px]">{e.path}</div>}</td>
+                      <td className="py-2 pr-3"><div className="max-w-[420px] break-words">{redactKeys(e.message)}</div>{e.path && <div className="text-slate-400 font-mono truncate max-w-[420px]">{redactKeys(e.path)}</div>}</td>
                       <td className="py-2 pr-3 text-right font-mono">{e.n}</td>
                     </tr>
                   ))}

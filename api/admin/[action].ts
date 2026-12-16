@@ -10,6 +10,27 @@
 import { withAdminLog } from "../../lib/notify/adminLog.js";
 
 type Handler = (req: any, res: any) => any;
+
+/**
+ * v12.20: quyền nhóm quản trị cần cho từng chức năng (kiểm tra TRƯỚC khi chạy route).
+ * null = route tự kiểm tra (chỉ quản trị viên chính, hoặc người dùng thường gọi được).
+ */
+function permFor(action: string, req: any): string | string[] | null {
+  const m = String(req.method || "GET").toUpperCase();
+  const a = String(req.body?.action || "");
+  switch (action) {
+    case "list-users": case "create-user": case "delete-user": case "change-password": return "users";
+    case "user-keys": return "userkeys";
+    case "stats": return "stats";
+    case "doc-activity": return "docs";
+    case "upgrade-requests": return "upgrade";
+    case "page-reports": return "reports";
+    case "diagnostics": return "system";
+    case "system-keys": return "syskeys";
+    case "posts": return m === "GET" ? ["site", "seo"] : a === "saveSeo" ? "seo" : "site";
+    default: return null;
+  }
+}
 const ROUTES: Record<string, () => Promise<Handler>> = {
   "change-password": async () => (await import("../../lib/admin/change-password.js")).default,
   "create-user": async () => (await import("../../lib/admin/create-user.js")).default,
@@ -24,6 +45,8 @@ const ROUTES: Record<string, () => Promise<Handler>> = {
   "notify": async () => (await import("../../lib/notify/events.js")).notifyAdminHandler,
   "page-reports": async () => (await import("../../lib/reports/pageReports.js")).default,
   "stats": async () => (await import("../../lib/stats/translationStats.js")).statsAdminHandler,
+  "doc-activity": async () => (await import("../../lib/docs/docActivity.js")).default,
+  "admin-roles": async () => (await import("../../lib/admin/admin-roles.js")).default,
   "payments": async () => (await import("../../lib/pay/sepay.js")).paymentsAdminHandler,
 };
 
@@ -45,6 +68,16 @@ export default async function handler(req: any, res: any) {
     const msg = String(e?.message || e).slice(0, 300);
     console.error(`[admin] Không nạp được mô-đun "${action}":`, msg);
     return res.status(500).json({ error: `Máy chủ không nạp được chức năng "${action}": ${msg}` });
+  }
+  const need = permFor(action, req);
+  if (need) {
+    try {
+      const { requirePerm } = await import("../../lib/admin/perms.js");
+      (req as any).staff = await requirePerm(req, need);
+    } catch (e: any) {
+      const status = Number(e?.status) || 500;
+      return res.status(status).json({ error: e?.error || String(e?.message || e).slice(0, 300) });
+    }
   }
   try {
     // v12.5: mọi thao tác thay đổi thành công đều ghi vào Nhật ký quản trị (adminLogs)
