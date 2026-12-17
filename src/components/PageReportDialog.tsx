@@ -4,7 +4,7 @@
  * Máy chủ lưu vào Firestore + báo Telegram cho quản trị. Quản trị xuất ZIP để gửi cho người sửa lỗi.
  */
 import React from 'react';
-import { Flag, Loader2, X, ShieldAlert, Check } from 'lucide-react';
+import { Flag, Loader2, X, Check } from 'lucide-react';
 import { auth } from '../firebase';
 import { readApiJson } from '../lib/apiError';
 
@@ -45,12 +45,11 @@ export function PageReportDialog({ open, page, totalPages, mode, docName, engine
   const [capturing, setCapturing] = React.useState(false);
   const [issues, setIssues] = React.useState<string[]>([]);
   const [note, setNote] = React.useState('');
-  const [agree, setAgree] = React.useState(false);
   const [sending, setSending] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
-    setCap(null); setIssues([]); setNote(''); setAgree(false); setCapturing(true);
+    setCap(null); setIssues([]); setNote(''); setCapturing(true);
     let alive = true;
     collect().then(c => { if (alive) setCap(c); })
       .catch(() => { if (alive) setCap({ origText: '', transText: '' }); })
@@ -62,7 +61,7 @@ export function PageReportDialog({ open, page, totalPages, mode, docName, engine
   if (!open) return null;
 
   const toggle = (id: string) => setIssues(v => v.includes(id) ? v.filter(x => x !== id) : [...v, id]);
-  const canSend = !!cap && !capturing && agree && (issues.length > 0 || note.trim().length > 0) && !sending;
+  const canSend = !!cap && !capturing && !sending;
 
   const send = async () => {
     if (!canSend || !cap) return;
@@ -118,7 +117,7 @@ export function PageReportDialog({ open, page, totalPages, mode, docName, engine
           </div>
 
           <div>
-            <p className="text-xs font-semibold text-slate-700 mb-2">Lỗi gì? <span className="font-normal text-slate-400">(chọn một hoặc nhiều)</span></p>
+            <p className="text-xs font-semibold text-slate-700 mb-2">Lỗi gì? <span className="font-normal text-slate-400">(không bắt buộc)</span></p>
             <div className="flex flex-wrap gap-1.5">
               {ISSUES.map(i => {
                 const on = issues.includes(i.id);
@@ -139,14 +138,6 @@ export function PageReportDialog({ open, page, totalPages, mode, docName, engine
               className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-200" />
           </label>
 
-          <label className="flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 p-3 cursor-pointer">
-            <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0" />
-            <span className="text-xs text-amber-900 leading-relaxed">
-              <ShieldAlert className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />
-              Ảnh và chữ của <b>trang {page}</b> (bản gốc và bản dịch) sẽ được gửi cho quản trị MedTran để sửa lỗi.
-              Tôi xác nhận trang này <b>không chứa thông tin nhận dạng người bệnh</b> (họ tên, mã hồ sơ, ngày sinh…).
-            </span>
-          </label>
         </div>
 
         <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-end gap-2">

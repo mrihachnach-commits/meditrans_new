@@ -31,7 +31,7 @@ export async function pageReportSubmitHandler(req: any, res: any) {
     const mode = MODE_LABEL[String(b.mode)] ? String(b.mode) : "translation";
     const issues = (Array.isArray(b.issues) ? b.issues : []).map(String).filter((x: string) => ISSUE_LABEL[x]).slice(0, 6);
     const note = str(b.note, 1000).trim();
-    if (!issues.length && !note) throw { status: 400, error: "Hãy chọn loại lỗi hoặc mô tả ngắn." };
+    // v12.21.5: không bắt buộc chọn loại lỗi hay mô tả
     const orig = okImg(b.orig) ? String(b.orig) : "";
     const trans = okImg(b.trans) ? String(b.trans) : "";
     if (!orig && !trans) throw { status: 400, error: "Không có ảnh trang (ảnh quá lớn hoặc không chụp được)." };
