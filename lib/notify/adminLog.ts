@@ -19,6 +19,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "upgrade-requests": "Yêu cầu nâng hạng",
   "trial-requests": "Xin thêm trang dịch thử",
   "support-keys": "Kho key cấp",
+  "promo-codes": "Mã khuyến mại",
   "payments": "Thanh toán tự động",
   "notify": "Thông báo Telegram",
 };

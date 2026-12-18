@@ -67,7 +67,8 @@ async function findRequest(db: any, codes: string[]) {
   for (const c of codes) {
     const q = await db.collection("upgradeRequests").where("code", "==", c).limit(5).get();
     if (q.empty) continue;
-    const open = q.docs.find((d: any) => ["awaiting", "pending"].includes(String(d.data()?.status)));
+    // v16: đơn "đã đóng" (đóng tự động vì chưa báo chuyển khoản) vẫn nhận tiền theo mã → mở lại
+    const open = q.docs.find((d: any) => ["awaiting", "pending", "closed"].includes(String(d.data()?.status)));
     if (open) return { code: c, doc: open, open: true };
     return { code: c, doc: q.docs[0], open: false };
   }
@@ -141,7 +142,7 @@ export async function sepayWebhookHandler(req: any, res: any) {
         const seen: string[] = Array.isArray(r.payTxIds) ? r.payTxIds.map(String) : [];
         if (seen.includes(txId)) return before; // giao dịch này đã được cộng ở lần xử lý trước
         const patch: any = { paidAmount: FieldValue.increment(t.amount), payTxIds: FieldValue.arrayUnion(txId), paySource: "sepay", payRef: txId, paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() };
-        if (r.status === "awaiting") { patch.status = "pending"; patch.reportedAt = FieldValue.serverTimestamp(); }
+        if (r.status === "awaiting" || r.status === "closed") { patch.status = "pending"; patch.reportedAt = FieldValue.serverTimestamp(); }
         tx.update(reqRef, patch);
         return before + t.amount;
       });

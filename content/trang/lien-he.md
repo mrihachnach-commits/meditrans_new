@@ -21,7 +21,7 @@ Chúng tôi thường phản hồi trong 1–2 ngày làm việc. Khi báo lỗi
 1. **Email tài khoản** bạn dùng để đăng nhập MedTran.
 2. **Thiết bị và trình duyệt**, ví dụ: máy tính Windows, Chrome; iPhone, Safari.
 3. **Tên tài liệu và số trang** nếu báo lỗi dịch hoặc lỗi hiển thị; ảnh chụp màn hình nếu có.
-4. Với yêu cầu **nâng cấp**: gói muốn đăng ký (Level 2 / 3 / 4 và/hoặc Lưu trữ bản dịch) và thời hạn mong muốn (1 tháng / 3 tháng / 1 năm).
+4. Với yêu cầu **nâng cấp**: gói muốn đăng ký (Level 2 / 3 / 4 và/hoặc Lưu trữ bản dịch) và thời hạn mong muốn (1 tháng dùng thử cho lần đầu, hoặc 3 tháng / 6 tháng / 12 tháng).
 
 Không gửi kèm tài liệu chứa thông tin định danh người bệnh (họ tên, mã hồ sơ, ngày sinh, địa chỉ). Nếu cần minh hoạ lỗi, hãy che hoặc xoá các thông tin này trước.
 

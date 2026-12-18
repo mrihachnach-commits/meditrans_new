@@ -7,18 +7,31 @@ export interface Level1LimitsConfig {
 }
 
 export interface TierPricingConfig {
+  /** v16: kỳ 1 tháng là gói dùng thử, mỗi tài khoản mua một lần đầu; từ lần sau chỉ bán từ 3 tháng */
   m1: number;
   m3: number;
+  /** v16: kỳ 6 tháng */
+  m6: number;
+  /** 12 tháng */
   y1: number;
 }
+
+/** v16: kỳ hạn bán gói. m1 = dùng thử (một lần đầu cho mỗi tài khoản) */
+export type PricingPeriod = 'm1' | 'm3' | 'm6' | 'y1';
+export const PRICING_PERIODS: PricingPeriod[] = ['m1', 'm3', 'm6', 'y1'];
+export const PERIOD_LABELS: Record<PricingPeriod, string> = { m1: '1 tháng', m3: '3 tháng', m6: '6 tháng', y1: '12 tháng' };
+/** v16: phiên bản bảng giá mặc định. Cấu hình lưu từ trước v16 (chưa có version) dùng bảng giá mặc định mới */
+export const PRICING_VERSION = 16;
 
 export interface AppPricingConfig {
   level2: TierPricingConfig;
   level3: TierPricingConfig;
   level4: TierPricingConfig;
   storage: TierPricingConfig;
-  /** v13: gói Hỗ trợ lấy key, mua một lần — chỉ dùng m1 (m3, y1 luôn bằng m1); không áp khuyến mãi */
+  /** v13: gói Hỗ trợ lấy key, mua một lần — chỉ dùng m1 (m3, m6, y1 luôn bằng m1); không áp khuyến mãi */
   keysupport: TierPricingConfig;
+  /** v16: phiên bản bảng giá (PRICING_VERSION) */
+  version?: number;
 }
 
 export interface BankTransferConfig {
@@ -122,11 +135,13 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   },
   trial: { enabled: true, pages: 5 },
   pricing: {
-    level2: { m1: 29000, m3: 79000, y1: 269000 },
-    level3: { m1: 59000, m3: 159000, y1: 529000 },
-    level4: { m1: 119000, m3: 319000, y1: 1059000 }, // mặc định ≈ 2 × Level 3 (Quản trị chỉnh được)
-    storage: { m1: 49000, m3: 129000, y1: 449000 },
-    keysupport: { m1: 5000, m3: 5000, y1: 5000 },
+    // v16: giá niêm yết mới; khi chạy khuyến mãi 20% giá bán về 29k/79k/149k/249k (Level 2)… (Quản trị chỉnh được)
+    level2: { m1: 36000, m3: 99000, m6: 186000, y1: 311000 },
+    level3: { m1: 74000, m3: 199000, m6: 374000, y1: 624000 },
+    level4: { m1: 161000, m3: 436000, m6: 811000, y1: 1374000 },
+    storage: { m1: 31000, m3: 86000, m6: 161000, y1: 274000 },
+    keysupport: { m1: 5000, m3: 5000, m6: 5000, y1: 5000 },
+    version: PRICING_VERSION,
   },
   bankTransfer: {
     bankId: 'MB',
@@ -182,8 +197,8 @@ export function discounted(vnd: number, percent: number): number {
 export function effectivePricing(cfg: AppSettingsConfig, now = Date.now()): AppPricingConfig {
   if (!isPromoActive(cfg, now)) return cfg.pricing;
   const pct = cfg.launch.promo.percent;
-  const t = (x: TierPricingConfig): TierPricingConfig => ({ m1: discounted(x.m1, pct), m3: discounted(x.m3, pct), y1: discounted(x.y1, pct) });
-  return { level2: t(cfg.pricing.level2), level3: t(cfg.pricing.level3), level4: t(cfg.pricing.level4), storage: t(cfg.pricing.storage), keysupport: cfg.pricing.keysupport };
+  const t = (x: TierPricingConfig): TierPricingConfig => ({ m1: discounted(x.m1, pct), m3: discounted(x.m3, pct), m6: discounted(x.m6, pct), y1: discounted(x.y1, pct) });
+  return { level2: t(cfg.pricing.level2), level3: t(cfg.pricing.level3), level4: t(cfg.pricing.level4), storage: t(cfg.pricing.storage), keysupport: cfg.pricing.keysupport, version: cfg.pricing.version };
 }
 
 /** thông báo đang hiển thị: bật, chưa hết hạn; ghim trước, mới trước */
@@ -309,8 +324,11 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
   const normTier = (src: any, def: TierPricingConfig): TierPricingConfig => ({
     m1: clampVnd(src?.m1, def.m1),
     m3: clampVnd(src?.m3, def.m3),
+    m6: clampVnd(src?.m6, def.m6),
     y1: clampVnd(src?.y1, def.y1),
   });
+  // v16: bảng giá lưu từ trước v16 → dùng bảng giá mặc định mới (một lần; Quản trị lưu bảng giá thì ghi version mới)
+  const prFresh = Number(pr.version) >= PRICING_VERSION;
 
   const bankId = cleanStr(bt.bankId, 32, dBt.bankId).replace(/[^A-Za-z0-9_-]/g, '') || dBt.bankId;
   const preset = VIETQR_BANKS.find((b) => b.id.toUpperCase() === bankId.toUpperCase());
@@ -328,11 +346,12 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
       pages: clampInt(raw?.trial?.pages, 0, 100, DEFAULT_APP_SETTINGS.trial.pages),
     },
     pricing: {
-      level2: normTier(pr.level2, dPr.level2),
-      level3: normTier(pr.level3, dPr.level3),
-      level4: normTier(pr.level4, dPr.level4), // v11.20: Quản trị tự đặt; mặc định ≈ 2 × Level 3
-      storage: normTier(pr.storage, dPr.storage),
-      keysupport: (() => { const v = clampVnd(pr.keysupport?.m1, dPr.keysupport.m1); return { m1: v, m3: v, y1: v }; })(),
+      level2: normTier(prFresh ? pr.level2 : null, dPr.level2),
+      level3: normTier(prFresh ? pr.level3 : null, dPr.level3),
+      level4: normTier(prFresh ? pr.level4 : null, dPr.level4), // v11.20: Quản trị tự đặt
+      storage: normTier(prFresh ? pr.storage : null, dPr.storage),
+      keysupport: (() => { const v = clampVnd(pr.keysupport?.m1, dPr.keysupport.m1); return { m1: v, m3: v, m6: v, y1: v }; })(),
+      version: PRICING_VERSION,
     },
     bankTransfer: {
       bankId,

@@ -234,11 +234,15 @@ Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang m�
 
 ## 14. Nâng cấp lên Level 2
 
-Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Khi bạn dùng hết hạn mức trong ngày, cửa sổ này cũng tự mở. Gói cao hơn gói bạn đang dùng được chọn sẵn; nếu chọn lại đúng gói đang dùng, nút đổi thành **Gửi yêu cầu gia hạn**. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm **Tôi đã chuyển khoản** (có thể bấm "+ Thêm ghi chú" trước nếu cần). Bạn nhận ngay thông báo "Đã gửi yêu cầu nâng cấp, đang chờ duyệt" ở biểu tượng **chuông**. Khi quản trị viên kích hoạt (thường trong ngày), chuông tự mở thông báo **Nâng cấp thành công** kèm ngày hết hạn, Level mới áp dụng ngay. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là **Gửi yêu cầu nâng cấp**, không cần chuyển tiền.
+Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Khi bạn dùng hết hạn mức trong ngày, cửa sổ này cũng tự mở. Gói cao hơn gói bạn đang dùng được chọn sẵn; nếu chọn lại đúng gói đang dùng, nút đổi thành **Gửi yêu cầu gia hạn**. Chọn gói và thời hạn (3 tháng, 6 tháng, 12 tháng; lần mua đầu tiên được chọn thêm **1 tháng dùng thử**, mỗi tài khoản một lần), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm **Tôi đã chuyển khoản** (có thể bấm "+ Thêm ghi chú" trước nếu cần). Bạn nhận ngay thông báo "Đã gửi yêu cầu nâng cấp, đang chờ duyệt" ở biểu tượng **chuông**. Khi quản trị viên kích hoạt (thường trong ngày), chuông tự mở thông báo **Nâng cấp thành công** kèm ngày hết hạn, Level mới áp dụng ngay. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là **Gửi yêu cầu nâng cấp**, không cần chuyển tiền.
 
 ![Cửa sổ Nâng cấp tài khoản với các gói và mã QR minh hoạ](/huong-dan/anh/21-nang-cap.webp "Cửa sổ Nâng cấp. Mã QR và số tài khoản trong ảnh chỉ để minh hoạ; số thật hiện trong ứng dụng.")
 
 Sau khi lên Level 2, ô trong **Quản lý API Keys** đổi thành "không giới hạn lượt dịch mỗi ngày".
+
+### Mã khuyến mại
+
+Nếu có mã khuyến mại, nhập vào ô **Mã khuyến mại** ngay dưới danh sách gói trong cửa sổ Nâng cấp rồi bấm **Áp dụng**. Có hai loại mã. **Mã giảm giá** giảm theo % cho các gói ghi trong mã: giá trên thẻ gói, số tiền và mã QR đổi theo ngay, bạn chuyển khoản và bấm **Tôi đã chuyển khoản** như bình thường. Mã giảm giá không cộng thêm vào khuyến mãi ra mắt; gói nào đang có mức giảm cao hơn thì giữ mức cao hơn. **Mã nhận quà** cấp ngay khi bấm Áp dụng (ví dụ Level 2 trong 30 ngày, gói Lưu trữ, hoặc 1 key hỗ trợ), chuông báo kết quả. Mỗi mã có số lượt và ngày kết thúc; mỗi tài khoản dùng mỗi mã một lần. Mã hết lượt, hết hạn hoặc tạm dừng thì ô báo lý do.
 
 ### Gói Hỗ trợ lấy key
 
@@ -251,6 +255,8 @@ Nếu thấy tự lấy key khó quá, mở **Quản lý API Keys** (biểu tư�
 **Báo "Không tìm thấy API Key khả dụng"?** Bạn chưa thêm key hoặc key bị Google khoá. Mở Quản lý API Keys, bấm Dịch thử; nếu lỗi, tạo key mới trên Google AI Studio.
 
 **Hết trang dịch thử mà chưa cài được key?** Bấm **Xin thêm trang dịch thử** (trong Quản lý API Keys hoặc menu tài khoản), chọn lý do rồi gửi. Kết quả hiện ở chuông thông báo.
+
+**Nhập mã khuyến mại ở đâu?** Ảnh đại diện → **Nâng cấp & Lưu trữ**, ô **Mã khuyến mại** dưới danh sách gói. Mã giảm giá đổi số tiền cần chuyển; mã nhận quà cấp ngay.
 
 **Không tự tạo được key Gemini?** Mở Quản lý API Keys, bấm **Hỗ trợ lấy key** để mua gói (thanh toán riêng, mã chuyển khoản MK…); quản trị viên xác nhận xong, key được cấp sẵn trong Kho API Key.
 

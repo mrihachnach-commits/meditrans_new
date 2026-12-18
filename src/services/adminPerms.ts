@@ -12,7 +12,7 @@ export const PERMS: PermDef[] = [
   { id: 'stats', area: 'Người dùng', label: 'Thống kê dịch', hint: 'Số trang dịch, nhật ký lỗi dịch' },
   { id: 'docs', area: 'Người dùng', label: 'Nhật ký tài liệu & tài liệu người dùng', hint: 'Nhật ký → Tài liệu: ai xem, lưu, chia sẻ tài liệu nào; mở tài liệu, bản dịch của thành viên để hỗ trợ' },
   { id: 'upgrade', area: 'Doanh thu', label: 'Duyệt yêu cầu', hint: 'Yêu cầu → Nâng hạng và Hỗ trợ lấy key: duyệt / từ chối chuyển khoản. Kèm Thêm trang dịch thử' },
-  { id: 'settings', area: 'Doanh thu', label: 'Gói, bảng giá, khuyến mãi', hint: 'Giá, giới hạn Level 1, ra mắt & khuyến mãi (tài khoản nhận tiền chỉ Quản trị viên chính đổi)' },
+  { id: 'settings', area: 'Doanh thu', label: 'Gói, bảng giá, khuyến mãi', hint: 'Giá, giới hạn Level 1, ra mắt & khuyến mãi, mã khuyến mại (tài khoản nhận tiền chỉ Quản trị viên chính đổi)' },
   { id: 'revenue', area: 'Doanh thu', label: 'Báo cáo doanh thu', hint: 'Doanh thu theo ngày / tháng / gói, giao dịch, tiền về chưa khớp, tài khoản trả phí, xuất CSV (chỉ xem)' },
   { id: 'site', area: 'Nội dung & hỗ trợ', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn liên hệ' },
   { id: 'seo', area: 'Nội dung & hỗ trợ', label: 'SEO', hint: 'Điểm SEO, cài đặt SEO chung' },
@@ -20,7 +20,7 @@ export const PERMS: PermDef[] = [
   { id: 'inbox', area: 'Nội dung & hỗ trợ', label: 'Hội thoại & góp ý', hint: 'Câu hỏi với trợ lý, góp ý người dùng' },
   { id: 'logs', area: 'Vận hành', label: 'Nhật ký quản trị', hint: 'Nhật ký → Quản trị: ai đã làm gì, lúc nào' },
   { id: 'system', area: 'Vận hành', label: 'Kiểm tra hệ thống', hint: 'Chẩn đoán máy chủ, dọn dữ liệu mồ côi' },
-  { id: 'syskeys', area: 'Vận hành', label: 'Key hệ thống', hint: 'Kho key share và Kho key cấp: thêm, sửa, bật / tắt, chia sẻ key' },
+  { id: 'syskeys', area: 'Vận hành', label: 'Key hệ thống', hint: 'Kho key share và Kho key cấp: thêm, sửa, bật / tắt, chia sẻ key, cấp key cho người' },
   { id: 'syskeys_reveal', area: 'Vận hành', label: 'Xem giá trị key share', hint: 'Hiện / sao chép toàn bộ key trong Kho key share (mỗi lần đều ghi dấu)' },
   { id: 'delete', area: 'Vận hành', label: 'Được xoá dữ liệu', hint: 'Xoá tài khoản, key, bình luận, tin nhắn, hội thoại, góp ý, báo lỗi, tài liệu. Không có quyền này thì chỉ thêm và sửa' },
 ];

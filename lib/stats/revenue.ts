@@ -14,7 +14,7 @@ import { requireAdminDb, sendApiError } from "../../api/_utils.js";
 const DAY = 86_400_000;
 const VN_OFFSET = 7 * 3_600_000;
 const PKG_LABEL: Record<string, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ", keysupport: "Gói Hỗ trợ lấy key" };
-const PERIOD_LABEL: Record<string, string> = { m1: "1 tháng", m3: "3 tháng", y1: "1 năm" };
+const PERIOD_LABEL: Record<string, string> = { m1: "1 tháng", m3: "3 tháng", m6: "6 tháng", y1: "12 tháng" };
 const OUTCOME_LABEL: Record<string, string> = {
   approved: "Đã tự duyệt", paid_waiting: "Đã nhận tiền, chờ duyệt tay", underpaid: "Thiếu tiền, chờ xem tay",
   unmatched: "Không khớp mã", already: "Yêu cầu đã xử lý trước đó", ignored: "Bỏ qua", disabled: "Đang tắt, chờ duyệt tay", error: "Lỗi xử lý",

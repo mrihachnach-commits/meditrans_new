@@ -8234,7 +8234,7 @@ export default function App() {
                     <p className="text-[11px] text-slate-600 leading-snug">
                       {hasCloudStorage
                         ? 'Tài khoản đã kích hoạt gói Lưu trữ bản dịch. Toàn bộ bản dịch, trang giữ định dạng và tóm tắt được đồng bộ vào tài khoản để mở lại trên mọi thiết bị.'
-                        : `Lưu trữ bản dịch là chức năng thu phí riêng (từ ${effectivePricing(appSettings).storage.m1.toLocaleString('vi-VN')}đ/tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
+                        : `Lưu trữ bản dịch là chức năng thu phí riêng (1 tháng dùng thử ${effectivePricing(appSettings).storage.m1.toLocaleString('vi-VN')}đ, sau đó từ ${effectivePricing(appSettings).storage.m3.toLocaleString('vi-VN')}đ cho 3 tháng). Khi chưa bật, tài khoản dùng thử tối đa ${capsFor(1).cloudSavePages} trang online; các trang khác chỉ lưu trên máy đang dùng.`}
                     </p>
                     <button
                       type="button"

@@ -18,10 +18,11 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
+  Ticket,
 } from 'lucide-react';
 import { UserProfile, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration } from '../types';
 import { levelName } from '../services/levels';
-import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDateVN } from '../services/appSettings';
+import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDateVN, discounted } from '../services/appSettings';
 import { useAppSettings } from '../services/appSettingsSync';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db, auth } from '../firebase';
@@ -35,16 +36,17 @@ interface UpgradeModalProps {
   initialPeriod?: string;
 }
 
-type Period = 'm1' | 'm3' | 'y1';
+type Period = 'm1' | 'm3' | 'm6' | 'y1';
 type Pkg = 'level2' | 'level3' | 'level4' | 'storage' | 'keysupport';
 
 const formatVnd = (n: number): string =>
   `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
 
 const PERIODS: { id: Period; label: string; months: number }[] = [
-  { id: 'm1', label: '1 tháng', months: 1 },
+  { id: 'm1', label: '1 tháng', months: 1 }, // v16: gói dùng thử, mỗi tài khoản mua một lần đầu
   { id: 'm3', label: '3 tháng', months: 3 },
-  { id: 'y1', label: '1 năm', months: 12 },
+  { id: 'm6', label: '6 tháng', months: 6 },
+  { id: 'y1', label: '12 tháng', months: 12 },
 ];
 
 /** Mỗi gói một màu nhận diện (giao diện nhiều màu), cùng độ đậm nhạt để không gói nào lấn át */
@@ -92,7 +94,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   initialPeriod,
 }) => {
   const settings = useAppSettings();
-  const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
+  const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'm6', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
+  // v16: kỳ 1 tháng là gói dùng thử — chỉ cho lần mua đầu tiên (đã có đơn Level / Lưu trữ được duyệt thì chỉ từ 3 tháng)
+  const [trialUsed, setTrialUsed] = useState(false);
   // v13: chọn sẵn gói cao hơn gói đang dùng (trước đây luôn chọn Level 2, kể cả khi đang dùng Level 2)
   // v13: gói Hỗ trợ lấy key có màn hình mua riêng, tách khỏi các gói Level (mở từ Quản lý API Keys)
   const keyMode = initialPkg === 'keysupport';
@@ -116,13 +120,18 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     if (!uid) return;
     try {
       const snap = await getDocs(query(collection(db, 'upgradeRequests'), where('uid', '==', uid)));
-      const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+      const all = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      setTrialUsed(all.some(x => x.status === 'approved' && x.pkg !== 'keysupport'));
+      const list = all
         .filter(x => (x.pkg === 'keysupport') === keyMode)
+        // v16: bỏ mã chuyển khoản tạo sẵn (chưa báo) và đơn đã đóng, chỉ hiện đơn đang chờ / đã xử lý
+        .filter(x => ['pending', 'approved', 'rejected'].includes(String(x.status)))
         .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
       setLastReq(list[0] || null);
     } catch { /* chưa đăng quy tắc v12.5 */ }
   }, [keyMode]);
   React.useEffect(() => { void loadLastReq(); }, [loadLastReq]);
+  React.useEffect(() => { if (trialUsed && period === 'm1') setPeriod('m3'); }, [trialUsed, period]);
 
   const effLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
   const storageActive = hasCloudStorageAccess(userProfile, effLevel);
@@ -141,7 +150,41 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const promo = isPromoActive(settings);
   const prices = effectivePricing(settings);
   const listPrice = (p: Pkg) => settings.pricing[p][cardPeriod(p)];
-  const amount = prices[pkg][reqPeriod];
+  // v16: mã khuyến mại giảm % (không cộng dồn với khuyến mãi ra mắt: lấy mức giảm cao hơn, giống máy chủ)
+  const [promoInput, setPromoInput] = useState('');
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [applied, setApplied] = useState<{ code: string; percent: number; pkgs: string[]; label: string; endsAt: string } | null>(null);
+  const launchPct = (p: Pkg) => (promo && p !== 'keysupport' ? Number(settings.launch.promo.percent) || 0 : 0);
+  const codePct = (p: Pkg) => (applied && applied.pkgs.includes(p) ? applied.percent : 0);
+  const priceOf = (p: Pkg, per: Period) => (codePct(p) > launchPct(p) ? discounted(settings.pricing[p][per], codePct(p)) : prices[p][per]);
+  const codeUsed = codePct(pkg) > launchPct(pkg) ? applied!.code : '';
+  const amount = priceOf(pkg, reqPeriod);
+  const applyPromo = async () => {
+    const c = promoInput.trim().toUpperCase().replace(/\s+/g, '');
+    if (!c) return;
+    setPromoBusy(true); setPromoMsg(null);
+    try {
+      const t = await auth.currentUser?.getIdToken();
+      if (!t) throw new Error('Bạn cần đăng nhập lại.');
+      const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'promoApply', code: c }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || 'Chưa áp dụng được mã, bạn thử lại sau ít phút.');
+      if (j.kind === 'percent') {
+        const pk = (Array.isArray(j.pkgs) ? j.pkgs : []).map(String);
+        setApplied({ code: String(j.code), percent: Number(j.percent) || 0, pkgs: pk, label: String(j.label || ''), endsAt: String(j.endsAt || '') });
+        const names = pk.map((k: string) => PKG_NAME[k] || k).join(', ');
+        const lower = PKGS.filter(x => pk.includes(x.id) && (Number(j.percent) || 0) <= launchPct(x.id)).length > 0;
+        setPromoMsg({ ok: true, text: `Mã ${j.code}: giảm ${j.percent}% cho ${names}${j.endsAt ? `, dùng đến hết ${formatDateVN(j.endsAt)}` : ''}.${lower ? ' Gói nào đang có khuyến mãi cao hơn thì giữ mức cao hơn.' : ''}` });
+        if (!pk.includes(pkg)) { const first = PKGS.find(x => pk.includes(x.id) && (x.id === 'keysupport') === keyMode); if (first) setPkg(first.id); }
+      } else {
+        setApplied(null);
+        setPromoMsg({ ok: true, text: String(j.message || 'Đã nhận quà từ mã khuyến mại.') });
+      }
+      setPromoInput('');
+    } catch (e: any) { setPromoMsg({ ok: false, text: e?.message || 'Chưa áp dụng được mã.' }); }
+    finally { setPromoBusy(false); }
+  };
   const monthly = (p: Pkg) => settings.pricing[p].m1;
   const saving = (p: Pkg) => {
     const full = monthly(p) * periodInfo.months;
@@ -153,7 +196,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const hasBank = !!(settings.bankTransfer.accountNumber || settings.bankTransfer.qrImageUrl);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [codeErr, setCodeErr] = useState('');
-  const codeKey = `${pkg}_${reqPeriod}`;
+  const codeKey = `${pkg}_${reqPeriod}_${codeUsed}`;
   const code = codes[codeKey] || '';
   React.useEffect(() => {
     if (demo || !hasBank || codes[codeKey]) return;
@@ -162,7 +205,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       try {
         const t = await auth.currentUser?.getIdToken();
         if (!t) return;
-        const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period: reqPeriod }) });
+        const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period: reqPeriod, ...(codeUsed ? { promoCode: codeUsed } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!alive) return;
         if (r.ok && j.code) setCodes(c => ({ ...c, [codeKey]: String(j.code) }));
@@ -181,7 +224,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       if (!t) throw new Error('Bạn cần đăng nhập lại.');
       const r = await fetch('/api/site', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ type: 'upgradeRequest', pkg, period: reqPeriod, code: demo || !hasBank ? '' : code, memo: demo || !hasBank ? '' : code, note: reportNote.trim() }),
+        body: JSON.stringify({ type: 'upgradeRequest', pkg, period: reqPeriod, code: demo || !hasBank ? '' : code, memo: demo || !hasBank ? '' : code, note: reportNote.trim(), ...(codeUsed ? { promoCode: codeUsed } : {}) }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
@@ -191,7 +234,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     finally { setReportBusy(false); }
   };
   const PKG_NAME: Record<string, string> = { level2: 'Level 2', level3: 'Level 3', level4: 'Level 4', storage: 'Gói Lưu trữ', keysupport: 'Gói Hỗ trợ lấy key' };
-  const PERIOD_NAME: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
+  const PERIOD_NAME: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', m6: '6 tháng', y1: '12 tháng' };
   // v12.5.2: một nút là gửi — trạng thái + ghi chú (tuỳ chọn, thu gọn) + nút chính, dùng chung cho chuyển khoản / chạy thử
   // v13: chọn đúng gói đang dùng → là gia hạn, không phải nâng cấp
   const renewing = (pkg === 'level2' && effLevel === 2) || (pkg === 'level3' && effLevel === 3) || (pkg === 'level4' && effLevel === 4) || (pkg === 'storage' && storageActive && effLevel < 5);
@@ -310,12 +353,18 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 {!keyMode && <div className="inline-flex bg-slate-100 rounded-xl p-1" role="radiogroup" aria-label="Thời hạn">
                   {PERIODS.map(p => (
                     <button key={p.id} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}
-                      className={`px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${period === p.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+                      disabled={p.id === 'm1' && trialUsed} title={p.id === 'm1' ? (trialUsed ? 'Bạn đã dùng lượt mua 1 tháng (chỉ cho lần đầu)' : 'Gói dùng thử, chỉ cho lần mua đầu tiên') : undefined}
+                      className={`px-2.5 sm:px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-40 disabled:line-through ${period === p.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
                       {p.label}
                     </button>
                   ))}
                 </div>}
               </div>
+              {!keyMode && (period === 'm1' || trialUsed) && (
+                <p className="-mt-2 text-[11px] text-slate-500">{trialUsed
+                  ? 'Kỳ 1 tháng là gói dùng thử cho lần mua đầu tiên. Tài khoản của bạn đã mua gói trước đó, nên chọn 3 tháng trở lên.'
+                  : 'Kỳ 1 tháng là gói dùng thử: mỗi tài khoản mua một lần, cho lần đầu. Từ lần sau, mọi gói từ 3 tháng trở lên.'}</p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Gói">
                 {PKGS.filter(p => (p.id === 'keysupport') === keyMode).map(p => {
@@ -341,10 +390,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                         <span className="text-sm font-semibold text-slate-900">{p.title}</span>
                       </div>
                       <div>
-                        {promo && listPrice(p.id) > prices[p.id][cardPeriod(p.id)] && (
+                        {listPrice(p.id) > priceOf(p.id, cardPeriod(p.id)) && (
                           <span className="mr-1.5 text-xs text-slate-400 line-through tabular-nums">{formatVnd(listPrice(p.id))}</span>
                         )}
-                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(prices[p.id][cardPeriod(p.id)])}</span>
+                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(priceOf(p.id, cardPeriod(p.id)))}</span>
+                        {codePct(p.id) > launchPct(p.id) && <span className="ml-1.5 text-[11px] font-medium text-fuchsia-700">mã {applied?.code}</span>}
                         <span className="text-xs text-slate-500"> / {p.id === 'keysupport' ? 'một lần' : periodInfo.label}</span>
                         {off > 0 && <span className="ml-1.5 text-[11px] font-medium text-emerald-700">tiết kiệm {off}%</span>}
                       </div>
@@ -365,6 +415,19 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               {!keyMode && <p className="text-[11px] text-slate-500">
                 Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ. Level 1–3: bản dịch giữ định dạng có dấu bản quyền MedTran để bảo vệ bản quyền; Level 4 Chuyên gia không có dấu bản quyền.
               </p>}
+
+              {/* v16: nhập mã khuyến mại (giảm % hoặc nhận quà) */}
+              <div className="rounded-2xl border border-fuchsia-200 bg-fuchsia-50/60 p-3.5">
+                <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void applyPromo(); }}>
+                  <label htmlFor="promo-code" className="inline-flex items-center gap-1.5 text-xs font-semibold text-fuchsia-900"><Ticket className="w-4 h-4 text-fuchsia-600" />Mã khuyến mại</label>
+                  <input id="promo-code" value={promoInput} onChange={e => setPromoInput(e.target.value.toUpperCase())} maxLength={24} autoComplete="off" autoCapitalize="characters" placeholder="Nhập mã"
+                    className="h-9 flex-1 min-w-[8rem] rounded-lg border border-fuchsia-200 bg-white px-3 text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30" />
+                  <button type="submit" disabled={promoBusy || !promoInput.trim()} className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-xs font-semibold">
+                    {promoBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Áp dụng</button>
+                </form>
+                {promoMsg && <p className={`mt-2 text-xs ${promoMsg.ok ? 'text-fuchsia-900' : 'text-rose-700'}`} role="status">{promoMsg.text}</p>}
+                {applied && <button type="button" onClick={() => { setApplied(null); setPromoMsg(null); }} className="mt-1 text-[11px] text-fuchsia-700 underline">Bỏ mã {applied.code}</button>}
+              </div>
             </div>
 
             {/* Bước 2: chuyển khoản */}

@@ -1,6 +1,6 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { verifyUserToken, requireAdminDb, isPrimaryAdminToken, checkStaff, sendApiError } from "../../api/_utils.js";
-import { normalizeAppSettings, effectivePricing, isPromoActive, isDemoActive } from "../../src/services/appSettings.js";
+import { normalizeAppSettings, isDemoActive } from "../../src/services/appSettings.js";
 import {
   notify, sendTo, findLatestChat, botInfo, loadNotifyConfig, clearNotifyCache, normalizeNotify, telegramTokenSet,
   tgEsc, vnTime, vnd, APP_URL, DEFAULT_EVENTS, type NotifyEvent,
@@ -8,6 +8,7 @@ import {
 } from "./telegram.js";
 import { writeAdminLog } from "./adminLog.js";
 import { pickFreeSupportKey, notifySupportStock } from "../supportKeys/supportKeys.js";
+import { checkPercentPromo, readPromoForApproval, priceWithPromo, launchPercentFor, normCode } from "../promo/promoCodes.js";
 
 /**
  * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
@@ -23,19 +24,27 @@ const ADMIN_ACTION_SHORT: Record<string, string> = {
   "user-level": "đổi Level", "user-storage": "gói Lưu trữ", "user-block": "khoá/mở khoá", "user-role": "đổi vai trò",
   "password-reset-email": "email đặt lại MK", "create-user": "tạo tài khoản", "delete-user": "xoá tài khoản", "change-password": "đặt mật khẩu",
   "factory-reset": "đặt lại hệ thống", "system-keys": "key hệ thống", "user-keys": "key thành viên", "posts": "trang web",
-  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "trial-requests": "thêm trang dịch thử", "support-keys": "kho key hỗ trợ", "notify": "Telegram", "app-settings": "cấu hình",
+  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "trial-requests": "thêm trang dịch thử", "support-keys": "kho key hỗ trợ", "promo-codes": "mã khuyến mại", "notify": "Telegram", "app-settings": "cấu hình",
   "assistant-config": "cấu hình trợ lý", "assistant-chat": "hội thoại", "feedback": "góp ý",
 };
 
 export type Pkg = "level2" | "level3" | "level4" | "storage" | "keysupport";
-export type Period = "m1" | "m3" | "y1";
+export type Period = "m1" | "m3" | "m6" | "y1";
 export const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch", keysupport: "Gói Hỗ trợ lấy key" };
 const PKG_LEVEL: Record<Pkg, number> = { level2: 2, level3: 3, level4: 4, storage: 0, keysupport: 0 };
 export const PERIOD: Record<Period, { label: string; days: number; months: number }> = {
   m1: { label: "1 tháng", days: 30, months: 1 },
   m3: { label: "3 tháng", days: 90, months: 3 },
-  y1: { label: "1 năm", days: 365, months: 12 },
+  m6: { label: "6 tháng", days: 180, months: 6 }, // v16
+  y1: { label: "12 tháng", days: 365, months: 12 },
 };
+/**
+ * v16: kỳ 1 tháng là gói dùng thử — mỗi tài khoản chỉ mua MỘT lần, cho lần mua đầu tiên (Level 2–4 và Lưu trữ tính chung).
+ * Đã có đơn Level / Lưu trữ được duyệt → chỉ bán từ 3 tháng. Gói Hỗ trợ lấy key không tính.
+ */
+export const TRIAL_USED_MSG = "Kỳ 1 tháng là gói dùng thử, mỗi tài khoản chỉ mua một lần cho lần đầu. Bạn hãy chọn 3 tháng trở lên.";
+const trialTaken = (docs: any[], exceptId = "") =>
+  docs.some((d: any) => { const x = d.data() || {}; return d.id !== exceptId && x.status === "approved" && x.pkg !== "keysupport"; });
 /** v13: gói Hỗ trợ lấy key mua một lần (lưu period "m1" để dùng chung bảng giá và luồng chuyển khoản) */
 export const periodLabel = (pkg: unknown, period: unknown) => (pkg === "keysupport" ? "một lần" : PERIOD[period as Period]?.label || "");
 const periodFor = (pkg: Pkg, raw: unknown) => (pkg === "keysupport" ? "m1" : String(raw)) as Period;
@@ -75,7 +84,7 @@ function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
     (mode === "demo" ? `<i>Đang chạy thử: người dùng chưa phải chuyển khoản.</i>\n` : mode === "nobank" ? `<i>Chưa cấu hình số tài khoản nhận tiền.</i>\n` : "") +
     `${tgEsc(r.email)}${r.name ? ` (${tgEsc(r.name)})` : ""}\n` +
     `Level ${r.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg] || pkg)}</b>, ${periodLabel(pkg, period)}\n` +
-    `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(r.amount)}</b>${r.promo ? ` (đã giảm ${r.promo}%, giá gốc ${vnd(r.listAmount)})` : ""}\n` +
+    `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(r.amount)}</b>${r.promo ? ` (đã giảm ${r.promo}%${r.promoCode ? ` bằng mã ${tgEsc(r.promoCode)}` : ""}, giá gốc ${vnd(r.listAmount)})` : ""}\n` +
     (r.memo ? `Mã chuyển khoản: <code>${tgEsc(r.memo)}</code>\n` : "") +
     (r.note ? `Ghi chú: ${tgEsc(r.note)}\n` : "") +
     `${vnTime(new Date(t))}${typeof pendingTotal === "number" ? ` · đang chờ: ${pendingTotal}` : ""}`;
@@ -124,14 +133,24 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // bỏ 0/O/1/I cho dễ 
 const newCode = (pkg?: string) => { let c = pkg === "keysupport" ? "MK" : "MT"; for (let i = 0; i < 6; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
 export const CODE_RE = /\bM[TK][A-HJ-NP-Z2-9]{6}\b/;
 
-async function loadPricingFor(db: any, pkg: Pkg, period: Period) {
+/**
+ * v16: giá cho một gói, có thể kèm mã khuyến mại giảm % (đã kiểm tra hợp lệ). Không cộng dồn với khuyến mãi ra mắt: lấy mức cao hơn.
+ * promoCodePercent đã lưu trên đơn (giữ giá) thì dùng luôn, không kiểm tra lại.
+ */
+function pricingFor(cfg: any, pkg: Pkg, period: Period, codePct = 0, code = "") {
+  const listAmount = Number((cfg.pricing as any)[pkg]?.[period] || 0);
+  const launchPct = launchPercentFor(cfg, pkg);
+  const pr = priceWithPromo(listAmount, launchPct, codePct);
+  return {
+    amount: pr.amount, listAmount, promo: pr.promo,
+    promoCode: pr.codeUsed ? code : "", promoCodePercent: pr.codeUsed ? codePct : 0,
+  };
+}
+async function loadPricingFor(db: any, pkg: Pkg, period: Period, codePct = 0, code = "") {
   const cfgSnap = await db.collection("appConfig").doc("settings").get();
   const cfg = normalizeAppSettings(cfgSnap.exists ? cfgSnap.data() : null);
   return {
-    cfg,
-    amount: Number((effectivePricing(cfg) as any)[pkg]?.[period] || 0),
-    listAmount: Number((cfg.pricing as any)[pkg]?.[period] || 0),
-    promo: isPromoActive(cfg) ? cfg.launch.promo.percent : 0,
+    cfg, ...pricingFor(cfg, pkg, period, codePct, code),
     mode: (isDemoActive(cfg) ? "demo" : (cfg.bankTransfer?.accountNumber ? "transfer" : "nobank")) as "transfer" | "demo" | "nobank",
   };
 }
@@ -148,7 +167,10 @@ export async function upgradeIntentHandler(req: any, res: any) {
     const pkg = String(req.body?.pkg) as Pkg, period = periodFor(pkg, req.body?.period);
     if (!PKG_LABEL[pkg] || !PERIOD[period]) return res.status(400).json({ error: "Gói hoặc thời hạn không hợp lệ." });
     const db = requireAdminDb();
-    const [userSnap, pr] = await Promise.all([db.collection("users").doc(uid).get(), loadPricingFor(db, pkg, period)]);
+    // v16: mã khuyến mại giảm % (nếu có) — sai / hết hạn / hết lượt thì báo lỗi, người dùng bỏ mã là về giá thường
+    const wantPromo = normCode(req.body?.promoCode);
+    const promo = wantPromo ? await checkPercentPromo(db, uid, wantPromo, pkg) : null;
+    const [userSnap, pr] = await Promise.all([db.collection("users").doc(uid).get(), loadPricingFor(db, pkg, period, promo?.percent || 0, promo?.code || "")]);
     if (!userSnap.exists) return res.status(400).json({ error: "Chưa có hồ sơ tài khoản." });
     const u = userSnap.data() || {};
     if (u.isBlocked === true) return res.status(403).json({ error: "Tài khoản đang bị khoá." });
@@ -156,11 +178,22 @@ export async function upgradeIntentHandler(req: any, res: any) {
 
     const col = db.collection("upgradeRequests");
     const mine = await col.where("uid", "==", uid).get();
-    const same = mine.docs.find((d: any) => { const x = d.data() || {}; return x.pkg === pkg && x.period === period && (x.status === "awaiting" || x.status === "pending") && x.code; });
+    if (period === "m1" && pkg !== "keysupport" && trialTaken(mine.docs)) return res.status(409).json({ error: TRIAL_USED_MSG, trialUsed: true });
+    // v16: đơn "đã đóng" (chưa báo chuyển khoản, đã đóng vì có đơn khác được duyệt) cùng gói + thời hạn → mở lại, giữ mã cũ
+    const same = mine.docs.find((d: any) => { const x = d.data() || {}; return x.pkg === pkg && x.period === period && x.status === "pending" && x.code; })
+      || mine.docs.find((d: any) => { const x = d.data() || {}; return x.pkg === pkg && x.period === period && (x.status === "awaiting" || x.status === "closed") && x.code; });
     if (same) {
       const x = same.data() || {};
-      if (Number(x.amount) !== pr.amount && x.status === "awaiting") await same.ref.update({ amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, updatedAt: FieldValue.serverTimestamp() });
-      return res.status(200).json({ code: x.code, amount: x.status === "awaiting" ? pr.amount : x.amount, mode: "transfer", id: same.id, status: x.status });
+      const reopen = x.status === "closed";
+      const changed = Number(x.amount) !== pr.amount || String(x.promoCode || "") !== pr.promoCode;
+      if ((changed || reopen) && x.status !== "pending") {
+        await same.ref.update({
+          amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, promoCode: pr.promoCode, promoCodePercent: pr.promoCodePercent,
+          ...(reopen ? { status: "awaiting", closedAt: FieldValue.delete(), closedBy: FieldValue.delete(), closedReason: FieldValue.delete(), supersededBy: FieldValue.delete() } : {}),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return res.status(200).json({ code: x.code, amount: x.status === "pending" ? x.amount : pr.amount, mode: "transfer", id: same.id, status: x.status === "pending" ? "pending" : "awaiting", promoCode: x.status === "pending" ? String(x.promoCode || "") : pr.promoCode });
     }
     const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart().getTime()).length;
     if (todayCount >= 20) return res.status(429).json({ error: "Bạn tạo quá nhiều mã hôm nay. Vui lòng thử lại ngày mai." });
@@ -174,10 +207,10 @@ export async function upgradeIntentHandler(req: any, res: any) {
     const ref = await col.add({
       uid, email: String(u.email || decoded.email || "").toLowerCase(), name: String(u.displayName || ""),
       currentLevel: effLevel(u), pkg, period, months: PERIOD[period].months,
-      amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, mode: "transfer",
+      amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, promoCode: pr.promoCode, promoCodePercent: pr.promoCodePercent, mode: "transfer",
       code, memo: code, note: "", status: "awaiting", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
-    return res.status(200).json({ code, amount: pr.amount, mode: "transfer", id: ref.id, status: "awaiting" });
+    return res.status(200).json({ code, amount: pr.amount, mode: "transfer", id: ref.id, status: "awaiting", promoCode: pr.promoCode });
   } catch (err: any) { return sendApiError(res, err); }
 }
 
@@ -202,15 +235,23 @@ export async function upgradeRequestHandler(req: any, res: any) {
     // v12.5.1: đang chạy thử (chưa nhận chuyển khoản) hoặc chưa có số tài khoản vẫn gửi được yêu cầu — đánh dấu "chưa chuyển khoản"
     const hasBank = !!(cfg.bankTransfer?.accountNumber || cfg.bankTransfer?.qrImageUrl);
     const mode: "transfer" | "demo" | "nobank" = isDemoActive(cfg) ? "demo" : hasBank ? "transfer" : "nobank";
-    const amount = Number((effectivePricing(cfg) as any)[pkg]?.[period] || 0);
-    const listAmount = Number((cfg.pricing as any)[pkg]?.[period] || 0);
-
     const col = db.collection("upgradeRequests");
     const mine = await col.where("uid", "==", uid).get();
+    if (period === "m1" && pkg !== "keysupport" && trialTaken(mine.docs)) return res.status(409).json({ error: TRIAL_USED_MSG, trialUsed: true });
     const now = Date.now();
     const wantCode = String(b.code || "").toUpperCase();
-    // v12.6: có mã chuyển khoản → chuyển đúng yêu cầu đó sang "chờ duyệt"
-    const byCode = wantCode ? mine.docs.find((d: any) => d.data()?.code === wantCode && ["awaiting", "pending"].includes(d.data()?.status)) : null;
+    // v12.6: có mã chuyển khoản → chuyển đúng yêu cầu đó sang "chờ duyệt" (v16: kể cả đơn đã đóng tự động, người dùng vẫn chuyển theo mã đó)
+    const byCode = wantCode ? mine.docs.find((d: any) => d.data()?.code === wantCode && ["awaiting", "pending", "closed"].includes(d.data()?.status)) : null;
+    // v16: mã khuyến mại — đơn đã giữ giá theo mã thì dùng lại mức giảm đã lưu; mã mới thì kiểm tra lại
+    const held = byCode?.data() || {};
+    const wantPromo = normCode(b.promoCode || held.promoCode || "");
+    let codePct = 0;
+    if (wantPromo) {
+      if (wantPromo === String(held.promoCode || "") && Number(held.promoCodePercent) > 0) codePct = Number(held.promoCodePercent);
+      else codePct = (await checkPercentPromo(db, uid, wantPromo, pkg)).percent;
+    }
+    const priced = pricingFor(cfg, pkg, period, codePct, wantPromo);
+    const amount = priced.amount, listAmount = priced.listAmount;
     const pending = byCode || mine.docs.find((d: any) => d.data()?.status === "pending" && !d.data()?.code);
     const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart(now).getTime()).length;
     if (pending && pending.data()?.status === "pending" && now - (toMillis(pending.data()?.updatedAt) || 0) < 60_000) {
@@ -221,13 +262,13 @@ export async function upgradeRequestHandler(req: any, res: any) {
     const data = {
       uid, email: String(u.email || decoded.email || "").toLowerCase(), name: String(u.displayName || ""),
       currentLevel: effLevel(u, now), pkg, period, months: PERIOD[period].months,
-      amount, listAmount, promo: isPromoActive(cfg) ? cfg.launch.promo.percent : 0,
+      amount, listAmount, promo: priced.promo, promoCode: priced.promoCode, promoCodePercent: priced.promoCodePercent,
       memo: mode === "transfer" ? (byCode ? String(byCode.data()?.code) : memo) : "", ...(byCode ? { code: String(byCode.data()?.code) } : {}),
       note, mode, status: "pending", reportedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     };
     let id: string;
     const wasPending = !!pending && pending.data()?.status === "pending";
-    if (pending) { id = pending.id; await pending.ref.update(data); }
+    if (pending) { id = pending.id; await pending.ref.update({ ...data, closedAt: FieldValue.delete(), closedBy: FieldValue.delete(), closedReason: FieldValue.delete(), supersededBy: FieldValue.delete() }); }
     else { const r = await col.add({ ...data, createdAt: FieldValue.serverTimestamp() }); id = r.id; }
 
     // Báo cho chính người gửi: đã gửi, đang chờ duyệt
@@ -243,6 +284,26 @@ export async function upgradeRequestHandler(req: any, res: any) {
     await notify(db, pkg === "keysupport" ? "keyorder" : "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
+}
+
+/** v16: loại gói để đóng đơn treo: các Level đi cùng nhau; Lưu trữ và Hỗ trợ lấy key riêng */
+export const pkgFamily = (pkg: unknown) => (pkg === "storage" ? "storage" : pkg === "keysupport" ? "keysupport" : "level");
+const unpaid = (x: any) => !(Number(x?.paidAmount) > 0);
+
+/** v16: đóng các đơn "chưa báo chuyển khoản" (chưa có tiền về) của cùng tài khoản và cùng loại gói khi một đơn khác vừa được duyệt */
+async function closeSiblingIntents(db: any, r: any, approvedId: string, byEmail: string) {
+  try {
+    const snap = await db.collection("upgradeRequests").where("uid", "==", String(r.uid || "")).get();
+    const fam = pkgFamily(r.pkg);
+    const docs = snap.docs.filter((d: any) => { const x = d.data() || {}; return d.id !== approvedId && x.status === "awaiting" && pkgFamily(x.pkg) === fam && unpaid(x); });
+    if (!docs.length) return 0;
+    const batch = db.batch();
+    docs.forEach((d: any) => batch.update(d.ref, {
+      status: "closed", closedReason: "Đã có đơn khác của tài khoản này được duyệt", closedBy: byEmail, closedAt: FieldValue.serverTimestamp(), supersededBy: approvedId,
+    }));
+    await batch.commit();
+    return docs.length;
+  } catch (e: any) { console.warn("[upgrade] đóng đơn treo:", e?.message || e); return 0; }
 }
 
 /** Duyệt / từ chối một yêu cầu (dùng chung cho trang Quản trị và nút trên Telegram). Ném { status, error } khi không hợp lệ. */
@@ -267,6 +328,13 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     const userRef = db.collection("users").doc(String(r.uid));
     const us = await tx.get(userRef);
     if (!us.exists) throw { status: 404, error: "Tài khoản không còn tồn tại." };
+    // v16: đơn dùng mã khuyến mại → tính một lượt khi duyệt (đọc trước mọi lệnh ghi của transaction)
+    const promoUse = r.promoCode ? await readPromoForApproval(tx, db, String(r.promoCode), String(r.uid)) : null;
+    // v16: gói thử 1 tháng chỉ một lần đầu cho mỗi tài khoản
+    if (r.period === "m1" && r.pkg !== "keysupport") {
+      const prev = await tx.get(db.collection("upgradeRequests").where("uid", "==", String(r.uid)).where("status", "==", "approved"));
+      if (trialTaken(prev.docs, id)) throw { status: 409, error: "Tài khoản này đã có đơn được duyệt trước đó, nên không mua được gói thử 1 tháng nữa. Hãy từ chối và nhắn người dùng chọn 3 tháng trở lên, hoặc đổi Level trực tiếp trong mục Người dùng." };
+    }
     const u = us.data() || {};
     const now = Date.now();
     const days = PERIOD[r.period as Period]?.days || 30;
@@ -311,12 +379,16 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
       kind: "upgrade", status: "approved", requestId: id, title: pkg === "keysupport" ? "Đã cấp key hỗ trợ" : "Nâng cấp thành công", body: noticeBody,
     }));
     tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
+    promoUse?.write({ email: String(r.email || u.email || "").toLowerCase(), requestId: id, summary: `${PKG_LABEL[pkg] || pkg}, ${periodLabel(pkg, r.period)} · ${vnd(r.amount)} (giảm ${r.promoCodePercent || r.promo}%)` });
     return { r, outcome: summary };
   }).catch(async (e: any) => {
     if (e?.code === "nokey") await notifySupportStock(db); // v14: báo kho key cấp đã hết
     throw e;
   });
   if (decision === "approve" && result.r.pkg === "keysupport") await notifySupportStock(db);
+  // v16: duyệt xong (ở trang Quản trị, Telegram hay SePay) → đóng các đơn "chưa báo chuyển khoản" khác của cùng tài khoản, cùng loại gói,
+  // để trang Yêu cầu không còn đơn treo nút Duyệt cho việc đã xử lý
+  if (decision === "approve") await closeSiblingIntents(db, result.r, id, byEmail);
   await notify(db, "decision",
     `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
     `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(periodLabel(result.r.pkg, result.r.period))} · ${vnd(result.r.amount)}\n` +
@@ -330,6 +402,46 @@ export async function upgradeAdminHandler(req: any, res: any) {
   try {
     const staff: any = await checkStaff(req);
     const b = req.body || {};
+    const db0 = requireAdminDb();
+    const by0 = String(staff.user?.email || "");
+    // v16: đóng đơn "chưa báo chuyển khoản" (người dùng chỉ mở cửa sổ Nâng cấp, chưa chuyển tiền) — không báo cho người dùng
+    if (b.op === "close" || b.op === "cleanup") {
+      const col = db0.collection("upgradeRequests");
+      let targets: any[] = [];
+      if (b.op === "close") {
+        const ref = col.doc(clean(b.id, 60));
+        const s = await ref.get();
+        if (!s.exists) return res.status(404).json({ error: "Yêu cầu không còn tồn tại." });
+        const x = s.data() || {};
+        if (x.status !== "awaiting") return res.status(409).json({ error: "Chỉ đóng được đơn chưa báo chuyển khoản." });
+        if (!unpaid(x)) return res.status(409).json({ error: "Đơn này đã có tiền về, hãy Duyệt hoặc Từ chối." });
+        targets = [s];
+      } else {
+        // đơn chưa báo chuyển khoản, chưa có tiền về, và (đã có đơn cùng loại được duyệt sau đó HOẶC để quá 3 ngày)
+        const [aw, ap] = await Promise.all([col.where("status", "==", "awaiting").get(), col.where("status", "==", "approved").get()]);
+        const approved = ap.docs.map((d: any) => d.data() || {});
+        const now = Date.now();
+        targets = aw.docs.filter((d: any) => {
+          const x = d.data() || {};
+          if (!unpaid(x)) return false;
+          const created = toMillis(x.createdAt) || 0;
+          const covered = approved.some((a: any) => a.uid === x.uid && pkgFamily(a.pkg) === pkgFamily(x.pkg) && (toMillis(a.decidedAt) || 0) >= created);
+          return covered || now - (toMillis(x.updatedAt) || created) > 3 * 86_400_000;
+        });
+      }
+      for (let i = 0; i < targets.length; i += 400) {
+        const batch = db0.batch();
+        targets.slice(i, i + 400).forEach((d: any) => batch.update(d.ref, {
+          status: "closed", closedBy: by0, closedAt: FieldValue.serverTimestamp(),
+          closedReason: b.op === "close" ? "Quản trị đóng đơn chưa báo chuyển khoản" : "Dọn đơn chưa báo chuyển khoản (đã có đơn khác được duyệt hoặc quá 3 ngày)",
+        }));
+        await batch.commit();
+      }
+      req.auditSummary = b.op === "close"
+        ? `Đóng đơn chưa báo chuyển khoản của ${targets[0]?.data()?.email || ""} (${targets[0]?.data()?.code || ""})`
+        : `Dọn ${targets.length} đơn chưa báo chuyển khoản`;
+      return res.status(200).json({ ok: true, closed: targets.length });
+    }
     const id = clean(b.id, 60);
     const decision: "approve" | "reject" | "" = b.decision === "approve" ? "approve" : b.decision === "reject" ? "reject" : "";
     const reason = clean(b.reason, 300);
@@ -505,7 +617,7 @@ export async function telegramWebhookHandler(req: any, res: any) {
     const button = [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=upgrade` }];
     if (r.status !== "pending" && r.status !== "awaiting") {
       await answerCallback(cq.id, "Yêu cầu này đã được xử lý.", true);
-      await editMessage(chatId, msgId, `${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy ? ` · ${tgEsc(r.decidedBy)}` : ""}`);
+      await editMessage(chatId, msgId, `${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : r.status === "closed" ? "📁 <b>Đã đóng</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy || r.closedBy ? ` · ${tgEsc(r.decidedBy || r.closedBy)}` : ""}`);
       return res.status(200).json({ ok: true });
     }
     if (op === "ap") {

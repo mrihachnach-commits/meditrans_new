@@ -121,7 +121,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
     { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
-    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: can('settings') },
+    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, mã khuyến mại, thông báo', icon: Megaphone, show: can('settings') },
     { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: can('site') },
     { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: can('seo') },
     { id: 'reports', section: 'content', label: 'Báo lỗi trang', hint: 'Ảnh trang dịch lỗi người dùng gửi, xuất ZIP', icon: Flag, show: can('reports') },
@@ -262,14 +262,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <SystemConfigManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />
             )}
             {current === 'launch' && (
-              <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
+              <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} getIdToken={getIdToken} />
             )}
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'requests' && sub === 'trial' && isFull && <TrialRequestsManager showToast={showToast} getIdToken={getIdToken} trialPages={appSettings.trial?.pages} trialEnabled={appSettings.trial?.enabled} onChanged={onReq} />}
             {current === 'requests' && sub === 'upgrade' && isFull && <UpgradeRequestsManager only="levels" showToast={showToast} getIdToken={getIdToken} onChanged={onReq} />}
             {current === 'requests' && sub === 'keyorders' && isFull && <UpgradeRequestsManager only="keysupport" showToast={showToast} getIdToken={getIdToken} onChanged={onReq} />}
             {current === 'keys' && sub === 'share' && <SystemShopAiKeyManager showToast={showToast} getIdToken={getIdToken} />}
-            {current === 'keys' && sub === 'grant' && <SupportKeysManager showToast={showToast} getIdToken={getIdToken} canDelete={can('delete')} />}
+            {current === 'keys' && sub === 'grant' && <SupportKeysManager showToast={showToast} getIdToken={getIdToken} canDelete={can('delete')} userEmails={allUsers.map(u => u.email).filter(Boolean) as string[]} />}
             {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
             {current === 'logs' && sub === 'docs' && isFull && <DocActivityManager showToast={showToast} />}
             {current === 'revenue' && isFull && <RevenueManager showToast={showToast} getIdToken={getIdToken} />}

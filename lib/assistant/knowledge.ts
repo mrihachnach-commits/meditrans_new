@@ -108,10 +108,14 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 
 [Nâng cấp và thanh toán]
 - Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
-- Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), chuyển khoản theo
+- Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
   mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Tôi đã chuyển khoản** (một lần là gửi; "+ Thêm ghi chú" nếu cần). Người dùng nhận ngay thông báo "Đã gửi yêu cầu,
   đang chờ duyệt" ở biểu tượng chuông; khi quản trị viên kích hoạt (thường trong ngày) chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
+- Mã khuyến mại: trong cửa sổ Nâng cấp có ô **Mã khuyến mại** dưới danh sách gói, nhập mã rồi bấm **Áp dụng**. Mã giảm giá giảm % cho
+  các gói ghi trong mã (giá, số tiền và mã QR đổi ngay; không cộng dồn với khuyến mãi ra mắt, lấy mức cao hơn). Mã nhận quà cấp ngay
+  (Level trong số ngày, gói Lưu trữ, hoặc 1 key hỗ trợ). Mỗi mã có số lượt và ngày kết thúc, mỗi tài khoản dùng một mã một lần.
+  MedTran không tự phát mã; mã do quản trị viên tạo và gửi.
 - Thời hạn cộng dồn khi gia hạn. Khi hết hạn, tài khoản tự về Level 1, dữ liệu không mất.
 - MedTran nhắc ở chuông thông báo mỗi ngày khi gói còn 3 ngày trở xuống, và báo khi đã hết hạn (có nút Gia hạn ngay). Mọi thay đổi Level, thời hạn, gói Lưu trữ do quản trị viên thực hiện cũng được báo ở chuông.
 
@@ -158,7 +162,8 @@ export function liveFacts(cfg: AppSettingsConfig): string {
   const lim = cfg.level1Limits;
   const lines: string[] = ["THÔNG TIN HIỆN HÀNH (ưu tiên hơn kiến thức chung nếu khác nhau)"];
   lines.push(`- Hạn mức Level 1 mỗi ngày: dịch thường ${lim.dailyNormalPages} trang, giữ định dạng ${lim.dailyLayoutPages} trang, tóm tắt ${lim.dailySummaryPages} trang; lưu thử online ${lim.cloudSavePages} trang.`);
-  const tier = (name: string, t: { m1: number; m3: number; y1: number }) => `- ${name}: ${vnd(t.m1)}/1 tháng, ${vnd(t.m3)}/3 tháng, ${vnd(t.y1)}/1 năm.`;
+  const tier = (name: string, t: { m1: number; m3: number; m6: number; y1: number }) => `- ${name}: ${vnd(t.m1)}/1 tháng (dùng thử), ${vnd(t.m3)}/3 tháng, ${vnd(t.m6)}/6 tháng, ${vnd(t.y1)}/12 tháng.`;
+  lines.push("- Kỳ 1 tháng là gói dùng thử: mỗi tài khoản chỉ mua MỘT lần cho lần mua đầu tiên (Level 2–4 và Lưu trữ tính chung). Từ lần sau, mọi gói chỉ bán từ 3 tháng trở lên (3, 6, 12 tháng).");
   lines.push(tier("Level 2 · Gói Cơ bản", pr.level2), tier("Level 3 · Gói Nâng cao", pr.level3), tier("Level 4 · Gói Chuyên gia", pr.level4), tier("Gói Lưu trữ bản dịch online", pr.storage));
   if (isPromoActive(cfg)) {
     const p = cfg.launch.promo;

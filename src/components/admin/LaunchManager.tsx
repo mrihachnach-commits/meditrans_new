@@ -6,6 +6,7 @@
  *  - Khuyến mãi ra mắt: giảm X% mọi gói (Level 2–4, Lưu trữ) trên ứng dụng và trang /nang-cap/.
  *  - Thông báo: soạn, sửa, bật/tắt, ghim, tự hiện; người dùng xem trong cửa sổ Thông báo (chuông) của ứng dụng.
  * Cả ba có ngày kết thúc (tự hết hiệu lực sau ngày đó, theo giờ Việt Nam).
+ * v16: thêm Mã khuyến mại (giảm % hoặc cấp quà, có số lượt và ngày kết thúc), xem PromoCodesManager.
  */
 import React from 'react';
 import { FlaskConical, Tag, Megaphone, Plus, Pencil, Trash2, Pin, Eye, EyeOff, Save, Loader2, ArrowUp, ArrowDown, X } from 'lucide-react';
@@ -22,11 +23,14 @@ import {
 } from '../../services/appSettings';
 import { saveLaunchSettings } from '../../services/appSettingsSync';
 import { askConfirm } from '../ConfirmDialog';
+import { PromoCodesManager } from './PromoCodesManager';
 
 interface Props {
   settings: AppSettingsConfig;
   currentUserEmail?: string;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  /** v16: gọi API quản trị Mã khuyến mại */
+  getIdToken?: () => Promise<string>;
 }
 
 const KINDS: Array<{ id: AnnouncementKind; label: string; cls: string }> = [
@@ -52,7 +56,7 @@ const blankDraft = (): Announcement => {
   return { id: newId(), title: '', body: '', kind: 'info', active: true, pinned: false, popup: true, expiresAt: '', createdAt: now, updatedAt: now };
 };
 
-export const LaunchManager: React.FC<Props> = ({ settings, currentUserEmail, showToast }) => {
+export const LaunchManager: React.FC<Props> = ({ settings, currentUserEmail, showToast, getIdToken }) => {
   const [launch, setLaunch] = React.useState<LaunchConfig>(settings.launch);
   const [dirty, setDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -251,6 +255,9 @@ export const LaunchManager: React.FC<Props> = ({ settings, currentUserEmail, sho
           </button>
         )}
       </div>
+
+      {/* v16: Mã khuyến mại */}
+      {getIdToken && <PromoCodesManager getIdToken={getIdToken} showToast={showToast} />}
 
       {/* Thông báo */}
       <section className={card}>

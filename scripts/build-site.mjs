@@ -636,17 +636,20 @@ const defBank = {
   transferNote: "MEDTRAN [Email tài khoản]",
   qrImageUrl: "",
 };
+// v16: bảng giá niêm yết mới (1 tháng là gói dùng thử một lần đầu; thêm kỳ 6 tháng). Cấu hình lưu trước v16 không dùng nữa.
 const defPricing = {
-  level2: { m1: 29000, m3: 79000, y1: 269000 },
-  level3: { m1: 59000, m3: 159000, y1: 529000 },
-  storage: { m1: 49000, m3: 129000, y1: 449000 },
+  level2: { m1: 36000, m3: 99000, m6: 186000, y1: 311000 },
+  level3: { m1: 74000, m3: 199000, m6: 374000, y1: 624000 },
+  level4: { m1: 161000, m3: 436000, m6: 811000, y1: 1374000 },
+  storage: { m1: 31000, m3: 86000, m6: 161000, y1: 274000 },
 };
+const prFresh = Number(appCfg?.pricing?.version) >= 16;
 const bt = { ...defBank, ...(appCfg?.bankTransfer || {}) };
 const initPricing = {
-  level2: { ...defPricing.level2, ...(appCfg?.pricing?.level2 || {}) },
-  level3: { ...defPricing.level3, ...(appCfg?.pricing?.level3 || {}) },
-  level4: { m1: 119000, m3: 319000, y1: 1059000, ...(appCfg?.pricing?.level4 || {}) }, // v11.20: Quản trị đặt; mặc định ≈ 2 × Level 3
-  storage: { ...defPricing.storage, ...(appCfg?.pricing?.storage || {}) },
+  level2: { ...defPricing.level2, ...(prFresh ? appCfg?.pricing?.level2 || {} : {}) },
+  level3: { ...defPricing.level3, ...(prFresh ? appCfg?.pricing?.level3 || {} : {}) },
+  level4: { ...defPricing.level4, ...(prFresh ? appCfg?.pricing?.level4 || {} : {}) },
+  storage: { ...defPricing.storage, ...(prFresh ? appCfg?.pricing?.storage || {} : {}) },
 };
 const fmtVnd = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;
 
@@ -684,8 +687,8 @@ for (const [id, pg] of pages) {
       <article class="plan plan-${accent}">
         <span class="plan-lv">${lv}</span>
         <h3>${name}</h3>
-        <p class="plan-price" data-plan-price="${key}"><b>${fmtVnd(price.m1)}</b> / tháng</p>
-        <p class="plan-alt" data-plan-alt="${key}">3 tháng ${fmtVnd(price.m3)} · 1 năm ${fmtVnd(price.y1)}</p>
+        <p class="plan-price" data-plan-price="${key}"><b>${fmtVnd(price.m1)}</b> / tháng dùng thử</p>
+        <p class="plan-alt" data-plan-alt="${key}">3 tháng ${fmtVnd(price.m3)} · 6 tháng ${fmtVnd(price.m6)} · 12 tháng ${fmtVnd(price.y1)}</p>
         <ul>${feats.map((f) => `<li>${f}</li>`).join("")}</ul>
         <a class="btn btn-quiet" href="/app/?upgrade=${key}">Chọn ${lv === "Gói riêng" ? "gói Lưu trữ" : lv}</a>
       </article>`;

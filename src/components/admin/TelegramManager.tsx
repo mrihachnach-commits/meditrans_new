@@ -20,6 +20,7 @@ const EVENTS: Array<[string, string, string]> = [
   ['decision', 'Kết quả duyệt / từ chối', 'Đơn nâng hạng, Hỗ trợ lấy key được duyệt hoặc từ chối (kể cả SePay tự duyệt)'],
   ['keystock', 'Kho key cấp sắp hết', 'Còn 2 key trống trở xuống, hoặc đã hết'],
   ['keyrevoke', 'Thu hồi key hỗ trợ', 'Quản trị thu hồi key đã cấp'],
+  ['promo', 'Dùng mã khuyến mại', 'Người dùng nhập mã nhận quà (cấp Level, Lưu trữ, key) và số lượt còn lại'],
   ['account', 'Xoá, khôi phục, bỏ chặn tài khoản', 'Xoá, khôi phục, xoá vĩnh viễn, bỏ chặn email'],
   ['contact', 'Tin nhắn Liên hệ', 'Tin gửi từ trang Liên hệ'],
   ['feedback', 'Góp ý', 'Góp ý viết tay và câu trả lời trợ lý bị chấm "Chưa đúng"'],

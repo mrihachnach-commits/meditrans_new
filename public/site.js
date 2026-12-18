@@ -38,19 +38,20 @@
       var pr = j.pricing;
       ["level2", "level3", "level4", "storage"].forEach(function (k) {
         var p = pr[k]; if (!p) return;
-        var a = upg.querySelector('[data-plan-price="' + k + '"]'); if (a) a.innerHTML = "<b>" + vnd(p.m1) + "</b> / tháng";
-        var b = upg.querySelector('[data-plan-alt="' + k + '"]'); if (b) b.textContent = "3 tháng " + vnd(p.m3) + " · 1 năm " + vnd(p.y1);
+        var a = upg.querySelector('[data-plan-price="' + k + '"]'); if (a) a.innerHTML = "<b>" + vnd(p.m1) + "</b> / tháng dùng thử";
+        var b = upg.querySelector('[data-plan-alt="' + k + '"]'); if (b) b.textContent = "3 tháng " + vnd(p.m3) + " · 6 tháng " + vnd(p.m6 || p.m3 * 2) + " · 12 tháng " + vnd(p.y1);
       });
+      var four = function (t) { return vnd(t.m1) + " / " + vnd(t.m3) + " / " + vnd(t.m6 || t.m3 * 2) + " / " + vnd(t.y1); }; // v16: 1T thử / 3T / 6T / 12T
       var art = upg.closest && upg.closest("article");
       if (art && pr.level2 && pr.level3 && pr.storage) {
         var rows = art.querySelectorAll(".prose tbody tr");
         if (rows[0] && rows[0].cells && rows[0].cells.length >= 4 && /Giá/i.test(rows[0].cells[0].textContent || "")) {
-          rows[0].cells[2].textContent = vnd(pr.level2.m1) + " / " + vnd(pr.level2.m3) + " / " + vnd(pr.level2.y1);
-          rows[0].cells[3].textContent = vnd(pr.level3.m1) + " / " + vnd(pr.level3.m3) + " / " + vnd(pr.level3.y1);
-          if (rows[0].cells[4] && pr.level4) rows[0].cells[4].textContent = vnd(pr.level4.m1) + " / " + vnd(pr.level4.m3) + " / " + vnd(pr.level4.y1);
+          rows[0].cells[2].textContent = four(pr.level2);
+          rows[0].cells[3].textContent = four(pr.level3);
+          if (rows[0].cells[4] && pr.level4) rows[0].cells[4].textContent = four(pr.level4);
         }
         Array.prototype.forEach.call(art.querySelectorAll(".prose li"), function (li) {
-          if (/1 tháng:/.test(li.textContent || "") && /3 tháng:/.test(li.textContent || "")) li.textContent = "1 tháng: " + vnd(pr.storage.m1) + " · 3 tháng: " + vnd(pr.storage.m3) + " · 1 năm: " + vnd(pr.storage.y1);
+          if (/1 tháng( dùng thử)?:/.test(li.textContent || "") && /3 tháng:/.test(li.textContent || "")) li.textContent = "1 tháng dùng thử: " + vnd(pr.storage.m1) + " · 3 tháng: " + vnd(pr.storage.m3) + " · 6 tháng: " + vnd(pr.storage.m6 || pr.storage.m3 * 2) + " · 12 tháng: " + vnd(pr.storage.y1);
         });
       }
       var L = j.launch || {}, head = upg.querySelector(".upg-head");

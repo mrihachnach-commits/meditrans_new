@@ -13,6 +13,8 @@
  *
  *  GET  /api/admin/support-keys                                      → danh sách (key che bớt) + số key còn trống
  *  POST /api/admin/support-keys { action:"add", value, provider, baseUrl?, label? }
+ *  POST /api/admin/support-keys { action:"add", …, assignEmail? }   → v16: thêm xong cấp luôn cho tài khoản có email này
+ *  POST /api/admin/support-keys { action:"assign", email, id?, reason? } → v16: cấp key cho một tài khoản cụ thể (id trống = key trống bất kỳ)
  *  POST /api/admin/support-keys { action:"toggle", id, isActive }
  *  POST /api/admin/support-keys { action:"delete", id }              → chỉ xoá được key chưa gắn cho ai (cần quyền Xoá)
  *  POST /api/admin/support-keys { action:"revoke", id, reason? }     → thu hồi key đã cấp (cần quyền Xoá): gỡ khỏi người mua ngay,
@@ -60,6 +62,64 @@ export async function notifySupportStock(db: any) {
   } catch { return false; }
 }
 
+/** v16: tìm tài khoản theo email (users/{uid}.email). Không có → null */
+async function findUserByEmail(db: any, raw: string) {
+  const email = String(raw || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
+  for (const e of [...new Set([email.toLowerCase(), email])]) {
+    const s = await db.collection("users").where("email", "==", e).limit(1).get();
+    if (!s.empty) return s.docs[0];
+  }
+  return null;
+}
+
+/**
+ * v16: quản trị cấp key trong Kho key cấp cho MỘT tài khoản cụ thể (không cần đơn Hỗ trợ lấy key).
+ * keyId trống → lấy một key còn trống bất kỳ. Ghi nhật ký tài khoản + thông báo chuông cho người được cấp.
+ */
+async function assignToUser(db: any, keyId: string, email: string, by: string, reason: string) {
+  const userDoc = await findUserByEmail(db, email);
+  if (!userDoc) throw { status: 404, error: `Không tìm thấy tài khoản có email ${email}. Người này cần đăng nhập MedTran ít nhất một lần.` };
+  const uid = userDoc.id;
+  const userRef = db.collection("users").doc(uid);
+  const out = await db.runTransaction(async (tx: any) => {
+    const us = await tx.get(userRef);
+    const u = us.data() || {};
+    if (u.isBlocked === true) throw { status: 409, error: "Tài khoản này đang bị khoá." };
+    let k: any;
+    if (keyId) {
+      k = await tx.get(db.collection(SUPPORT_KEYS).doc(keyId));
+      if (!k.exists) throw { status: 404, error: "Key không còn trong kho." };
+      const x = k.data() || {};
+      if (x.status === "assigned") throw { status: 409, error: `Key này đã cấp cho ${x.assignedEmail || "người khác"}.` };
+      if (x.isActive !== true) throw { status: 409, error: "Key đang tắt. Bật key rồi cấp." };
+    } else {
+      k = await pickFreeSupportKey(tx, db);
+      if (!k) throw { status: 409, error: "Kho đã hết key trống đang bật. Thêm key rồi cấp lại." };
+    }
+    const userEmail = String(u.email || email).toLowerCase();
+    const masked = mask(String(k.data()?.value || ""));
+    tx.update(k.ref, {
+      status: "assigned", assignedUid: uid, assignedEmail: userEmail, assignedAt: FieldValue.serverTimestamp(),
+      assignedVia: "admin", assignedBy: by, assignReason: reason, revokedFromUid: FieldValue.delete(), revokedFromEmail: FieldValue.delete(),
+      revokedAt: FieldValue.delete(), revokedBy: FieldValue.delete(), revokeReason: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(), updatedBy: by,
+    });
+    tx.create(userRef.collection("history").doc(), {
+      type: "keysupport", supportKeyId: k.id, summary: `Quản trị cấp 1 key hỗ trợ (${masked})${reason ? ` · ${reason}` : ""}`,
+      by: "admin", byEmail: by, at: FieldValue.serverTimestamp(),
+    });
+    tx.create(userRef.collection("notifications").doc(), {
+      kind: "keysupport", status: "approved", title: "Đã cấp key hỗ trợ",
+      body: "Quản trị viên đã cấp cho tài khoản của bạn 1 key hỗ trợ. Key chạy qua máy chủ MedTran, hiện trong Kho API Key với tên Key hỗ trợ, bạn không cần dán key. Nếu chưa thấy, tải lại trang.",
+      read: false, createdAt: FieldValue.serverTimestamp(),
+    });
+    return { uid, email: userEmail, masked, id: k.id };
+  });
+  await notify(db, "decision", `🔑 <b>Cấp key hỗ trợ</b> cho ${tgEsc(out.email)}\nKey ${tgEsc(out.masked)} từ Kho key cấp${reason ? `\nGhi chú: ${tgEsc(reason)}` : ""}\nNgười cấp: ${tgEsc(by)}`);
+  await notifySupportStock(db);
+  return out;
+}
+
 export default async function supportKeysAdminHandler(req: any, res: any) {
   try {
     const db = requireAdminDb();
@@ -73,6 +133,7 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
           id: d.id, masked: mask(String(x.value || "")), provider: String(x.provider || ""), label: String(x.label || ""),
           isActive: x.isActive === true, status: x.status === "assigned" ? "assigned" : "free",
           assignedEmail: String(x.assignedEmail || ""), assignedAt: x.assignedAt?.toMillis?.() || 0, revokedFromEmail: String(x.revokedFromEmail || ""),
+          assignedVia: String(x.assignedVia || (x.requestId ? "order" : "")), assignedBy: String(x.assignedBy || ""),
           revokedAt: x.revokedAt?.toMillis?.() || 0, revokedBy: String(x.revokedBy || ""), revokeReason: String(x.revokeReason || ""),
           createdAt: x.createdAt?.toMillis?.() || 0, addedBy: String(x.addedBy || ""),
         };
@@ -88,10 +149,14 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       const value = clean(b.value, 400);
       const provider = clean(b.provider, 30).toLowerCase();
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
+      // Kho hỗ trợ không chứa key Google/Gemini
+      if (isGoogleKeyValue(value) || provider === "gemini") return res.status(400).json({ error: "Kho key cấp không nhận key Google/Gemini." });
       const baseUrl = clean(b.baseUrl, 300);
       if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
+      // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)
       let host = "";
       try { host = baseUrl ? new URL(baseUrl).hostname.toLowerCase() : ""; } catch { return res.status(400).json({ error: "Base URL không hợp lệ." }); }
+      if (/(^|\.)(googleapis|google)\.com$/.test(host)) return res.status(400).json({ error: "Kho key cấp không nhận Base URL của Google." });
       const dup = await col.where("value", "==", value).limit(1).get();
       if (!dup.empty) return res.status(409).json({ error: "Key này đã có trong kho." });
       const ref = await col.add({
@@ -99,7 +164,27 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
         assignedUid: "", assignedEmail: "", addedBy: by, createdAt: FieldValue.serverTimestamp(),
       });
       req.auditSummary = `Thêm key hỗ trợ ${mask(value)} (${provider || "Base URL riêng"}) vào kho`;
+      // v16: thêm xong cấp luôn cho người được chỉ định (key vẫn nằm trong kho nếu cấp lỗi)
+      const assignEmail = clean(b.assignEmail, 120);
+      if (assignEmail) {
+        try {
+          const out = await assignToUser(db, ref.id, assignEmail, by, clean(b.reason, 200));
+          req.auditSummary += ` và cấp cho ${out.email}`; req.auditTargetUid = out.uid; req.auditTargetEmail = out.email;
+          return res.status(200).json({ ok: true, id: ref.id, assignedEmail: out.email });
+        } catch (e: any) {
+          return res.status(200).json({ ok: true, id: ref.id, assignError: String(e?.error || e?.message || "Chưa cấp được.") });
+        }
+      }
       return res.status(200).json({ ok: true, id: ref.id });
+    }
+    if (action === "assign") {
+      const email = clean(b.email, 120);
+      if (!email) return res.status(400).json({ error: "Nhập email tài khoản cần cấp key." });
+      const reason = clean(b.reason, 200);
+      const out = await assignToUser(db, clean(b.id, 80), email, by, reason);
+      req.auditSummary = `Cấp key hỗ trợ ${out.masked} cho ${out.email}${reason ? ` · ${reason}` : ""}`;
+      req.auditTargetUid = out.uid; req.auditTargetEmail = out.email;
+      return res.status(200).json({ ok: true, email: out.email, masked: out.masked });
     }
     const id = clean(b.id, 80);
     if (!id) return res.status(400).json({ error: "Thiếu key." });

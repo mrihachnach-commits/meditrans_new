@@ -59,8 +59,8 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   };
 
   const setPrice = (
-    tier: keyof AppSettingsConfig['pricing'],
-    period: 'm1' | 'm3' | 'y1',
+    tier: Exclude<keyof AppSettingsConfig['pricing'], 'version'>,
+    period: 'm1' | 'm3' | 'm6' | 'y1',
     raw: string
   ) => {
     const val = Math.max(0, Math.round(Number(raw) || 0));
@@ -461,9 +461,10 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3">Gói dịch vụ</th>
-                  <th className="px-4 py-3">Gói 1 tháng (VNĐ)</th>
+                  <th className="px-4 py-3">1 tháng dùng thử (VNĐ)</th>
                   <th className="px-4 py-3">Gói 3 tháng (VNĐ)</th>
-                  <th className="px-4 py-3">Gói 1 năm (VNĐ)</th>
+                  <th className="px-4 py-3">Gói 6 tháng (VNĐ)</th>
+                  <th className="px-4 py-3">Gói 12 tháng (VNĐ)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -492,7 +493,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
                         </div>
                       </td>
 
-                      {(['m1', 'm3', 'y1'] as const).map((period) => (
+                      {(['m1', 'm3', 'm6', 'y1'] as const).map((period) => (
                         <td key={period} className="px-4 py-3.5">
                           <input
                             type="number"
@@ -500,7 +501,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
                             step={1000}
                             value={tier[period]}
                             onChange={(e) => setPrice(row.key, period, e.target.value)}
-                            className="w-36 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-indigo-500"
+                            className="w-28 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                           <p className="text-[10px] font-medium text-indigo-600 mt-1 tabular-nums">
                             {formatVnd(tier[period])}
@@ -524,7 +525,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
           <label className="flex items-center gap-2">
             <span className="sr-only">Giá gói Hỗ trợ lấy key (VNĐ)</span>
             <input type="number" min={0} step={1000} value={draft.pricing.keysupport.m1}
-              onChange={(e) => (['m1', 'm3', 'y1'] as const).forEach((p) => setPrice('keysupport', p, e.target.value))}
+              onChange={(e) => (['m1', 'm3', 'm6', 'y1'] as const).forEach((p) => setPrice('keysupport', p, e.target.value))}
               className="w-36 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-indigo-500" />
             <span className="text-[11px] font-medium text-indigo-600 tabular-nums">{formatVnd(draft.pricing.keysupport.m1)}</span>
           </label>
@@ -536,13 +537,13 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
             <span>
               Gợi ý giá Level 4 ≈ 2 × Level 3:{' '}
               <span className="tabular-nums font-semibold text-slate-900">
-                {formatVnd(draft.pricing.level3.m1 * 2)} · {formatVnd(draft.pricing.level3.m3 * 2)} · {formatVnd(draft.pricing.level3.y1 * 2)}
+                {formatVnd(draft.pricing.level3.m1 * 2)} · {formatVnd(draft.pricing.level3.m3 * 2)} · {formatVnd(draft.pricing.level3.m6 * 2)} · {formatVnd(draft.pricing.level3.y1 * 2)}
               </span>
             </span>
           </div>
           <button
             type="button"
-            onClick={() => (['m1', 'm3', 'y1'] as const).forEach((p) => setPrice('level4', p, String(draft.pricing.level3[p] * 2)))}
+            onClick={() => (['m1', 'm3', 'm6', 'y1'] as const).forEach((p) => setPrice('level4', p, String(draft.pricing.level3[p] * 2)))}
             className="h-8 px-3 rounded-lg bg-white border border-orange-200 text-orange-700 font-semibold hover:bg-orange-50 transition-colors"
           >
             Điền theo gợi ý
