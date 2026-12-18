@@ -30,6 +30,7 @@ function permFor(action: string, req: any): string | string[] | null {
     case "posts": return m === "GET" ? ["site", "seo"] : a === "saveSeo" ? "seo" : "site";
     case "revenue": return "revenue";
     case "trial-requests": return ["users", "upgrade"]; // v13: xin thêm trang dịch thử
+    case "support-keys": return "syskeys"; // v13: kho key hỗ trợ (gói Hỗ trợ lấy key)
     default: return null;
   }
 }
@@ -46,6 +47,7 @@ function isDeleteOp(action: string, req: any): boolean {
     case "delete-user": return true;
     case "user-keys": return a === "delete";
     case "system-keys": return a === "delete" || (a === "bulk" && op === "delete");
+    case "support-keys": return a === "delete";
     case "posts": return a === "deleteComment" || a === "deleteMessage";
     case "page-reports": return op === "delete";
     case "diagnostics": return a === "purgeOrphan" || a === "purgeLogs";
@@ -70,6 +72,7 @@ const ROUTES: Record<string, () => Promise<Handler>> = {
   "admin-roles": async () => (await import("../../lib/admin/admin-roles.js")).default,
   "payments": async () => (await import("../../lib/pay/sepay.js")).paymentsAdminHandler,
   "revenue": async () => (await import("../../lib/stats/revenue.js")).default,
+  "support-keys": async () => (await import("../../lib/supportKeys/supportKeys.js")).default,
   "trial-requests": async () => (await import("../../lib/trial/trialRequests.js")).default,
 };
 

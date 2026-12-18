@@ -11,6 +11,7 @@ import { AssistantManager } from './admin/AssistantManager';
 import { AssistantInbox } from './admin/AssistantInbox';
 import { UpgradeRequestsManager } from './admin/UpgradeRequestsManager';
 import { TrialRequestsManager } from './admin/TrialRequestsManager';
+import { SupportKeysManager } from './admin/SupportKeysManager';
 import { TelegramManager } from './admin/TelegramManager';
 import { AdminLogViewer } from './admin/AdminLogViewer';
 import { PaymentAutoManager } from './admin/PaymentAutoManager';
@@ -24,7 +25,7 @@ import { RevenueManager } from './admin/RevenueManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag, History, KeyRound, LineChart, ChevronDown, FlaskConical } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag, History, KeyRound, LineChart, ChevronDown, FlaskConical, Key } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -77,10 +78,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const isFull = staffLevel >= 5;
   const can = (p: string) => isFull && (isPrimaryAdmin || !staffPerms || staffPerms.primary || staffPerms.perms.includes(p));
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'trial' | 'revenue' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
+  type Group = 'users' | 'trial' | 'supportkeys' | 'revenue' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>(() => {
-    const ok = ['users', 'trial', 'revenue', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
+    const ok = ['users', 'trial', 'supportkeys', 'revenue', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
     return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
   });
   const [pendingUpgrades, setPendingUpgrades] = useState(0);
@@ -112,6 +113,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'trial', section: 'people', label: 'Xin thêm trang dịch thử', hint: 'Duyệt thêm trang cho từng tài khoản', icon: FlaskConical, show: canTrial, badge: pendingTrial },
     { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
+    { id: 'supportkeys', section: 'revenue', label: 'Kho key hỗ trợ', hint: 'Key cấp cho người mua gói Hỗ trợ lấy key', icon: Key, show: can('syskeys') },
     { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
     { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: can('settings') },
     { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: can('site') },
@@ -234,6 +236,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'trial' && isFull && <TrialRequestsManager showToast={showToast} getIdToken={getIdToken} trialPages={appSettings.trial?.pages} trialEnabled={appSettings.trial?.enabled} onChanged={refreshPendingTrial} />}
+            {current === 'supportkeys' && <SupportKeysManager showToast={showToast} getIdToken={getIdToken} canDelete={can('delete')} />}
             {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
             {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
             {current === 'docs' && isFull && <DocActivityManager showToast={showToast} />}

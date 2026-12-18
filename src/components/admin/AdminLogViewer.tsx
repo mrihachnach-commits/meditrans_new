@@ -14,7 +14,7 @@ export const ACTION_NAMES: Record<string, string> = {
   'user-level': 'Đổi Level', 'user-storage': 'Gói Lưu trữ', 'user-block': 'Khoá / mở khoá', 'user-role': 'Đổi vai trò',
   'password-reset-email': 'Email đặt lại mật khẩu', 'create-user': 'Tạo tài khoản', 'delete-user': 'Xoá tài khoản',
   'change-password': 'Đặt mật khẩu', 'factory-reset': 'Đặt lại hệ thống', 'system-keys': 'Key hệ thống', 'user-keys': 'Key thành viên',
-  'posts': 'Trang web', 'diagnostics': 'Kiểm tra hệ thống', 'upgrade-requests': 'Duyệt nâng hạng', 'trial-requests': 'Thêm trang dịch thử', 'notify': 'Telegram',
+  'posts': 'Trang web', 'diagnostics': 'Kiểm tra hệ thống', 'upgrade-requests': 'Duyệt nâng hạng', 'trial-requests': 'Thêm trang dịch thử', 'support-keys': 'Kho key hỗ trợ', 'notify': 'Telegram',
   'app-settings': 'Cấu hình', 'assistant-config': 'Cấu hình trợ lý', 'assistant-chat': 'Hội thoại trợ lý', 'feedback': 'Góp ý',
 };
 const vnDayStart = (d: Date) => { const x = new Date(d.getTime() + 7 * 3600_000); x.setUTCHours(0, 0, 0, 0); return new Date(x.getTime() - 7 * 3600_000); };

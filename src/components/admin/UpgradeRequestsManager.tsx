@@ -10,7 +10,7 @@ import { db } from '../../firebase';
 import { clearUserPermissionCache } from '../../services/translationStore';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
-const PKG: Record<string, string> = { level2: 'Level 2 · Cơ bản', level3: 'Level 3 · Nâng cao', level4: 'Level 4 · Chuyên gia', storage: 'Gói Lưu trữ bản dịch' };
+const PKG: Record<string, string> = { level2: 'Level 2 · Cơ bản', level3: 'Level 3 · Nâng cao', level4: 'Level 4 · Chuyên gia', storage: 'Gói Lưu trữ bản dịch', keysupport: 'Gói Hỗ trợ lấy key' };
 const PERIOD: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
 const vnd = (n: number) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
 const fmt = (v: any) => { const d = v?.toDate ? v.toDate() : null; return d ? d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; };
@@ -44,8 +44,8 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
   const decide = async (r: any, decision: 'approve' | 'reject') => {
     const paid = !r.mode || r.mode === 'transfer';
     if (decision === 'approve' && !window.confirm(paid
-      ? `Bạn đã thấy ${vnd(r.amount)} về tài khoản${r.memo ? ` với nội dung "${r.memo}"` : ''}?\n\nDuyệt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${PERIOD[r.period] || r.period}.`
-      : `Yêu cầu này CHƯA chuyển khoản (${r.mode === 'demo' ? 'đang chạy thử' : 'chưa có số tài khoản'}).\n\nVẫn kích hoạt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${PERIOD[r.period] || r.period}?`)) return;
+      ? `Bạn đã thấy ${vnd(r.amount)} về tài khoản${r.memo ? ` với nội dung "${r.memo}"` : ''}?\n\nDuyệt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${r.pkg === 'keysupport' ? 'một lần' : PERIOD[r.period] || r.period}.`
+      : `Yêu cầu này CHƯA chuyển khoản (${r.mode === 'demo' ? 'đang chạy thử' : 'chưa có số tài khoản'}).\n\nVẫn kích hoạt: ${r.email} → ${PKG[r.pkg] || r.pkg}, ${r.pkg === 'keysupport' ? 'một lần' : PERIOD[r.period] || r.period}?`)) return;
     setBusy(r.id);
     try {
       const token = await getIdToken();
@@ -105,7 +105,7 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
                   {r.name && <p className="text-xs text-slate-500">{r.name}</p>}
                   <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
                     <span className="text-slate-500">Level {r.currentLevel} →</span> <b className="text-slate-900">{PKG[r.pkg] || r.pkg}</b>
-                    <span className="text-slate-500"> · {PERIOD[r.period] || r.period} · </span>
+                    <span className="text-slate-500"> · {r.pkg === 'keysupport' ? 'một lần' : PERIOD[r.period] || r.period} · </span>
                     <b className="tabular-nums text-slate-900">{vnd(r.amount)}</b>
                     {r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%)</span> : null}
                   </div>

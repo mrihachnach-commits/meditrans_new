@@ -17,6 +17,8 @@ export interface AppPricingConfig {
   level3: TierPricingConfig;
   level4: TierPricingConfig;
   storage: TierPricingConfig;
+  /** v13: gói Hỗ trợ lấy key, mua một lần — chỉ dùng m1 (m3, y1 luôn bằng m1); không áp khuyến mãi */
+  keysupport: TierPricingConfig;
 }
 
 export interface BankTransferConfig {
@@ -124,6 +126,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
     level3: { m1: 59000, m3: 159000, y1: 529000 },
     level4: { m1: 119000, m3: 319000, y1: 1059000 }, // mặc định ≈ 2 × Level 3 (Quản trị chỉnh được)
     storage: { m1: 49000, m3: 129000, y1: 449000 },
+    keysupport: { m1: 5000, m3: 5000, y1: 5000 },
   },
   bankTransfer: {
     bankId: 'MB',
@@ -180,7 +183,7 @@ export function effectivePricing(cfg: AppSettingsConfig, now = Date.now()): AppP
   if (!isPromoActive(cfg, now)) return cfg.pricing;
   const pct = cfg.launch.promo.percent;
   const t = (x: TierPricingConfig): TierPricingConfig => ({ m1: discounted(x.m1, pct), m3: discounted(x.m3, pct), y1: discounted(x.y1, pct) });
-  return { level2: t(cfg.pricing.level2), level3: t(cfg.pricing.level3), level4: t(cfg.pricing.level4), storage: t(cfg.pricing.storage) };
+  return { level2: t(cfg.pricing.level2), level3: t(cfg.pricing.level3), level4: t(cfg.pricing.level4), storage: t(cfg.pricing.storage), keysupport: cfg.pricing.keysupport };
 }
 
 /** thông báo đang hiển thị: bật, chưa hết hạn; ghim trước, mới trước */
@@ -329,6 +332,7 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
       level3: normTier(pr.level3, dPr.level3),
       level4: normTier(pr.level4, dPr.level4), // v11.20: Quản trị tự đặt; mặc định ≈ 2 × Level 3
       storage: normTier(pr.storage, dPr.storage),
+      keysupport: (() => { const v = clampVnd(pr.keysupport?.m1, dPr.keysupport.m1); return { m1: v, m3: v, y1: v }; })(),
     },
     bankTransfer: {
       bankId,

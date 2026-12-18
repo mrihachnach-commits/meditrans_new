@@ -1,6 +1,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 import { accessibleKeys } from "../../lib/systemKeys/access.js";
+import { mySupportKeys } from "../../lib/supportKeys/supportKeys.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { trialConfigFrom, trialKeys, hasOwnKey, readTrialUsage } from "../../lib/trial/trial.js";
@@ -35,6 +36,9 @@ export default async function handler(req: any, res: any) {
     const level = getEffectiveUserLevel(profile, primary);
     const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
     const { mine, pool } = accessibleKeys(docs, decoded.uid, level);
+    // v13: key hỗ trợ đã mua — chỉ báo "có", không trả key về trình duyệt
+    const support = (await mySupportKeys(db, decoded.uid).catch(() => [])).length > 0;
+    if (support) mine.push({ id: "support" });
     // v12.20: chỉ báo "có / không" — người dùng không biết mình được chia sẻ bao nhiêu key
     const available = mine.length + pool.length > 0;
     // v12.22: dịch thử — chỉ báo số trang còn lại, không báo số key
@@ -55,7 +59,7 @@ export default async function handler(req: any, res: any) {
         }
       }
     }
-    return res.status(200).json({ available, ...(trial ? { trial } : {}), ...(level >= 5 ? { activeCount: mine.length + pool.length } : {}) });
+    return res.status(200).json({ available, ...(support ? { support: true } : {}), ...(trial ? { trial } : {}), ...(level >= 5 ? { activeCount: mine.length + pool.length } : {}) });
   } catch (e: any) {
     console.error("[api/ai/status] Error:", e?.message);
     return res.status(500).json({ error: "Không đọc được kho key hệ thống." });

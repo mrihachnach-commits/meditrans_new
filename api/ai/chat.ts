@@ -1,5 +1,6 @@
 import { redactKeys } from "../../src/utils/redactKeys.js";
 import { accessibleKeys, orderKeys } from "../../lib/systemKeys/access.js";
+import { mySupportKeys } from "../../lib/supportKeys/supportKeys.js";
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
@@ -159,6 +160,9 @@ export default async function handler(req: any, res: any) {
     console.error("[api/ai/chat] Error fetching systemShopAiKeys:", redactKeys(e.message));
   }
   const access = accessibleKeys(allSysKeys, uid, effectiveLevel);
+  // v13: key hỗ trợ đã mua (kho riêng supportKeys) chạy như key chia sẻ riêng → mọi Level, dùng trước key toàn hệ thống
+  try { access.mine.unshift(...(await mySupportKeys(adminDb, uid))); }
+  catch (e: any) { console.error("[api/ai/chat] Error fetching supportKeys:", redactKeys(e.message)); }
   // v12.22: dịch thử — tài khoản chưa có key riêng, chưa được chia sẻ key hệ thống → dùng key Gemini của hệ thống, N trang/tài khoản
   let trialPageId = "";
   let trialMode = false;

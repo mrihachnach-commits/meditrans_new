@@ -1,7 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { verifyUserToken, requireAdminDb, isPrimaryAdminToken, sendApiError } from "../../api/_utils.js";
-import { decideUpgrade, decisionButtons, PKG_LABEL, PERIOD, type Pkg, type Period } from "../notify/events.js";
+import { decideUpgrade, decisionButtons, PKG_LABEL, periodLabel, type Pkg, type Period } from "../notify/events.js";
 import { notify, tgEsc, vnd, APP_URL } from "../notify/telegram.js";
 
 /**
@@ -160,14 +160,15 @@ export async function sepayWebhookHandler(req: any, res: any) {
         const out = await decideUpgrade(db, a.requestId, "approve", "", { uid: "sepay", email: "SePay (tự động)" });
         summary = out.outcome;
       } catch (e: any) {
-        a.outcome = e?.status === 409 ? "already" : "error";
+        // v13: kho key hỗ trợ hết key trống → tiền đã nhận, chờ quản trị thêm key rồi duyệt tay
+        a.outcome = e?.code === "nokey" ? "paid_waiting" : e?.status === 409 ? "already" : "error";
         a.note = String(e?.error || e?.message || "Không duyệt được").slice(0, 200);
       }
     }
     await evRef.update({ outcome: a.outcome, note: a.note || summary, requestId: a.requestId || "", email: a.email || "", processedAt: FieldValue.serverTimestamp() });
 
     if (a.outcome !== "approved") {
-      const who = a.email ? `${tgEsc(a.email)} · ${tgEsc(PKG_LABEL[a.pkg as Pkg] || a.pkg || "")}, ${tgEsc(PERIOD[a.period as Period]?.label || "")}\n` : "";
+      const who = a.email ? `${tgEsc(a.email)} · ${tgEsc(PKG_LABEL[a.pkg as Pkg] || a.pkg || "")}, ${tgEsc(periodLabel(a.pkg, a.period))}\n` : "";
       await notify(db, "upgrade",
         `💰 <b>Tiền về ${vnd(t.amount)}</b> (SePay${rawInfo.gateway ? ` · ${tgEsc(rawInfo.gateway)}` : ""})\n${who}` +
         `Nội dung: <code>${tgEsc(rawInfo.content.slice(0, 120))}</code>\n` +

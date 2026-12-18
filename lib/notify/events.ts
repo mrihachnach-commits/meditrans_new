@@ -7,6 +7,7 @@ import {
   webhookSecret, setWebhook, deleteWebhook, answerCallback, editMessage, type TgCallbackButton,
 } from "./telegram.js";
 import { writeAdminLog } from "./adminLog.js";
+import { pickFreeSupportKey } from "../supportKeys/supportKeys.js";
 
 /**
  * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
@@ -22,19 +23,22 @@ const ADMIN_ACTION_SHORT: Record<string, string> = {
   "user-level": "đổi Level", "user-storage": "gói Lưu trữ", "user-block": "khoá/mở khoá", "user-role": "đổi vai trò",
   "password-reset-email": "email đặt lại MK", "create-user": "tạo tài khoản", "delete-user": "xoá tài khoản", "change-password": "đặt mật khẩu",
   "factory-reset": "đặt lại hệ thống", "system-keys": "key hệ thống", "user-keys": "key thành viên", "posts": "trang web",
-  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "trial-requests": "thêm trang dịch thử", "notify": "Telegram", "app-settings": "cấu hình",
+  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "trial-requests": "thêm trang dịch thử", "support-keys": "kho key hỗ trợ", "notify": "Telegram", "app-settings": "cấu hình",
   "assistant-config": "cấu hình trợ lý", "assistant-chat": "hội thoại", "feedback": "góp ý",
 };
 
-export type Pkg = "level2" | "level3" | "level4" | "storage";
+export type Pkg = "level2" | "level3" | "level4" | "storage" | "keysupport";
 export type Period = "m1" | "m3" | "y1";
-export const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch" };
-const PKG_LEVEL: Record<Pkg, number> = { level2: 2, level3: 3, level4: 4, storage: 0 };
+export const PKG_LABEL: Record<Pkg, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ bản dịch", keysupport: "Gói Hỗ trợ lấy key" };
+const PKG_LEVEL: Record<Pkg, number> = { level2: 2, level3: 3, level4: 4, storage: 0, keysupport: 0 };
 export const PERIOD: Record<Period, { label: string; days: number; months: number }> = {
   m1: { label: "1 tháng", days: 30, months: 1 },
   m3: { label: "3 tháng", days: 90, months: 3 },
   y1: { label: "1 năm", days: 365, months: 12 },
 };
+/** v13: gói Hỗ trợ lấy key mua một lần (lưu period "m1" để dùng chung bảng giá và luồng chuyển khoản) */
+export const periodLabel = (pkg: unknown, period: unknown) => (pkg === "keysupport" ? "một lần" : PERIOD[period as Period]?.label || "");
+const periodFor = (pkg: Pkg, raw: unknown) => (pkg === "keysupport" ? "m1" : String(raw)) as Period;
 const clean = (v: unknown, max: number) =>
   typeof v === "string" ? v.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, max) : "";
 const toMillis = (v: any): number | null => {
@@ -70,7 +74,7 @@ function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
   return `${mode === "transfer" ? "💳" : "🙋"} <b>${mode === "transfer" ? "Yêu cầu nâng hạng" : "Yêu cầu nâng cấp (chưa chuyển khoản)"}${updated ? " (cập nhật)" : ""}</b>\n` +
     (mode === "demo" ? `<i>Đang chạy thử: người dùng chưa phải chuyển khoản.</i>\n` : mode === "nobank" ? `<i>Chưa cấu hình số tài khoản nhận tiền.</i>\n` : "") +
     `${tgEsc(r.email)}${r.name ? ` (${tgEsc(r.name)})` : ""}\n` +
-    `Level ${r.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg] || pkg)}</b>, ${PERIOD[period]?.label || ""}\n` +
+    `Level ${r.currentLevel} → <b>${tgEsc(PKG_LABEL[pkg] || pkg)}</b>, ${periodLabel(pkg, period)}\n` +
     `${mode === "transfer" ? "Số tiền" : "Giá gói"}: <b>${vnd(r.amount)}</b>${r.promo ? ` (đã giảm ${r.promo}%, giá gốc ${vnd(r.listAmount)})` : ""}\n` +
     (r.memo ? `Mã chuyển khoản: <code>${tgEsc(r.memo)}</code>\n` : "") +
     (r.note ? `Ghi chú: ${tgEsc(r.note)}\n` : "") +
@@ -140,7 +144,7 @@ export async function upgradeIntentHandler(req: any, res: any) {
   try {
     const decoded: any = await verifyUserToken(req);
     const uid = String(decoded?.uid || "");
-    const pkg = String(req.body?.pkg) as Pkg, period = String(req.body?.period) as Period;
+    const pkg = String(req.body?.pkg) as Pkg, period = periodFor(pkg, req.body?.period);
     if (!PKG_LABEL[pkg] || !PERIOD[period]) return res.status(400).json({ error: "Gói hoặc thời hạn không hợp lệ." });
     const db = requireAdminDb();
     const [userSnap, pr] = await Promise.all([db.collection("users").doc(uid).get(), loadPricingFor(db, pkg, period)]);
@@ -183,7 +187,7 @@ export async function upgradeRequestHandler(req: any, res: any) {
     const uid = String(decoded?.uid || "");
     const b = req.body || {};
     const pkg = String(b.pkg) as Pkg;
-    const period = String(b.period) as Period;
+    const period = periodFor(pkg, b.period);
     if (!PKG_LABEL[pkg] || !PERIOD[period]) return res.status(400).json({ error: "Gói hoặc thời hạn không hợp lệ." });
     const note = clean(b.note, 500);
     const memo = clean(b.memo, 80);
@@ -230,7 +234,7 @@ export async function upgradeRequestHandler(req: any, res: any) {
       await db.collection("users").doc(uid).collection("notifications").add(userNoticeData({
         kind: "upgrade", status: "pending", requestId: id,
         title: wasPending ? "Đã cập nhật yêu cầu nâng cấp" : "Đã gửi yêu cầu nâng cấp",
-        body: `Yêu cầu ${PKG_LABEL[pkg]}, ${PERIOD[period].label} đã được gửi tới quản trị viên${mode === "transfer" ? " cùng xác nhận chuyển khoản" : ""}. ` +
+        body: `Yêu cầu ${PKG_LABEL[pkg]}, ${periodLabel(pkg, period)} đã được gửi tới quản trị viên${mode === "transfer" ? " cùng xác nhận chuyển khoản" : ""}. ` +
           `Yêu cầu đang chờ duyệt, thường trong ngày. Bạn sẽ nhận thông báo tại đây khi có kết quả.`,
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
@@ -255,7 +259,7 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
       tx.create(db.collection("users").doc(String(r.uid)).collection("notifications").doc(), userNoticeData({
         kind: "upgrade", status: "rejected", requestId: id,
         title: "Yêu cầu nâng cấp chưa được duyệt",
-        body: `Yêu cầu ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""} chưa được duyệt. Lý do: ${reason}. Bạn có thể gửi lại yêu cầu trong cửa sổ Nâng cấp hoặc liên hệ qua trang Liên hệ.`,
+        body: `Yêu cầu ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${periodLabel(r.pkg, r.period)} chưa được duyệt. Lý do: ${reason}. Bạn có thể gửi lại yêu cầu trong cửa sổ Nâng cấp hoặc liên hệ qua trang Liên hệ.`,
       }));
       return { r, outcome: "Đã từ chối" };
     }
@@ -268,7 +272,17 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     const pkg = r.pkg as Pkg;
     let summary = "", patch: any, hist: any, noticeBody = "";
     const dateVN = (t: any) => t.toDate().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-    if (pkg === "storage") {
+    let supportKeyRef: any = null;
+    if (pkg === "keysupport") {
+      // v13: gắn MỘT key còn trống trong kho key hỗ trợ cho người mua, vĩnh viễn, không chia cho ai khác
+      const k = await pickFreeSupportKey(tx, db);
+      if (!k) throw { status: 409, code: "nokey", error: "Kho key hỗ trợ đã hết key trống. Thêm key vào kho rồi duyệt lại." };
+      supportKeyRef = k.ref;
+      patch = { updatedAt: FieldValue.serverTimestamp() };
+      summary = `Cấp 1 key hỗ trợ (duyệt gói Hỗ trợ lấy key${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
+      hist = { type: "keysupport", supportKeyId: k.id };
+      noticeBody = "Key hỗ trợ đã được cấp cho tài khoản của bạn. Key chạy qua máy chủ MedTran, hiện trong Kho API Key với tên Key hỗ trợ, bạn không cần dán key. Nếu chưa thấy, tải lại trang.";
+    } else if (pkg === "storage") {
       const exp = u.cloudStorageEnabled ? toMillis(u.cloudStorageExpiresAt) : null;
       if (u.cloudStorageEnabled && !u.cloudStorageExpiresAt) throw { status: 409, error: "Tài khoản đang có gói Lưu trữ vĩnh viễn." };
       const base = exp && exp > now ? exp : now;
@@ -290,16 +304,17 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
       noticeBody = `Tài khoản của bạn đã được nâng lên ${PKG_LABEL[pkg]} đến hết ngày ${dateVN(until)}. Level mới áp dụng ngay; nếu chưa thấy, tải lại trang. Cảm ơn bạn đã dùng MedTran.`;
     }
     tx.update(userRef, patch);
+    if (supportKeyRef) tx.update(supportKeyRef, { status: "assigned", assignedUid: String(r.uid), assignedEmail: String(r.email || u.email || ""), assignedAt: FieldValue.serverTimestamp(), requestId: id });
     tx.create(userRef.collection("history").doc(), { ...hist, summary, by: actor.uid, byEmail, at: FieldValue.serverTimestamp() });
     tx.create(userRef.collection("notifications").doc(), userNoticeData({
-      kind: "upgrade", status: "approved", requestId: id, title: "Nâng cấp thành công", body: noticeBody,
+      kind: "upgrade", status: "approved", requestId: id, title: pkg === "keysupport" ? "Đã cấp key hỗ trợ" : "Nâng cấp thành công", body: noticeBody,
     }));
     tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
     return { r, outcome: summary };
   });
   await notify(db, "upgrade",
     `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
-    `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(PERIOD[result.r.period as Period]?.label || "")} · ${vnd(result.r.amount)}\n` +
+    `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(periodLabel(result.r.pkg, result.r.period))} · ${vnd(result.r.amount)}\n` +
     `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`, [], opts.skipChatId);
   return result;
 }
@@ -319,7 +334,7 @@ export async function upgradeAdminHandler(req: any, res: any) {
     const db = requireAdminDb();
     const byEmail = String(staff.user?.email || "");
     const result = await decideUpgrade(db, id, decision, reason, { uid: String(staff.user?.uid || ""), email: byEmail });
-    req.auditSummary = `${decision === "approve" ? "Duyệt" : "Từ chối"} yêu cầu nâng hạng của ${result.r.email}: ${PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg}, ${PERIOD[result.r.period as Period]?.label || ""}, ${vnd(result.r.amount)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`;
+    req.auditSummary = `${decision === "approve" ? "Duyệt" : "Từ chối"} yêu cầu nâng hạng của ${result.r.email}: ${PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg}, ${periodLabel(result.r.pkg, result.r.period)}, ${vnd(result.r.amount)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`;
     req.auditTargetUid = String(result.r.uid || ""); req.auditTargetEmail = String(result.r.email || "");
     return res.status(200).json({ ok: true, uid: result.r.uid, summary: result.outcome });
   } catch (err: any) { return sendApiError(res, err); }
@@ -508,7 +523,7 @@ export async function telegramWebhookHandler(req: any, res: any) {
         const result = await decideUpgrade(db, id, decision, reason, { uid: `telegram:${fromId}`, email: actorEmail }, { skipChatId: chatId });
         await writeAdminLog({
           actorUid: `telegram:${fromId}`, actorEmail: cfg.connectedBy || "telegram", action: "upgrade-requests",
-          summary: `${decision === "approve" ? "Duyệt" : "Từ chối"} trên Telegram (${who}) yêu cầu của ${r.email}: ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${PERIOD[r.period as Period]?.label || ""}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`,
+          summary: `${decision === "approve" ? "Duyệt" : "Từ chối"} trên Telegram (${who}) yêu cầu của ${r.email}: ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${periodLabel(r.pkg, r.period)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`,
           targetUid: String(r.uid || ""), targetEmail: String(r.email || ""),
         });
         await answerCallback(cq.id, decision === "approve" ? "Đã duyệt. Người dùng đã được thông báo." : "Đã từ chối. Người dùng đã được thông báo.");

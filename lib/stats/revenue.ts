@@ -13,7 +13,7 @@ import { requireAdminDb, sendApiError } from "../../api/_utils.js";
  */
 const DAY = 86_400_000;
 const VN_OFFSET = 7 * 3_600_000;
-const PKG_LABEL: Record<string, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ" };
+const PKG_LABEL: Record<string, string> = { level2: "Level 2 · Cơ bản", level3: "Level 3 · Nâng cao", level4: "Level 4 · Chuyên gia", storage: "Gói Lưu trữ", keysupport: "Gói Hỗ trợ lấy key" };
 const PERIOD_LABEL: Record<string, string> = { m1: "1 tháng", m3: "3 tháng", y1: "1 năm" };
 const OUTCOME_LABEL: Record<string, string> = {
   approved: "Đã tự duyệt", paid_waiting: "Đã nhận tiền, chờ duyệt tay", underpaid: "Thiếu tiền, chờ xem tay",
@@ -64,7 +64,7 @@ export default async function handler(req: any, res: any) {
       const paidMode = (x.mode || "transfer") === "transfer";
       tx.push({
         id: d.id, at, day: vnDay(at), email: String(x.email || ""), pkg: String(x.pkg || ""), pkgLabel: PKG_LABEL[x.pkg] || String(x.pkg || ""),
-        period: String(x.period || ""), periodLabel: PERIOD_LABEL[x.period] || String(x.period || ""),
+        period: String(x.period || ""), periodLabel: x.pkg === "keysupport" ? "một lần" : PERIOD_LABEL[x.period] || String(x.period || ""),
         amount: Math.max(0, Math.round(Number(x.amount) || 0)), listAmount: Math.max(0, Math.round(Number(x.listAmount) || 0)),
         promo: Number(x.promo) || 0, paid: paidMode, received: Math.max(0, Math.round(Number(x.paidAmount) || 0)),
         source: x.paySource === "sepay" ? "SePay" : paidMode ? "Duyệt tay" : x.mode === "demo" ? "Chạy thử" : "Chưa có tài khoản nhận tiền",

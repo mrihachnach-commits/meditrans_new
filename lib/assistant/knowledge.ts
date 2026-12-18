@@ -49,6 +49,9 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
    Chưa có key: tài khoản được dịch thử một số trang miễn phí (mặc định 5). Hết trang mà chưa cài được key → bấm **Xin thêm trang dịch thử**
    (cửa sổ báo hết lượt, Quản lý API Keys, hoặc menu tài khoản), chọn lý do, gửi; quản trị viên duyệt thêm trang cho riêng tài khoản đó,
    kết quả hiện ở chuông thông báo.
+   Không tự tạo được key: mua gói **Hỗ trợ lấy key** (mua một lần) trong **Nâng cấp & Lưu trữ**, chuyển khoản rồi bấm **Tôi đã chuyển khoản**;
+   quản trị viên xác nhận xong, Kho API Key có dòng **Key hỗ trợ (đã mua)**, không cần dán key, dùng được ở mọi Level.
+   Key này do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng do nhà cung cấp đó quy định.
 3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
 4. Bảng dịch tự mở bên phải (máy tính). Hàng chế độ đầu bảng dịch xếp theo thứ tự: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**.
    Bấm **Dịch trang này**, hoặc **Dịch toàn bộ** để dịch cả tệp. Biểu tượng **文A** trên thanh trên cùng ẩn / hiện bảng dịch.

@@ -513,6 +513,21 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
           </div>
         </div>
 
+        {/* v13: gói Hỗ trợ lấy key, mua một lần */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700 bg-white border border-slate-200 rounded-xl px-3.5 py-3">
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-900">Gói Hỗ trợ lấy key (mua một lần)</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Người mua được cấp 1 key từ kho Key hỗ trợ. Không áp khuyến mãi.</p>
+          </div>
+          <label className="flex items-center gap-2">
+            <span className="sr-only">Giá gói Hỗ trợ lấy key (VNĐ)</span>
+            <input type="number" min={0} step={1000} value={draft.pricing.keysupport.m1}
+              onChange={(e) => (['m1', 'm3', 'y1'] as const).forEach((p) => setPrice('keysupport', p, e.target.value))}
+              className="w-36 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-indigo-500" />
+            <span className="text-[11px] font-medium text-indigo-600 tabular-nums">{formatVnd(draft.pricing.keysupport.m1)}</span>
+          </label>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700 bg-orange-50/60 border border-orange-200 rounded-xl px-3.5 py-3">
           <div className="flex items-start gap-2.5">
             <Info className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />

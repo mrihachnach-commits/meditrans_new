@@ -1567,10 +1567,10 @@ export default function App() {
     fresh.forEach(n => noticeShownRef.current.add(n.id));
     setShowAnnouncements(true);
   }, [personalNotices.unread, pdfDoc]);
-  // v13: có kết quả xin thêm trang dịch thử → hỏi lại máy chủ số trang còn lại (một lần mỗi thông báo)
+  // v13: có kết quả xin thêm trang dịch thử, hoặc vừa được cấp key hỗ trợ / nâng cấp → hỏi lại máy chủ số trang còn lại (một lần mỗi thông báo)
   const trialNoticeRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const fresh = personalNotices.unread.filter(n => (n as any).kind === 'trial' && n.status !== 'pending' && !trialNoticeRef.current.has(n.id));
+    const fresh = personalNotices.unread.filter(n => ((n as any).kind === 'trial' || ((n as any).kind === 'upgrade' && n.status === 'approved')) && n.status !== 'pending' && !trialNoticeRef.current.has(n.id));
     if (!fresh.length) return;
     fresh.forEach(n => trialNoticeRef.current.add(n.id));
     window.dispatchEvent(new Event('meditrans:system-pool-changed'));
@@ -1919,7 +1919,7 @@ export default function App() {
     window.addEventListener(PENDING_DELETES_EVENT, sync);
     return () => window.removeEventListener(PENDING_DELETES_EVENT, sync);
   }, []);
-  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number; trial?: { left: number; total: number; request?: TrialRequestState } }>({ state: 'unknown' });
+  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number; support?: boolean; trial?: { left: number; total: number; request?: TrialRequestState } }>({ state: 'unknown' });
   useEffect(() => {
     if (!user) {
       setSystemPool({ state: 'unknown' });
@@ -1934,7 +1934,7 @@ export default function App() {
         if (!r.ok) return;
         const j = await r.json();
         if (alive && typeof j?.available === 'boolean') setSystemPool({
-          state: j.available ? 'on' : 'off', activeCount: Number(j.activeCount) || 0,
+          state: j.available ? 'on' : 'off', activeCount: Number(j.activeCount) || 0, support: j.support === true,
           ...(j?.trial && Number(j.trial.total) > 0 ? { trial: {
             left: Math.max(0, Number(j.trial.left) || 0), total: Number(j.trial.total),
             // v13: trạng thái yêu cầu xin thêm trang dịch thử gần nhất
@@ -2014,7 +2014,7 @@ export default function App() {
     if (systemPool.state === 'on' && !combined.find(k => k.id === 'system_proxy')) {
       combined.push({
         id: 'system_proxy',
-        name: '[Hệ thống] Key Hệ Thống',
+        name: systemPool.support ? 'Key hỗ trợ (đã mua)' : '[Hệ thống] Key Hệ Thống', // v13: gói Hỗ trợ lấy key
         value: 'system_proxy',
         engine: 'shopaikey',
         ownerId: 'system',

@@ -36,7 +36,7 @@ interface UpgradeModalProps {
 }
 
 type Period = 'm1' | 'm3' | 'y1';
-type Pkg = 'level2' | 'level3' | 'level4' | 'storage';
+type Pkg = 'level2' | 'level3' | 'level4' | 'storage' | 'keysupport';
 
 const formatVnd = (n: number): string =>
   `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString('vi-VN')}đ`;
@@ -75,6 +75,13 @@ const PKGS: {
     note: 'Chưa mua gói: mọi Level 1–4 đều được lưu thử 5 trang online.',
     ring: 'border-emerald-500 ring-2 ring-emerald-500/20', chip: 'bg-emerald-100 text-emerald-700', dot: 'bg-emerald-500', price: 'text-emerald-700',
   },
+  {
+    // v13: gói Hỗ trợ lấy key — mua một lần, được cấp 1 key từ kho key hỗ trợ (không phải key Google)
+    id: 'keysupport', level: 'Mua một lần', title: 'Hỗ trợ lấy key', icon: Key,
+    features: ['Được cấp 1 key AI dùng ngay, không cần tự tạo key Gemini', 'Key chạy qua máy chủ MedTran, dùng được ở mọi Level', 'Mua lại để được thêm key'],
+    note: 'Key do MedTran cấp từ nhà cung cấp AI khác Google. Lượt dùng của key do nhà cung cấp đó quy định.',
+    ring: 'border-amber-500 ring-2 ring-amber-500/20', chip: 'bg-amber-100 text-amber-800', dot: 'bg-amber-500', price: 'text-amber-700',
+  },
 ];
 
 export const UpgradeModal: React.FC<UpgradeModalProps> = ({
@@ -88,7 +95,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
   // v13: chọn sẵn gói cao hơn gói đang dùng (trước đây luôn chọn Level 2, kể cả khi đang dùng Level 2)
   const [pkg, setPkg] = useState<Pkg>(() => {
-    if (['level2', 'level3', 'level4', 'storage'].includes(String(initialPkg))) return initialPkg as Pkg;
+    if (['level2', 'level3', 'level4', 'storage', 'keysupport'].includes(String(initialPkg))) return initialPkg as Pkg;
     const lv = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
     return (lv >= 4 ? 'storage' : lv === 3 ? 'level4' : lv === 2 ? 'level3' : 'level2') as Pkg;
   });
@@ -121,24 +128,29 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
   const periodInfo = PERIODS.find(p => p.id === period)!;
   const pkgInfo = PKGS.find(p => p.id === pkg)!;
+  // v13: gói Hỗ trợ lấy key mua một lần → luôn gửi thời hạn "m1"
+  const isKey = pkg === 'keysupport';
+  const reqPeriod: Period = isKey ? 'm1' : period;
+  const periodText = isKey ? 'một lần' : periodInfo.label;
+  const cardPeriod = (p: Pkg): Period => (p === 'keysupport' ? 'm1' : period);
   // v11.21: giá đang áp dụng (đã trừ khuyến mãi ra mắt nếu Quản trị bật); giá gốc để gạch ngang
   const demo = isDemoActive(settings);
   const promo = isPromoActive(settings);
   const prices = effectivePricing(settings);
-  const listPrice = (p: Pkg) => settings.pricing[p][period];
-  const amount = prices[pkg][period];
+  const listPrice = (p: Pkg) => settings.pricing[p][cardPeriod(p)];
+  const amount = prices[pkg][reqPeriod];
   const monthly = (p: Pkg) => settings.pricing[p].m1;
   const saving = (p: Pkg) => {
     const full = monthly(p) * periodInfo.months;
     const price = settings.pricing[p][period];
-    return period !== 'm1' && full > price ? Math.round((1 - price / full) * 100) : 0;
+    return p !== 'keysupport' && period !== 'm1' && full > price ? Math.round((1 - price / full) * 100) : 0;
   };
 
   // v12.6: mã chuyển khoản ngắn do máy chủ cấp cho đúng gói + thời hạn (ví dụ MTK7Q2XP) — không có @, dễ gõ, dùng để đối chiếu / tự động duyệt
   const hasBank = !!(settings.bankTransfer.accountNumber || settings.bankTransfer.qrImageUrl);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [codeErr, setCodeErr] = useState('');
-  const codeKey = `${pkg}_${period}`;
+  const codeKey = `${pkg}_${reqPeriod}`;
   const code = codes[codeKey] || '';
   React.useEffect(() => {
     if (demo || !hasBank || codes[codeKey]) return;
@@ -147,7 +159,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       try {
         const t = await auth.currentUser?.getIdToken();
         if (!t) return;
-        const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period }) });
+        const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period: reqPeriod }) });
         const j = await r.json().catch(() => ({}));
         if (!alive) return;
         if (r.ok && j.code) setCodes(c => ({ ...c, [codeKey]: String(j.code) }));
@@ -166,7 +178,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       if (!t) throw new Error('Bạn cần đăng nhập lại.');
       const r = await fetch('/api/site', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ type: 'upgradeRequest', pkg, period, code: demo || !hasBank ? '' : code, memo: demo || !hasBank ? '' : code, note: reportNote.trim() }),
+        body: JSON.stringify({ type: 'upgradeRequest', pkg, period: reqPeriod, code: demo || !hasBank ? '' : code, memo: demo || !hasBank ? '' : code, note: reportNote.trim() }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
@@ -175,12 +187,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     } catch (e: any) { setReportErr(e?.message || 'Chưa gửi được.'); }
     finally { setReportBusy(false); }
   };
-  const PKG_NAME: Record<string, string> = { level2: 'Level 2', level3: 'Level 3', level4: 'Level 4', storage: 'Gói Lưu trữ' };
+  const PKG_NAME: Record<string, string> = { level2: 'Level 2', level3: 'Level 3', level4: 'Level 4', storage: 'Gói Lưu trữ', keysupport: 'Gói Hỗ trợ lấy key' };
   const PERIOD_NAME: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
   // v12.5.2: một nút là gửi — trạng thái + ghi chú (tuỳ chọn, thu gọn) + nút chính, dùng chung cho chuyển khoản / chạy thử
   // v13: chọn đúng gói đang dùng → là gia hạn, không phải nâng cấp
   const renewing = (pkg === 'level2' && effLevel === 2) || (pkg === 'level3' && effLevel === 3) || (pkg === 'level4' && effLevel === 4) || (pkg === 'storage' && storageActive && effLevel < 5);
-  const requestWord = renewing ? 'Gửi yêu cầu gia hạn' : 'Gửi yêu cầu nâng cấp';
+  const requestWord = isKey ? 'Gửi yêu cầu mua gói' : renewing ? 'Gửi yêu cầu gia hạn' : 'Gửi yêu cầu nâng cấp';
   const actionLabel = demo || !hasBank ? requestWord : 'Tôi đã chuyển khoản';
   const requestStatusAndForm = (
     <div className="space-y-2">
@@ -194,8 +206,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="flex items-start gap-2">
             {lastReq.status === 'pending' ? <Clock className="w-4 h-4 shrink-0 mt-0.5" /> : lastReq.status === 'approved' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />}
             <span>
-              {lastReq.status === 'pending' && <>Đang chờ kích hoạt: <b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b>. Bạn sẽ nhận thông báo trong MedTran khi xong. Gửi lại sẽ cập nhật yêu cầu này.</>}
-              {lastReq.status === 'approved' && <>Đã kích hoạt <b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b>.</>}
+              {lastReq.status === 'pending' && <>Đang chờ kích hoạt: <b>{PKG_NAME[lastReq.pkg]}, {lastReq.pkg === 'keysupport' ? 'một lần' : PERIOD_NAME[lastReq.period]}</b>. Bạn sẽ nhận thông báo trong MedTran khi xong. Gửi lại sẽ cập nhật yêu cầu này.</>}
+              {lastReq.status === 'approved' && (lastReq.pkg === 'keysupport' ? <>Đã cấp key hỗ trợ. Key hiện trong Kho API Key với tên <b>Key hỗ trợ</b>.</> : <>Đã kích hoạt <b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b>.</>)}
               {lastReq.status === 'rejected' && <>Yêu cầu <b>{PKG_NAME[lastReq.pkg]}</b> chưa được duyệt{lastReq.reason ? <>: {lastReq.reason}</> : ''}. Cần hỗ trợ, gửi tin qua <a href="/lien-he/" className="underline">trang Liên hệ</a>.</>}
             </span>
           </div>
@@ -325,11 +337,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                         <span className="text-sm font-semibold text-slate-900">{p.title}</span>
                       </div>
                       <div>
-                        {promo && listPrice(p.id) > prices[p.id][period] && (
+                        {promo && listPrice(p.id) > prices[p.id][cardPeriod(p.id)] && (
                           <span className="mr-1.5 text-xs text-slate-400 line-through tabular-nums">{formatVnd(listPrice(p.id))}</span>
                         )}
-                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(prices[p.id][period])}</span>
-                        <span className="text-xs text-slate-500"> / {periodInfo.label}</span>
+                        <span className={`text-xl font-semibold tabular-nums ${p.price}`}>{formatVnd(prices[p.id][cardPeriod(p.id)])}</span>
+                        <span className="text-xs text-slate-500"> / {p.id === 'keysupport' ? 'một lần' : periodInfo.label}</span>
                         {off > 0 && <span className="ml-1.5 text-[11px] font-medium text-emerald-700">tiết kiệm {off}%</span>}
                       </div>
                       <ul className="space-y-1.5 pt-3 border-t border-slate-100">
@@ -362,7 +374,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 </p>
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={`w-2 h-2 rounded-full ${pkgInfo.dot}`} aria-hidden="true" />
-                  {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label} · <span className="tabular-nums whitespace-nowrap">{formatVnd(amount)}</span>
+                  {pkgInfo.level} · {pkgInfo.title} · {periodText} · <span className="tabular-nums whitespace-nowrap">{formatVnd(amount)}</span>
                 </div>
               </div>
               {requestStatusAndForm}
@@ -371,7 +383,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 {settings.launch.demo.contactEmail ? (
                   <>
                     <Row label="Email nhận yêu cầu" value={settings.launch.demo.contactEmail} copyText={settings.launch.demo.contactEmail} field="mail" />
-                    <a href={`mailto:${settings.launch.demo.contactEmail}?subject=${encodeURIComponent(`Nâng cấp MedTran ${pkgInfo.level} ${periodInfo.label}`)}&body=${encodeURIComponent(`Email tài khoản: ${userProfile?.email || ''}\nGói: ${pkgInfo.level} · ${pkgInfo.title}\nThời hạn: ${periodInfo.label}\n`)}`}
+                    <a href={`mailto:${settings.launch.demo.contactEmail}?subject=${encodeURIComponent(`${isKey ? 'Mua gói Hỗ trợ lấy key MedTran' : `Nâng cấp MedTran ${pkgInfo.level} ${periodInfo.label}`}`)}&body=${encodeURIComponent(`Email tài khoản: ${userProfile?.email || ''}\nGói: ${pkgInfo.level} · ${pkgInfo.title}\nThời hạn: ${periodText}\n`)}`}
                       className="h-10 px-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors">
                       <Mail className="w-4 h-4" />Gửi email yêu cầu nâng cấp
                     </a>
@@ -399,7 +411,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               <div className="rounded-2xl bg-white border border-slate-200 p-4">
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={`w-2 h-2 rounded-full ${pkgInfo.dot}`} aria-hidden="true" />
-                  {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label}
+                  {pkgInfo.level} · {pkgInfo.title} · {periodText}
                 </div>
                 <div className="mt-1 flex items-end justify-between gap-2">
                   <span className="text-2xl font-semibold text-slate-900 tabular-nums">{formatVnd(amount)}</span>
@@ -455,7 +467,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
         </div>
         {/* Điện thoại: phần chuyển khoản nằm dưới các gói → nút ghim để đi tới */}
         <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 flex items-center justify-between gap-3">
-          <div className="min-w-0 text-xs text-slate-600 truncate">{pkgInfo.title} · {periodInfo.label}</div>
+          <div className="min-w-0 text-xs text-slate-600 truncate">{pkgInfo.title} · {periodText}</div>
           <button type="button" onClick={() => transferRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="shrink-0 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold tabular-nums transition-colors">
             {demo ? requestWord : `Chuyển khoản ${formatVnd(amount)}`}
