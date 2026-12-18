@@ -33,6 +33,8 @@ import { checkNumeric, describeNumericIssue } from './services/numericQa';
 import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
 // Trang quản trị & hộp nâng cấp tải lười
+/** v14: tài khoản bị xoá mềm (khoá đăng nhập) — thông báo khi đăng nhập */
+const DELETED_ACCOUNT_MSG = 'Tài khoản này đã bị quản trị viên xoá. Dữ liệu vẫn được giữ và quản trị viên có thể khôi phục. Nếu cần, bạn liên hệ qua trang Liên hệ.';
 const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
 const UpgradeModal = React.lazy(() => import('./components/UpgradeModal').then(m => ({ default: m.UpgradeModal })));
 // v11.18: tải lười — chỉ tải khi cần (giảm JavaScript ở màn đăng nhập / lần mở đầu)
@@ -1567,10 +1569,10 @@ export default function App() {
     fresh.forEach(n => noticeShownRef.current.add(n.id));
     setShowAnnouncements(true);
   }, [personalNotices.unread, pdfDoc]);
-  // v13: có kết quả xin thêm trang dịch thử, hoặc vừa được cấp key hỗ trợ / nâng cấp → hỏi lại máy chủ số trang còn lại (một lần mỗi thông báo)
+  // v13: có kết quả xin thêm trang dịch thử, vừa được cấp hay bị thu hồi key hỗ trợ / nâng cấp → hỏi lại máy chủ (một lần mỗi thông báo)
   const trialNoticeRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const fresh = personalNotices.unread.filter(n => ((n as any).kind === 'trial' || ((n as any).kind === 'upgrade' && n.status === 'approved')) && n.status !== 'pending' && !trialNoticeRef.current.has(n.id));
+    const fresh = personalNotices.unread.filter(n => ((n as any).kind === 'trial' || (n as any).kind === 'keysupport' || ((n as any).kind === 'upgrade' && n.status === 'approved')) && n.status !== 'pending' && !trialNoticeRef.current.has(n.id));
     if (!fresh.length) return;
     fresh.forEach(n => trialNoticeRef.current.add(n.id));
     window.dispatchEvent(new Event('meditrans:system-pool-changed'));
@@ -1970,6 +1972,8 @@ export default function App() {
     showToast('Đã gửi yêu cầu thêm trang dịch thử. Kết quả sẽ hiện ở chuông thông báo.', 'success');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const openAddKeyForm = useCallback(() => { setShowApiSettings(true); setIsAddingKey(true); }, []);
+  // v13: màn hình mua riêng gói Hỗ trợ lấy key (tách khỏi bảng giá các gói Level)
+  const openKeySupport = useCallback(() => { setUpgradeInit({ pkg: 'keysupport' }); setShowUpgradeModal(true); }, []);
   useEffect(() => {
     const onLeft = (e: Event) => {
       const left = Number((e as CustomEvent).detail);
@@ -2229,7 +2233,7 @@ export default function App() {
           if (!isAdminUser && currentUser.email) {
             const blacklisted = await isEmailBlacklisted(currentUser.email);
             if (blacklisted) {
-              showToast("Tài khoản này đã bị quản trị viên xóa và không thể đăng ký lại.", 'error');
+              showToast("Tài khoản này đã bị quản trị viên xoá vĩnh viễn nên không đăng ký lại được bằng email này. Nếu cần dùng lại, bạn liên hệ quản trị viên qua trang Liên hệ.", 'error');
               await signOut(auth);
               setUser(null);
               setIsAuthReady(true);
@@ -2259,6 +2263,14 @@ export default function App() {
             const data = userSnap.data();
             dlog(`[Auth] Existing user profile found. DB Role: ${data?.role}`);
             
+            // v14: tài khoản đã bị quản trị viên xoá (xoá mềm) → báo rõ, không kẹt
+            if (data?.deletedAt && !isAdminUser) {
+              showToast(DELETED_ACCOUNT_MSG, 'error');
+              await signOut(auth);
+              setUser(null);
+              setIsAuthReady(true);
+              return;
+            }
             // Check if user is blocked
             if (data?.isBlocked && !isAdminUser) {
               console.warn("User is blocked, logging out...");
@@ -2653,7 +2665,7 @@ export default function App() {
       // v11.20: kiểm tra danh sách đen TRƯỚC khi tạo hồ sơ
       if (!isAdminUser && await isEmailBlacklisted(user.email)) {
         await signOut(auth);
-        setAuthError('Tài khoản này đã bị quản trị viên xoá và không thể đăng nhập lại.');
+        setAuthError('Tài khoản này đã bị quản trị viên xoá vĩnh viễn nên không đăng nhập lại được bằng email này. Nếu cần dùng lại, bạn liên hệ quản trị viên qua trang Liên hệ.');
         return;
       }
       try {
@@ -2666,7 +2678,9 @@ export default function App() {
       showToast("Đã đăng nhập bằng Google", "success");
     } catch (error: any) {
       console.error("Google auth failed:", error);
-      if (error.code === 'auth/unauthorized-domain') {
+      if (error?.code === 'auth/user-disabled') {
+        setAuthError(DELETED_ACCOUNT_MSG); // v14
+      } else if (error.code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
         setAuthError(`Tên miền "${currentHost}" chưa được ủy quyền trên Firebase Console (Authentication → Settings → Authorized domains).`);
       } else if (inAppBrowser && /popup|cancelled|disallowed|web-storage|operation-not-supported/i.test(String(error?.code || error?.message || ''))) {
@@ -2744,7 +2758,9 @@ export default function App() {
       setAuthDisplayName('');
     } catch (error: any) {
       console.error("Email auth failed:", error);
-      if (error.code === 'auth/email-already-in-use') {
+      if (error.code === 'auth/user-disabled') {
+        setAuthError(DELETED_ACCOUNT_MSG); // v14: tài khoản bị xoá (khoá đăng nhập), khôi phục được
+      } else if (error.code === 'auth/email-already-in-use') {
         setAuthError("Email này đã được sử dụng. Vui lòng chọn Đăng nhập.");
       } else if (
         error.code === 'auth/invalid-credential' ||
@@ -3049,7 +3065,7 @@ export default function App() {
         return getTime(b.createdAt) - getTime(a.createdAt);
       });
       
-      setAllUsers(fetchedUsers);
+      setAllUsers(fetchedUsers.filter((u: any) => !u.deletedAt)); // v14: tài khoản đã xoá nằm ở mục riêng
       dlog(`[MedTran] Directly fetched ${fetchedUsers.length} users from Firestore.`);
 
       // v11.8: chuyển hạn Level dạng chuỗi ISO (bản cũ) sang Timestamp để rules kiểm tra được hạn dùng.
@@ -3109,7 +3125,7 @@ export default function App() {
               role: u.role || 'user'
               // Note: missing fields like createdAt will be merged if they exist in Auth but Backend might not return all Firestore fields
             }));
-            setAllUsers(backendUsers);
+            setAllUsers(backendUsers.filter((u: any) => !u.deletedAt));
           }
         }
       } else if (firestoreError) {
@@ -3248,17 +3264,23 @@ export default function App() {
     if (uid === user.uid) { showToast('Không thể tự đổi vai trò của chính mình.', 'error'); return; }
     
     try {
-      await setDoc(doc(db, 'users', uid), {
-        role: newRole,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+      let groupName = '';
+      if (newRole === 'user') {
+        await setDoc(doc(db, 'users', uid), { role: newRole, updatedAt: serverTimestamp() }, { merge: true });
+      } else {
+        // v13: lên Quản trị qua máy chủ để vào nhóm mặc định "Tài khoản & dịch thuật" (không còn Toàn quyền)
+        const r = await fetch('/api/admin/admin-roles', { method: 'POST', headers: { 'Authorization': `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'promote', uid }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { showToast(j?.error || 'Không cấp được quyền Quản trị.', 'error'); return; }
+        groupName = j?.roleName || '';
+      }
       
       void clearUserPermissionCache(uid);
       void logUserHistory(uid, { type: 'role', summary: newRole === 'user' ? 'Vai trò: Thành viên (thu hồi Quản trị)' : 'Vai trò: Quản trị (Level 5)', to: newRole });
       void notifyUserAccount(uid, newRole === 'user'
         ? { status: 'down', title: 'Vai trò đã thay đổi', body: 'Tài khoản của bạn không còn quyền Quản trị; quay về Level theo gói đang dùng.' }
         : { status: 'up', title: 'Bạn được cấp quyền Quản trị', body: 'Tài khoản của bạn được cấp quyền Quản trị (Level 5). Mở menu tài khoản → Quản trị để bắt đầu.' });
-      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? 'Quản trị (Level 5)' : 'Thành viên'}`, 'success');
+      showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? `Quản trị (Level 5)${groupName ? `, nhóm ${groupName}` : ''}` : 'Thành viên'}`, 'success');
       await fetchAllUsers();
     } catch (error: any) {
       console.error("Error updating role:", error);
@@ -3268,7 +3290,7 @@ export default function App() {
 
 
 
-  const deleteUserAccount = async (uid: string, email: string) => {
+  const deleteUserAccount = async (uid: string, email: string, reason = '') => {
     if (!isFullAdmin || !user) {
       showToast('Chỉ Quản trị viên (Level 5) mới được xóa tài khoản.', 'error');
       console.warn("[Admin] Permission denied for delete operation");
@@ -3301,7 +3323,7 @@ export default function App() {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ uid, email })
+        body: JSON.stringify({ uid, email, reason })
       });
       
       dlog("[Admin] Server response status:", response.status);
@@ -3325,7 +3347,7 @@ export default function App() {
       dlog("[Admin] Server response data:", data);
 
       if (data.success) {
-        showToast(`Đã xóa tài khoản ${email} thành công.`, 'success');
+        showToast(`Đã xoá ${email}. Tài khoản nằm ở mục Tài khoản đã xoá và khôi phục được.`, 'success');
         setPendingDeleteUid(null);
         await fetchAllUsers();
       } else {
@@ -8335,6 +8357,13 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  {user && (
+                    // v13: giới thiệu gói Hỗ trợ lấy key ngay trong Quản lý API Keys
+                    <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[12px] text-amber-900 leading-relaxed flex-1 min-w-[200px]"><b>Thấy tự lấy key khó quá?</b> Dùng gói Hỗ trợ lấy key: MedTran cấp sẵn 1 key, dùng ngay ở mọi Level, thanh toán riêng.</p>
+                      <button type="button" onClick={openKeySupport} className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"><Key className="w-3.5 h-3.5" />Hỗ trợ lấy key</button>
+                    </div>
+                  )}
 
                   {!user ? (
                     <div className="bg-slate-50 rounded-2xl p-6 text-center border border-dashed border-slate-200">

@@ -165,9 +165,11 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end -mb-3">
+      {/* v13: hàng tiêu đề riêng; trước đây nút lơ lửng đè lên viền thẻ Chuyển khoản & Mã QR */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-slate-900">Gói & bảng giá</h2>
         <button type="button" onClick={handleResetDefaults}
-          className="text-xs font-medium text-slate-500 hover:text-rose-600 inline-flex items-center gap-1">
+          className="h-8 px-3 shrink-0 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:text-rose-600 hover:border-rose-200 inline-flex items-center gap-1.5">
           <RotateCcw className="w-3.5 h-3.5" />Khôi phục mặc định
         </button>
       </div>
@@ -273,7 +275,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <p className="h-[38px] flex items-center px-3 bg-emerald-50 border border-emerald-100 rounded-lg text-xs text-emerald-800">
                 Tự động: mã riêng mỗi giao dịch, VD <b className="ml-1 font-mono tracking-wide">MTK7Q2XA</b>
               </p>
-              <p className="text-[10px] text-slate-400 leading-snug">Khách bấm nâng cấp trong ứng dụng sẽ nhận mã MT + 6 ký tự; mã QR điền sẵn số tiền và mã này để duyệt nhanh, đối chiếu tự động.</p>
+              <p className="text-[10px] text-slate-400 leading-snug">Khách bấm nâng cấp trong ứng dụng sẽ nhận mã MT + 6 ký tự (gói Hỗ trợ lấy key: MK + 6 ký tự); mã QR điền sẵn số tiền và mã này để duyệt nhanh, đối chiếu tự động.</p>
             </div>
 
           </div>

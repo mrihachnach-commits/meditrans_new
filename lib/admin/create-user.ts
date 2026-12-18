@@ -1,6 +1,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, firestoreRest, CustomRequest } from "../firebaseAdmin.js";
 import { checkStaff, isPrimaryAdminToken, sendApiError, requireAdminDb, PRIMARY_ADMIN_EMAILS } from "../../api/_utils.js";
+import { defaultAdminRole } from "./perms.js";
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -83,11 +84,13 @@ export default async function handler(req: CustomRequest, res: any) {
     let adminDb: any = null;
     try { adminDb = requireAdminDb(); } catch { adminDb = null; }
     if (adminDb) {
+      // v13: Quản trị mới mặc định vào nhóm "Tài khoản & dịch thuật", không còn Toàn quyền
+      if (wantRole !== "user") userData.adminRole = (await defaultAdminRole(adminDb, String(caller?.email || caller?.uid || ""))).id;
       await adminDb.collection("users").doc(uid).set(userData, { merge: true });
       // Tạo lại tài khoản cho email từng bị xóa → gỡ khỏi danh sách đen
       try { await adminDb.collection("blacklist").doc(cleanEmail).delete(); } catch { /* không có mục nào */ }
     } else {
-      if (callerLevel < 5) throw { status: 500, error: "Máy chủ chưa cấu hình Service Account." };
+      if (callerLevel < 5 || wantRole !== "user") throw { status: 500, error: "Máy chủ chưa cấu hình Service Account." };
       await firestoreRest.setDoc("users", uid, userData, req.idToken);
       try { await firestoreRest.deleteDoc("blacklist", cleanEmail, req.idToken); } catch { /* không có mục nào */ }
     }

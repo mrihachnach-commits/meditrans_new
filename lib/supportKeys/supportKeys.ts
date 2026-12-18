@@ -12,6 +12,8 @@
  *  POST /api/admin/support-keys { action:"add", value, provider, baseUrl?, label? }
  *  POST /api/admin/support-keys { action:"toggle", id, isActive }
  *  POST /api/admin/support-keys { action:"delete", id }              → chỉ xoá được key chưa gắn cho ai (cần quyền Xoá)
+ *  POST /api/admin/support-keys { action:"revoke", id, reason? }     → thu hồi key đã cấp (cần quyền Xoá): gỡ khỏi người mua ngay,
+ *                                                                       key về lại "free" để lần duyệt sau cấp cho người mua khác
  */
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAdminDb, sendApiError } from "../../api/_utils.js";
@@ -29,7 +31,7 @@ export async function mySupportKeys(db: any, uid: string): Promise<any[]> {
   const snap = await db.collection(SUPPORT_KEYS).where("assignedUid", "==", uid).get();
   return snap.docs
     .map((d: any) => ({ id: `support_${d.id}`, ...(d.data() || {}) }))
-    .filter((k: any) => k.isActive === true && String(k.value || "").trim())
+    .filter((k: any) => k.isActive === true && k.status === "assigned" && String(k.value || "").trim())
     .map((k: any) => ({ id: k.id, value: String(k.value), provider: k.provider, baseUrl: k.baseUrl, name: "Key hỗ trợ", isActive: true }));
 }
 
@@ -52,7 +54,8 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
         return {
           id: d.id, masked: mask(String(x.value || "")), provider: String(x.provider || ""), label: String(x.label || ""),
           isActive: x.isActive === true, status: x.status === "assigned" ? "assigned" : "free",
-          assignedEmail: String(x.assignedEmail || ""), assignedAt: x.assignedAt?.toMillis?.() || 0,
+          assignedEmail: String(x.assignedEmail || ""), assignedAt: x.assignedAt?.toMillis?.() || 0, revokedFromEmail: String(x.revokedFromEmail || ""),
+          revokedAt: x.revokedAt?.toMillis?.() || 0, revokedBy: String(x.revokedBy || ""), revokeReason: String(x.revokeReason || ""),
           createdAt: x.createdAt?.toMillis?.() || 0, addedBy: String(x.addedBy || ""),
         };
       }).sort((a: any, b: any) => b.createdAt - a.createdAt);
@@ -67,10 +70,8 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       const value = clean(b.value, 400);
       const provider = clean(b.provider, 30).toLowerCase();
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
-      // Kho hỗ trợ không chứa key Google/Gemini
       const baseUrl = clean(b.baseUrl, 300);
       if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
-      // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)
       let host = "";
       try { host = baseUrl ? new URL(baseUrl).hostname.toLowerCase() : ""; } catch { return res.status(400).json({ error: "Base URL không hợp lệ." }); }
       const dup = await col.where("value", "==", value).limit(1).get();
@@ -88,6 +89,28 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
     const snap = await ref.get();
     if (!snap.exists) return res.status(404).json({ error: "Key không còn trong kho." });
     const x = snap.data() || {};
+    if (action === "revoke") {
+      if (x.status !== "assigned" || !x.assignedUid) return res.status(409).json({ error: "Key này chưa cấp cho ai nên không cần thu hồi." });
+      const reason = clean(b.reason, 200);
+      const uid = String(x.assignedUid), email = String(x.assignedEmail || "");
+      const batch = db.batch();
+      // gỡ khỏi người mua ngay (assignedUid trống → api/ai/chat.ts không còn thấy key); key về "free" → lần duyệt sau cấp được cho người khác
+      batch.update(ref, {
+        status: "free", assignedUid: "", assignedEmail: "", assignedAt: FieldValue.delete(), requestId: FieldValue.delete(),
+        revokedFromUid: uid, revokedFromEmail: email,
+        revokedAt: FieldValue.serverTimestamp(), revokedBy: by, revokeReason: reason, updatedAt: FieldValue.serverTimestamp(), updatedBy: by,
+      });
+      // chuông thông báo của người mua (cùng dạng userNoticeData ở lib/notify/events.ts; không import để tránh vòng import)
+      batch.set(db.collection("users").doc(uid).collection("notifications").doc(), {
+        kind: "keysupport", status: "rejected", title: "Key hỗ trợ đã bị thu hồi",
+        body: `Quản trị viên đã thu hồi key của gói Hỗ trợ lấy key trên tài khoản của bạn.${reason ? ` Lý do: ${reason}.` : ""} Nếu cần hỏi thêm, bạn liên hệ qua trang Liên hệ.`.slice(0, 600),
+        read: false, createdAt: FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
+      req.auditSummary = `Thu hồi key hỗ trợ ${mask(String(x.value || ""))} của ${email || uid}${reason ? ` · lý do: ${reason}` : ""}`;
+      req.auditTargetUid = uid; req.auditTargetEmail = email;
+      return res.status(200).json({ ok: true });
+    }
     if (action === "toggle") {
       const on = b.isActive === true;
       await ref.update({ isActive: on, updatedAt: FieldValue.serverTimestamp(), updatedBy: by });

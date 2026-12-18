@@ -1,5 +1,5 @@
 import { verifyUserToken, isPrimaryAdminToken, requireAdminDb } from "../../api/_utils.js";
-import { PERM_IDS, PERM_LABEL, cleanPerms, FULL_ROLE_NAME } from "../../src/services/adminPerms.js";
+import { PERM_IDS, PERM_LABEL, cleanPerms, FULL_ROLE_NAME, ROLE_PRESETS } from "../../src/services/adminPerms.js";
 
 /**
  * v12.20: quyền của người gọi theo nhóm quản trị.
@@ -24,6 +24,20 @@ export async function staffContext(req: any): Promise<StaffCtx> {
   if (!r.exists) return { user, uid, primary: false, perms: [], roleId, roleName: "(nhóm đã xoá)" };
   const d: any = r.data() || {};
   return { user, uid, primary: false, perms: cleanPerms(d.perms), roleId, roleName: String(d.name || roleId) };
+}
+
+/**
+ * v13: nhóm mặc định cho Quản trị mới (lần đầu lên Level 5): "Tài khoản & dịch thuật", không còn Toàn quyền.
+ * Tìm nhóm theo tên; chưa có thì tạo từ mẫu nhóm 1. Muốn Toàn quyền thì Quản trị viên chính tự đổi trong Nhóm quản trị.
+ */
+export async function defaultAdminRole(db: any, by: string): Promise<{ id: string; name: string }> {
+  const preset = ROLE_PRESETS[0];
+  const col = db.collection("adminRoles");
+  const found = await col.where("name", "==", preset.name).limit(1).get();
+  if (!found.empty) return { id: found.docs[0].id, name: preset.name };
+  const now = new Date();
+  const ref = await col.add({ name: preset.name, desc: preset.desc, perms: cleanPerms(preset.perms), createdAt: now, updatedAt: now, updatedBy: by });
+  return { id: ref.id, name: preset.name };
 }
 
 export function assertPerm(ctx: StaffCtx, perm: string | string[]) {

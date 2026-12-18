@@ -41,7 +41,7 @@ interface UserAccountsManagerProps {
   onUpdateCloudStorage: (uid: string, enabled: boolean, durationDays?: number | null) => Promise<void>;
   onToggleBlock: (uid: string, email: string, isBlocked: boolean) => Promise<void>;
   onUpdateRole: (uid: string, email: string, role: 'admin' | 'deputy' | 'user') => Promise<void>;
-  onDeleteUser: (uid: string, email: string) => Promise<void>;
+  onDeleteUser: (uid: string, email: string, reason?: string) => Promise<void>;
   onChangePasswordDirect: (uid: string, email: string, newPass: string) => Promise<void>;
   onSendResetEmail: (email: string) => Promise<void>;
   onCreateNewUser: (data: any) => Promise<void>;
@@ -51,6 +51,8 @@ interface UserAccountsManagerProps {
   staffLevel: number;
   isPrimaryAdmin: boolean;
   getIdToken: () => Promise<string>;
+  /** v13: quyền Xoá (thu hồi key hỗ trợ đã cấp) */
+  canDelete?: boolean;
 }
 
 // v11.20: Quản trị viên chính (Level 6) — khớp máy chủ (UID cố định hoặc email chính)
@@ -138,6 +140,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   staffLevel,
   isPrimaryAdmin,
   getIdToken,
+  canDelete = false,
 }) => {
   const isFull = staffLevel >= 5;
   const SHORT_LEVEL: Record<number, string> = { 1: 'Miễn phí', 2: 'Cơ bản', 3: 'Nâng cao', 4: 'Chuyên gia', 5: 'Quản trị', 6: 'Quản trị chính' };
@@ -174,6 +177,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   const [pendingPasswordUid, setPendingPasswordUid] = useState<string | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [pendingDeleteUid, setPendingDeleteUid] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
 
   // New user creation
   const [newUserEmail, setNewUserEmail] = useState('');
@@ -653,20 +657,22 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                           )}
 
                           {!isFull || !canManage || !staffCan('delete') ? null : pendingDeleteUid === u.uid ? (
-                            <button
-                              onClick={() => {
-                                onDeleteUser(u.uid, u.email);
-                                setPendingDeleteUid(null);
-                              }}
-                              className="px-2 py-1 bg-rose-600 text-white text-[10px] font-semibold rounded-lg hover:bg-rose-700"
-                            >
-                              Xóa luôn
-                            </button>
+                            // v14: xoá mềm, có lý do; tài khoản vào mục "Tài khoản đã xoá" và khôi phục được
+                            <span className="flex items-center gap-1 w-full sm:w-auto">
+                              <input autoFocus value={deleteReason} onChange={e => setDeleteReason(e.target.value)} maxLength={300}
+                                placeholder="Lý do xoá (không bắt buộc)" aria-label="Lý do xoá"
+                                className="h-8 min-w-0 flex-1 sm:w-48 px-2 rounded-lg border border-rose-200 text-xs" />
+                              <button
+                                onClick={() => { onDeleteUser(u.uid, u.email, deleteReason.trim()); setPendingDeleteUid(null); setDeleteReason(''); }}
+                                className="h-8 px-2.5 bg-rose-600 text-white text-xs font-semibold rounded-lg hover:bg-rose-700 shrink-0"
+                              >Xoá</button>
+                              <button onClick={() => { setPendingDeleteUid(null); setDeleteReason(''); }} className="h-8 px-2 text-xs text-slate-500 hover:bg-slate-100 rounded-lg shrink-0">Huỷ</button>
+                            </span>
                           ) : (
                             <button
-                              onClick={() => setPendingDeleteUid(u.uid)}
+                              onClick={() => { setPendingDeleteUid(u.uid); setDeleteReason(''); }}
                               className="p-2 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors"
-                              title="Xóa tài khoản"
+                              title="Xoá tài khoản (vào mục Tài khoản đã xoá, khôi phục được)"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -689,6 +695,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           showToast={showToast}
           staffLevel={staffLevel}
           getIdToken={getIdToken}
+          canDelete={canDelete}
         />
       )}
     </div>

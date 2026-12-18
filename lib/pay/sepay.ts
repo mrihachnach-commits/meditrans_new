@@ -12,7 +12,7 @@ import { notify, tgEsc, vnd, APP_URL } from "../notify/telegram.js";
  *
  * MẶC ĐỊNH TẮT. Chưa tạo khoá → mọi lời gọi bị từ chối. Có khoá nhưng chưa bật → chỉ ghi nhận và báo Telegram, không tự duyệt.
  *
- * Quy tắc khớp: nội dung chuyển khoản có mã MT + 6 ký tự (mã riêng của từng yêu cầu)
+ * Quy tắc khớp: nội dung chuyển khoản có mã MT hoặc MK + 6 ký tự (mã riêng của từng yêu cầu; MK = gói Hỗ trợ lấy key)
  *   - mã đúng, yêu cầu đang chờ, số tiền ≥ số tiền phải trả → tự duyệt (nếu bật "Tự duyệt")
  *   - thiếu tiền / không tìm thấy mã / đã xử lý → KHÔNG duyệt, báo Telegram để quản trị xem tay
  * Chống trùng: mỗi giao dịch SePay (id) chỉ xử lý một lần (payEvents/sepay_<id>).
@@ -21,7 +21,7 @@ import { notify, tgEsc, vnd, APP_URL } from "../notify/telegram.js";
 
 export interface SepayConfig { enabled: boolean; autoApprove: boolean; apiKey: string; accountNumber: string; updatedAt?: string; updatedBy?: string }
 const DEFAULT_CFG: SepayConfig = { enabled: false, autoApprove: true, apiKey: "", accountNumber: "" };
-const CODE_SCAN = /MT[A-HJ-NP-Z2-9]{6}/g;
+const CODE_SCAN = /M[TK][A-HJ-NP-Z2-9]{6}/g; // MT… gói Level/Lưu trữ, MK… gói Hỗ trợ lấy key (v13)
 
 export async function loadSepayConfig(db: any): Promise<SepayConfig> {
   const s = await db.collection("payConfig").doc("sepay").get();

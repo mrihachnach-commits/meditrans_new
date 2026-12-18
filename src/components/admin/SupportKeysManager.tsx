@@ -8,7 +8,7 @@ import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
-type Item = { id: string; masked: string; provider: string; label: string; isActive: boolean; status: 'free' | 'assigned'; assignedEmail: string; assignedAt: number; createdAt: number };
+type Item = { id: string; masked: string; provider: string; label: string; isActive: boolean; status: 'free' | 'assigned'; assignedEmail: string; assignedAt: number; createdAt: number; revokedAt?: number; revokedBy?: string; revokeReason?: string; revokedFromEmail?: string };
 const PROVIDERS: Array<{ id: string; name: string }> = [
   { id: 'gemini', name: 'Google Gemini' }, { id: 'openrouter', name: 'OpenRouter' }, { id: 'shopaikey', name: 'ShopAIKey' }, { id: 'coarena', name: 'Coarena' }, { id: 'gemini', name: 'Coarena' },
   { id: 'openai', name: 'OpenAI' }, { id: 'deepseek', name: 'DeepSeek' }, { id: 'groq', name: 'Groq' }, { id: 'together', name: 'Together' },
@@ -19,6 +19,38 @@ const PRESET_BASE: Record<string, string> = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',openrouter: 'https://openrouter.ai/api/v1', shopaikey: 'https://api.shopaikey.com/v1', coarena: 'https://coarena.ai/api/v1',
   openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com', groq: 'https://api.groq.com/openai/v1', together: 'https://api.together.xyz/v1', custom: '',
 };
+/** v13: nút Thu hồi key hỗ trợ đã cấp (quyền Xoá). Dùng ở Kho key hỗ trợ và ở cửa sổ Key của tài khoản. */
+export const RevokeSupportKeyButton: React.FC<{ id: string; masked: string; email: string; getIdToken: () => Promise<string>; showToast: Toast; onDone: () => void }> = ({ id, masked, email, getIdToken, showToast, onDone }) => {
+  const [open, setOpen] = React.useState(false);
+  const [reason, setReason] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const go = async () => {
+    if (!(await askConfirm({ title: 'Thu hồi key hỗ trợ?', danger: true, okText: 'Thu hồi',
+      message: `Gỡ key ${masked} khỏi ${email || 'tài khoản này'} ngay. Từ lúc này người đó không dịch được bằng key này. Key về lại trạng thái trống để cấp cho người mua khác. Người đó nhận thông báo ở chuông.` }))) return;
+    setBusy(true);
+    try {
+      const token = await getIdToken();
+      const r = await fetch('/api/admin/support-keys', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: 'revoke', id, reason: reason.trim() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || 'Chưa thu hồi được.');
+      showToast('Đã thu hồi key hỗ trợ.', 'success');
+      setOpen(false); setReason(''); onDone();
+    } catch (e: any) { showToast(e?.message || 'Chưa thu hồi được.', 'error'); }
+    finally { setBusy(false); }
+  };
+  if (!open) return (
+    <button type="button" onClick={() => setOpen(true)} className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-medium">Thu hồi</button>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+      <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="Lý do (không bắt buộc)" aria-label="Lý do thu hồi"
+        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:ring-2 focus:ring-rose-500/30 flex-1 min-w-[160px]" />
+      <button type="button" onClick={go} disabled={busy} className="h-8 px-3 inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold">
+        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Thu hồi</button>
+      <button type="button" onClick={() => { setOpen(false); setReason(''); }} className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs">Huỷ</button>
+    </div>
+  );
+};
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—');
 
 export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; canDelete: boolean }> = ({ showToast, getIdToken, canDelete }) => {
@@ -27,8 +59,8 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState('');
   const [value, setValue] = React.useState('');
-  const [provider, setProvider] = React.useState('gemini');
-  const [baseUrl, setBaseUrl] = React.useState(PRESET_BASE.gemini);
+  const [provider, setProvider] = React.useState('openrouter');
+  const [baseUrl, setBaseUrl] = React.useState(PRESET_BASE.openrouter);
   const [label, setLabel] = React.useState('');
   const [filter, setFilter] = React.useState<'all' | 'free' | 'assigned'>('all');
 
@@ -118,14 +150,16 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
               <div className="min-w-0">
                 <p className="font-mono text-slate-900">{k.masked} <span className="font-sans text-slate-500">· {PROVIDERS.find(p => p.id === k.provider)?.name || 'Base URL riêng'}{k.label ? ` · ${k.label}` : ''}</span></p>
                 <p className="mt-0.5 text-slate-500">
-                  {k.status === 'assigned' ? <>Đã cấp cho <b className="text-slate-800 break-all">{k.assignedEmail || '—'}</b> ngày {day(k.assignedAt)}</> : <>Còn trống · thêm ngày {day(k.createdAt)}</>}
+                  {k.status === 'assigned' ? <>Đã cấp cho <b className="text-slate-800 break-all">{k.assignedEmail || '—'}</b> ngày {day(k.assignedAt)}</>
+                    : <>Còn trống · thêm ngày {day(k.createdAt)}{k.revokedFromEmail ? <span className="text-slate-500"> · thu hồi từ {k.revokedFromEmail} ngày {day(k.revokedAt || 0)}{k.revokeReason ? `, lý do: ${k.revokeReason}` : ''}</span> : ''}</>}
                   {!k.isActive && <span className="ml-1.5 text-rose-700">· đang tắt</span>}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => act(k, 'toggle')} disabled={busy === k.id}
                   className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-medium">{k.isActive ? 'Tắt' : 'Bật'}</button>
-                {canDelete && k.status === 'free' && (
+                {canDelete && k.status === 'assigned' && <RevokeSupportKeyButton id={k.id} masked={k.masked} email={k.assignedEmail} getIdToken={getIdToken} showToast={showToast} onDone={load} />}
+                {canDelete && k.status !== 'assigned' && (
                   <button type="button" onClick={() => act(k, 'delete')} disabled={busy === k.id} aria-label={`Xoá key ${k.masked}`}
                     className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 hover:bg-rose-50"><Trash2 className="w-3.5 h-3.5" /></button>
                 )}

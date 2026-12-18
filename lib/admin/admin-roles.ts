@@ -1,13 +1,14 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAdminDb, sendApiError, PRIMARY_ADMIN_EMAILS, PRIMARY_ADMIN_UIDS } from "../../api/_utils.js";
-import { staffContext } from "./perms.js";
+import { staffContext, defaultAdminRole } from "./perms.js";
 import { PERMS, cleanPerms, FULL_ROLE_NAME, PRIMARY_ONLY } from "../../src/services/adminPerms.js";
 
 /**
  * v12.20: Nhóm quản trị.
  *  GET  ?me=1 → quyền của chính mình (mọi Quản trị)
  *  GET        → { roles, admins, catalog } — chỉ Quản trị viên chính (rà soát quyền)
- *  POST { action: 'save', id?, name, desc, perms } | { action: 'delete', id } | { action: 'assign', uid, roleId } — chỉ Quản trị viên chính
+ *  POST { action: 'save', id?, name, desc, perms } | { action: 'delete', id } | { action: 'assign', uid, roleId }
+ *       | { action: 'promote', uid } (v13: lên Quản trị, vào nhóm mặc định) — chỉ Quản trị viên chính
  */
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const str = (v: any, n: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n) : "");
@@ -76,6 +77,24 @@ export default async function handler(req: any, res: any) {
       }
       await uref.set({ adminRole: roleId }, { merge: true });
       return res.status(200).json({ success: true, summary: `Gán ${x.email || uid} vào nhóm "${roleName}"` });
+    }
+    if (b.action === "promote") {
+      // v13: lần đầu lên Quản trị → nhóm "Tài khoản & dịch thuật"; đã có nhóm còn tồn tại thì giữ nhóm đó
+      const uid = String(b.uid || "");
+      if (!ID_RE.test(uid)) throw { status: 400, error: "Tham số không hợp lệ." };
+      if (PRIMARY_ADMIN_UIDS.includes(uid) || uid === ctx.uid) throw { status: 400, error: "Không đổi vai trò của tài khoản này được." };
+      const uref = db.collection("users").doc(uid);
+      const u = await uref.get();
+      if (!u.exists) throw { status: 404, error: "Không tìm thấy tài khoản." };
+      const x: any = u.data() || {};
+      if (x.deletedAt) throw { status: 409, error: "Tài khoản đang ở mục Tài khoản đã xoá. Khôi phục trước." };
+      let roleId = String(x.adminRole || ""), roleName = "";
+      if (roleId) { const r = ID_RE.test(roleId) ? await col.doc(roleId).get() : null; if (r?.exists) roleName = String(r.data()?.name || roleId); else roleId = ""; }
+      if (!roleId) ({ id: roleId, name: roleName } = await defaultAdminRole(db, who.updatedBy));
+      await uref.set({ role: "admin", adminRole: roleId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const summary = `Cấp quyền Quản trị cho ${x.email || uid}, nhóm "${roleName}"`;
+      req.auditSummary = summary; req.auditTargetUid = uid; req.auditTargetEmail = x.email || "";
+      return res.status(200).json({ success: true, roleId, roleName, summary });
     }
     throw { status: 400, error: "Thao tác không hợp lệ." };
   } catch (err: any) { return sendApiError(res, err); }

@@ -47,7 +47,7 @@ function isDeleteOp(action: string, req: any): boolean {
     case "delete-user": return true;
     case "user-keys": return a === "delete";
     case "system-keys": return a === "delete" || (a === "bulk" && op === "delete");
-    case "support-keys": return a === "delete";
+    case "support-keys": return a === "delete" || a === "revoke"; // v13: thu hồi key đã cấp dùng quyền Xoá
     case "posts": return a === "deleteComment" || a === "deleteMessage";
     case "page-reports": return op === "delete";
     case "diagnostics": return a === "purgeOrphan" || a === "purgeLogs";

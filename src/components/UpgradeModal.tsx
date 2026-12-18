@@ -94,6 +94,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const settings = useAppSettings();
   const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
   // v13: chọn sẵn gói cao hơn gói đang dùng (trước đây luôn chọn Level 2, kể cả khi đang dùng Level 2)
+  // v13: gói Hỗ trợ lấy key có màn hình mua riêng, tách khỏi các gói Level (mở từ Quản lý API Keys)
+  const keyMode = initialPkg === 'keysupport';
   const [pkg, setPkg] = useState<Pkg>(() => {
     if (['level2', 'level3', 'level4', 'storage', 'keysupport'].includes(String(initialPkg))) return initialPkg as Pkg;
     const lv = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
@@ -115,10 +117,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     try {
       const snap = await getDocs(query(collection(db, 'upgradeRequests'), where('uid', '==', uid)));
       const list = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter(x => (x.pkg === 'keysupport') === keyMode)
         .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
       setLastReq(list[0] || null);
     } catch { /* chưa đăng quy tắc v12.5 */ }
-  }, []);
+  }, [keyMode]);
   React.useEffect(() => { void loadLastReq(); }, [loadLastReq]);
 
   const effLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
@@ -271,7 +274,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
         {/* Đầu */}
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 id="upgrade-title" className="text-base sm:text-lg font-semibold text-slate-900">Nâng cấp tài khoản</h2>
+            <h2 id="upgrade-title" className="text-base sm:text-lg font-semibold text-slate-900">{keyMode ? 'Mua gói Hỗ trợ lấy key' : 'Nâng cấp tài khoản'}</h2>
+            {keyMode ? <p className="mt-1 text-xs text-slate-600">Thấy tự lấy key khó quá thì dùng gói này: MedTran cấp sẵn 1 key, dùng được ngay ở mọi Level. Thanh toán riêng, không đổi gói Level đang dùng.</p> : (
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span className="inline-flex items-center gap-1.5 text-slate-700">
                 <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
@@ -282,7 +286,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 <HardDrive className="w-3.5 h-3.5" />
                 Lưu trữ: {effLevel >= 5 ? 'có sẵn (Quản trị)' : storageActive ? `đang bật (${storageExp.text})` : `dùng thử ${settings.level1Limits.cloudSavePages} trang`}
               </span>
-            </div>
+            </div>)}
           </div>
           <button type="button" onClick={onClose} aria-label="Đóng"
             className="p-2 -m-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors">
@@ -294,7 +298,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* Bước 1: chọn gói */}
             <div className="p-5 sm:p-6 space-y-4">
-              {promo && (
+              {promo && !keyMode && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-xs text-orange-900">
                   <Tag className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
                   <span><strong>{settings.launch.promo.label}: giảm {settings.launch.promo.percent}% mọi gói</strong>
@@ -302,19 +306,19 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-slate-900">1. Chọn gói và thời hạn</h3>
-                <div className="inline-flex bg-slate-100 rounded-xl p-1" role="radiogroup" aria-label="Thời hạn">
+                <h3 className="text-sm font-semibold text-slate-900">{keyMode ? '1. Gói Hỗ trợ lấy key' : '1. Chọn gói và thời hạn'}</h3>
+                {!keyMode && <div className="inline-flex bg-slate-100 rounded-xl p-1" role="radiogroup" aria-label="Thời hạn">
                   {PERIODS.map(p => (
                     <button key={p.id} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}
                       className={`px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${period === p.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
                       {p.label}
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Gói">
-                {PKGS.map(p => {
+                {PKGS.filter(p => (p.id === 'keysupport') === keyMode).map(p => {
                   const on = pkg === p.id;
                   const Icon = p.icon;
                   const current = (p.id === 'level2' && effLevel === 2) || (p.id === 'level3' && effLevel === 3) || (p.id === 'level4' && effLevel === 4) || (p.id === 'storage' && storageActive && effLevel < 5);
@@ -358,9 +362,9 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 })}
               </div>
 
-              <p className="text-[11px] text-slate-500">
+              {!keyMode && <p className="text-[11px] text-slate-500">
                 Miễn phí (Level 1): {settings.level1Limits.dailyNormalPages} trang dịch thường, {settings.level1Limits.dailyLayoutPages} trang giữ định dạng, {settings.level1Limits.dailySummaryPages} trang tóm tắt mỗi ngày, {settings.level1Limits.maxThreads} luồng; đặt lại lúc 0 giờ. Level 1–3: bản dịch giữ định dạng có dấu bản quyền MedTran để bảo vệ bản quyền; Level 4 Chuyên gia không có dấu bản quyền.
-              </p>
+              </p>}
             </div>
 
             {/* Bước 2: chuyển khoản */}

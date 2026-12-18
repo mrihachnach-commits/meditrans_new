@@ -120,8 +120,9 @@ export async function signupNotifyHandler(req: any, res: any) {
 
 /* ------------------------------ Mã chuyển khoản (v12.6) ------------------------------ */
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // bỏ 0/O/1/I cho dễ đọc, dễ gõ
-const newCode = () => { let c = "MT"; for (let i = 0; i < 6; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
-export const CODE_RE = /\bMT[A-HJ-NP-Z2-9]{6}\b/;
+// v13: gói Hỗ trợ lấy key có mã riêng "MK…" để tách khỏi thanh toán các gói Level ("MT…")
+const newCode = (pkg?: string) => { let c = pkg === "keysupport" ? "MK" : "MT"; for (let i = 0; i < 6; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return c; };
+export const CODE_RE = /\bM[TK][A-HJ-NP-Z2-9]{6}\b/;
 
 async function loadPricingFor(db: any, pkg: Pkg, period: Period) {
   const cfgSnap = await db.collection("appConfig").doc("settings").get();
@@ -165,7 +166,7 @@ export async function upgradeIntentHandler(req: any, res: any) {
     if (todayCount >= 20) return res.status(429).json({ error: "Bạn tạo quá nhiều mã hôm nay. Vui lòng thử lại ngày mai." });
     let code = "";
     for (let i = 0; i < 6 && !code; i++) {
-      const c = newCode();
+      const c = newCode(pkg);
       const clash = await col.where("code", "==", c).get();
       if (clash.empty) code = c;
     }
@@ -239,7 +240,7 @@ export async function upgradeRequestHandler(req: any, res: any) {
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
     const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
-    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton("upgrade"), undefined, decisionButtons(id));
+    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
 }

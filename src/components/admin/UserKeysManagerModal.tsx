@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { UserProfile } from '../../types';
 import { X, Plus, Key, KeyRound, Trash2, CheckCircle2, AlertCircle, Loader2, Shield, Lock, Eye, EyeOff, Copy, LifeBuoy } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
+import { RevokeSupportKeyButton } from './SupportKeysManager';
 import { staffCan } from '../../services/staffAccess';
 
 interface UserKeysManagerModalProps {
@@ -12,6 +13,8 @@ interface UserKeysManagerModalProps {
   /** 4 = Quản trị phụ (chỉ xem), 5 = Quản trị viên (thêm/xóa) */
   staffLevel: number;
   getIdToken: () => Promise<string>;
+  /** v13: có quyền Xoá → thu hồi được key hỗ trợ đã cấp */
+  canDelete?: boolean;
 }
 
 /** Key như máy chủ trả về: không có giá trị key, chỉ bản che 4 ký tự cuối. */
@@ -30,7 +33,7 @@ interface MaskedKey {
  * Bảo mật: quản trị viên/quản trị phụ KHÔNG đọc được giá trị key của thành viên (rules chặn, máy chủ chỉ trả bản che).
  * Quản trị viên (Level 5) thêm key hộ thành viên hoặc xóa key; chạy thử key do chính chủ sở hữu thực hiện.
  */
-export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user, onClose, showToast, staffLevel, getIdToken }) => {
+export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user, onClose, showToast, staffLevel, getIdToken, canDelete = false }) => {
   const isFull = staffLevel >= 5;
   const [keys, setKeys] = useState<MaskedKey[]>([]);
   const [system, setSystem] = useState<{ privateKeys: Array<{ id: string; name: string; masked: string; active: boolean; status: string; shared: number }>; poolCount: number } | null>(null);
@@ -182,9 +185,10 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                   <span className="text-xs font-mono text-slate-500">{k.masked}</span>
                   {k.assignedAt && <span className="text-[11px] text-slate-500">cấp ngày {new Date(k.assignedAt).toLocaleDateString('vi-VN')}</span>}
                   <span className={`text-[11px] px-1.5 py-0.5 rounded ${k.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{k.active ? 'Hoạt động' : 'Đang tắt'}</span>
+                  {canDelete && <RevokeSupportKeyButton id={k.id} masked={k.masked} email={user.email || ''} getIdToken={getIdToken} showToast={showToast} onDone={reload} />}
                 </div>
               ))}
-              <p className="px-4 py-2 text-[11px] text-slate-500">Bật, tắt ở Quản trị → Kho key hỗ trợ. Người dùng thấy "Key hỗ trợ (đã mua)", không thấy giá trị key.</p>
+              <p className="px-4 py-2 text-[11px] text-slate-500">Bật, tắt ở Quản trị → Kho key hỗ trợ. Người dùng thấy "Key hỗ trợ (đã mua)", không thấy giá trị key.{canDelete ? ' Thu hồi thì key gỡ khỏi tài khoản ngay và về lại kho để cấp cho người mua khác.' : ''}</p>
             </div>
           )}
           {system && system.privateKeys.length > 0 && (

@@ -21,6 +21,7 @@ import { PageReportsManager } from './admin/PageReportsManager';
 import { DocActivityManager } from './admin/DocActivityManager';
 import { PurgeLogsPanel } from './admin/PurgeLogsPanel';
 import { AdminRolesManager } from './admin/AdminRolesManager';
+import { DeletedUsersManager } from './admin/DeletedUsersManager';
 import { RevenueManager } from './admin/RevenueManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -35,7 +36,7 @@ interface AdminPanelModalProps {
   onUpdateCloudStorage: (uid: string, enabled: boolean, durationDays?: number | null) => Promise<void>;
   onToggleBlock: (uid: string, email: string, isBlocked: boolean) => Promise<void>;
   onUpdateRole: (uid: string, email: string, role: 'admin' | 'deputy' | 'user') => Promise<void>;
-  onDeleteUser: (uid: string, email: string) => Promise<void>;
+  onDeleteUser: (uid: string, email: string, reason?: string) => Promise<void>;
   onChangePasswordDirect: (uid: string, email: string, newPass: string) => Promise<void>;
   onSendResetEmail: (email: string) => Promise<void>;
   onCreateNewUser: (data: any) => Promise<void>;
@@ -78,17 +79,25 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const isFull = staffLevel >= 5;
   const can = (p: string) => isFull && (isPrimaryAdmin || !staffPerms || staffPerms.primary || staffPerms.perms.includes(p));
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'trial' | 'supportkeys' | 'revenue' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
+  type Group = 'users' | 'trial' | 'supportkeys' | 'keyorders' | 'revenue' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
+  type UserTab = 'list' | 'deleted' | 'roles';
   const [group, setGroup] = useState<Group>(() => {
-    const ok = ['users', 'trial', 'supportkeys', 'revenue', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
-    return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
+    const ok = ['users', 'trial', 'supportkeys', 'keyorders', 'revenue', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
+    return (initialGroup && ok.includes(initialGroup) && initialGroup !== 'roles' ? initialGroup : 'users') as Group;
   });
+  // v14: Tài khoản gồm Danh sách, Tài khoản đã xoá và Nhóm quản trị (trước là mục riêng)
+  const [userTab, setUserTab] = useState<UserTab>(() => (initialGroup === 'roles' ? 'roles' : initialGroup === 'deleted' ? 'deleted' : 'list'));
   const [pendingUpgrades, setPendingUpgrades] = useState(0);
+  const [pendingKeyOrders, setPendingKeyOrders] = useState(0);
   const refreshPending = React.useCallback(() => {
     if (!can('upgrade')) return;
-    getCountFromServer(query(collection(db, 'upgradeRequests'), where('status', '==', 'pending')))
-      .then(s => setPendingUpgrades(s.data().count)).catch(() => { /* chưa đăng quy tắc v12.5 */ });
+    // v13: đơn Hỗ trợ lấy key đếm riêng, không cộng vào "Yêu cầu nâng hạng"
+    Promise.all([
+      getCountFromServer(query(collection(db, 'upgradeRequests'), where('status', '==', 'pending'))),
+      getCountFromServer(query(collection(db, 'upgradeRequests'), where('status', '==', 'pending'), where('pkg', '==', 'keysupport'))).catch(() => null),
+    ]).then(([all, key]) => { const k = key ? key.data().count : 0; setPendingKeyOrders(k); setPendingUpgrades(Math.max(0, all.data().count - k)); })
+      .catch(() => { /* chưa đăng quy tắc v12.5 */ });
   }, [isFull, staffPerms, isPrimaryAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { refreshPending(); }, [refreshPending]);
   // v13: yêu cầu xin thêm trang dịch thử đang chờ (quyền Tài khoản hoặc Duyệt nâng hạng)
@@ -106,10 +115,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   type Section = 'people' | 'revenue' | 'content' | 'ops';
   const SECTION_LABEL: Record<Section, string> = { people: 'Người dùng', revenue: 'Doanh thu', content: 'Nội dung & hỗ trợ', ops: 'Vận hành' };
   const groups: Array<{ id: Group; section: Section; label: string; hint: string; icon: React.ElementType; show: boolean; badge?: number }> = [
-    { id: 'users', section: 'people', label: 'Tài khoản', hint: 'Level, gói Lưu trữ, khoá, mật khẩu', icon: Users, show: can('users') },
+    { id: 'users', section: 'people', label: 'Tài khoản', hint: 'Level, khoá, mật khẩu, tài khoản đã xoá, nhóm quản trị', icon: Users, show: can('users') || isPrimaryAdmin },
     { id: 'stats', section: 'people', label: 'Thống kê dịch', hint: 'Số trang theo loại, người dùng, lỗi', icon: BarChart3, show: can('stats') },
     { id: 'docs', section: 'people', label: 'Nhật ký tài liệu', hint: 'Ai xem, lưu, chia sẻ, nhận tài liệu nào', icon: History, show: can('docs') },
     { id: 'upgrade', section: 'people', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản, tìm theo mã', icon: CreditCard, show: can('upgrade'), badge: pendingUpgrades },
+    { id: 'keyorders', section: 'people', label: 'Đơn Hỗ trợ lấy key', hint: 'Duyệt chuyển khoản gói Hỗ trợ lấy key (mã MK…)', icon: Key, show: can('upgrade'), badge: pendingKeyOrders },
     { id: 'trial', section: 'people', label: 'Xin thêm trang dịch thử', hint: 'Duyệt thêm trang cho từng tài khoản', icon: FlaskConical, show: canTrial, badge: pendingTrial },
     { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
@@ -123,7 +133,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'assistant', section: 'content', label: 'Trợ lý MedTran', hint: 'Cấu hình AI hướng dẫn sử dụng', icon: Bot, show: isPrimaryAdmin },
     { id: 'notify', section: 'ops', label: 'Thông báo Telegram', hint: 'Báo tài khoản mới, nâng hạng…', icon: Send, show: isPrimaryAdmin },
     { id: 'logs', section: 'ops', label: 'Nhật ký quản trị', hint: 'Ai đã làm gì, lúc nào', icon: ScrollText, show: can('logs') },
-    { id: 'roles', section: 'ops', label: 'Nhóm quản trị', hint: 'Tạo nhóm, giao quyền, rà soát', icon: KeyRound, show: isPrimaryAdmin },
     { id: 'system', section: 'ops', label: 'Hệ thống', hint: 'Kiểm tra, key hệ thống, đặt lại', icon: Server, show: can('system') || can('syskeys') },
   ];
   const sysTabs: Array<{ id: SysTab; label: string; show: boolean }> = [
@@ -132,6 +141,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'danger', label: 'Xoá nhật ký & đặt lại', show: isPrimaryAdmin },
   ];
   const current: Group = groups.find(g => g.id === group && g.show) ? group : (groups.find(g => g.show)?.id || 'users');
+  const userTabs: Array<{ id: UserTab; label: string; show: boolean }> = [
+    { id: 'list', label: 'Danh sách tài khoản', show: can('users') },
+    { id: 'deleted', label: 'Tài khoản đã xoá', show: can('users') },
+    { id: 'roles', label: 'Nhóm quản trị', show: isPrimaryAdmin },
+  ];
+  const uSub: UserTab = userTabs.find(t => t.id === userTab && t.show) ? userTab : (userTabs.find(t => t.show)?.id || 'list');
   const sub: SysTab = sysTabs.find(t => t.id === sysTab && t.show) ? sysTab : (sysTabs.find(t => t.show)?.id || 'health');
 
   return (
@@ -210,6 +225,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
 
             {current === 'users' && (
+              <div className="mb-5 flex overflow-x-auto bg-slate-100 rounded-xl p-1 w-fit max-w-full" role="tablist" aria-label="Tài khoản">
+                {userTabs.filter(t => t.show).map(t => (
+                  <button key={t.id} type="button" role="tab" aria-selected={uSub === t.id} onClick={() => setUserTab(t.id)}
+                    className={`px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${uSub === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {current === 'users' && uSub === 'deleted' && <DeletedUsersManager showToast={showToast} getIdToken={getIdToken} canDelete={can('delete')} onChanged={onRefresh} />}
+            {current === 'users' && uSub === 'roles' && isPrimaryAdmin && <AdminRolesManager showToast={showToast} getIdToken={getIdToken} />}
+            {current === 'users' && uSub === 'list' && (
               <UserAccountsManager
                 allUsers={allUsers}
                 userKeysMap={userKeysMap}
@@ -226,6 +253,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 staffLevel={staffLevel}
                 isPrimaryAdmin={isPrimaryAdmin}
                 getIdToken={getIdToken}
+                canDelete={can('delete')}
               />
             )}
             {current === 'pricing' && (
@@ -237,11 +265,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
             {current === 'trial' && isFull && <TrialRequestsManager showToast={showToast} getIdToken={getIdToken} trialPages={appSettings.trial?.pages} trialEnabled={appSettings.trial?.enabled} onChanged={refreshPendingTrial} />}
             {current === 'supportkeys' && <SupportKeysManager showToast={showToast} getIdToken={getIdToken} canDelete={can('delete')} />}
-            {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
+            {current === 'upgrade' && isFull && <UpgradeRequestsManager only="levels" showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
+            {current === 'keyorders' && isFull && <UpgradeRequestsManager only="keysupport" showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
             {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
             {current === 'docs' && isFull && <DocActivityManager showToast={showToast} />}
             {current === 'revenue' && isFull && <RevenueManager showToast={showToast} getIdToken={getIdToken} />}
-            {current === 'roles' && isPrimaryAdmin && <AdminRolesManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'stats' && isFull && <TranslationStatsManager showToast={showToast} level1Limits={appSettings?.level1Limits} />}
             {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
             {current === 'seo' && <SeoManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />}

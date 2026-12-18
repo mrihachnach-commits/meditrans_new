@@ -49,9 +49,10 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
    Chưa có key: tài khoản được dịch thử một số trang miễn phí (mặc định 5). Hết trang mà chưa cài được key → bấm **Xin thêm trang dịch thử**
    (cửa sổ báo hết lượt, Quản lý API Keys, hoặc menu tài khoản), chọn lý do, gửi; quản trị viên duyệt thêm trang cho riêng tài khoản đó,
    kết quả hiện ở chuông thông báo.
-   Không tự tạo được key: mua gói **Hỗ trợ lấy key** (mua một lần) trong **Nâng cấp & Lưu trữ**, chuyển khoản rồi bấm **Tôi đã chuyển khoản**;
+   Thấy tự lấy key khó quá: trong **Quản lý API Keys** bấm **Hỗ trợ lấy key** (mua một lần, thanh toán riêng với gói Level, mã chuyển khoản MK…),
+   chuyển khoản rồi bấm **Tôi đã chuyển khoản**;
    quản trị viên xác nhận xong, Kho API Key có dòng **Key hỗ trợ (đã mua)**, không cần dán key, dùng được ở mọi Level.
-   Key này do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng do nhà cung cấp đó quy định.
+   Key này do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng do nhà cung cấp đó quy định. Quản trị viên có thể thu hồi key (chuông báo).
 3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
 4. Bảng dịch tự mở bên phải (máy tính). Hàng chế độ đầu bảng dịch xếp theo thứ tự: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**.
    Bấm **Dịch trang này**, hoặc **Dịch toàn bộ** để dịch cả tệp. Biểu tượng **文A** trên thanh trên cùng ẩn / hiện bảng dịch.
@@ -134,7 +135,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 
 [Bảo mật, quyền riêng tư]
 - Tài liệu, bản dịch, tóm tắt chỉ chủ tài khoản và người được chủ động chia sẻ xem được; quản trị viên chỉ truy cập khi cần hỗ trợ
-  hoặc xử lý vi phạm. Key API chỉ hiện 4 ký tự cuối; key hệ thống không bao giờ gửi về trình duyệt. Xoá tài khoản là xoá hết dữ liệu.
+  hoặc xử lý vi phạm. Key API chỉ hiện 4 ký tự cuối; key hệ thống không bao giờ gửi về trình duyệt. Tài khoản bị quản trị viên xoá thì
+  khoá đăng nhập nhưng dữ liệu vẫn giữ, quản trị viên khôi phục được (liên hệ qua trang Liên hệ); xoá vĩnh viễn mới mất hết dữ liệu.
   Chi tiết: /privacy.html, điều khoản: /terms.html.
 
 [Xử lý lỗi thường gặp]

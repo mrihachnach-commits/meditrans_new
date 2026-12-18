@@ -242,7 +242,7 @@ Sau khi lên Level 2, ô trong **Quản lý API Keys** đổi thành "không gi�
 
 ### Gói Hỗ trợ lấy key
 
-Nếu bạn chưa tự tạo được key Gemini, chọn gói **Hỗ trợ lấy key** trong cửa sổ **Nâng cấp & Lưu trữ**. Gói mua một lần, giá hiện ngay trên thẻ gói. Chuyển khoản theo mã QR rồi bấm **Tôi đã chuyển khoản** như các gói khác. Khi quản trị viên xác nhận, chuông báo **Đã cấp key hỗ trợ** và Kho API Key có thêm dòng **Key hỗ trợ (đã mua)**. Bạn không cần dán key: key chạy qua máy chủ MedTran và dùng được ở mọi Level. Key do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng của key do nhà cung cấp đó quy định. Mua lại để được thêm key.
+Nếu thấy tự lấy key khó quá, mở **Quản lý API Keys** (biểu tượng chìa khoá) và bấm nút **Hỗ trợ lấy key** ngay dưới tiêu đề Kho lưu trữ Key. Gói mua một lần, thanh toán riêng với các gói Level: màn hình mua riêng, mã chuyển khoản riêng bắt đầu bằng **MK**, và không đổi Level bạn đang dùng. Chuyển khoản theo mã QR rồi bấm **Tôi đã chuyển khoản**. Khi quản trị viên xác nhận, chuông báo **Đã cấp key hỗ trợ** và Kho API Key có thêm dòng **Key hỗ trợ (đã mua)**. Bạn không cần dán key: key chạy qua máy chủ MedTran và dùng được ở mọi Level. Key do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng của key do nhà cung cấp đó quy định. Mua lại để được thêm key. Nếu quản trị viên thu hồi key (ví dụ khi hoàn tiền), chuông báo **Key hỗ trợ đã bị thu hồi** kèm lý do nếu có, và dòng Key hỗ trợ biến mất khỏi Kho API Key.
 
 ![Quản lý API Keys của tài khoản Level 2](/huong-dan/anh/20-level2-key.webp?v=12165 "Level 2: không giới hạn lượt dịch, vẫn 1 key Gemini.")
 
@@ -252,13 +252,15 @@ Nếu bạn chưa tự tạo được key Gemini, chọn gói **Hỗ trợ lấy
 
 **Hết trang dịch thử mà chưa cài được key?** Bấm **Xin thêm trang dịch thử** (trong Quản lý API Keys hoặc menu tài khoản), chọn lý do rồi gửi. Kết quả hiện ở chuông thông báo.
 
-**Không tự tạo được key Gemini?** Mua gói **Hỗ trợ lấy key** trong cửa sổ Nâng cấp & Lưu trữ; quản trị viên xác nhận xong, key được cấp sẵn trong Kho API Key.
+**Không tự tạo được key Gemini?** Mở Quản lý API Keys, bấm **Hỗ trợ lấy key** để mua gói (thanh toán riêng, mã chuyển khoản MK…); quản trị viên xác nhận xong, key được cấp sẵn trong Kho API Key.
 
 **Dịch chậm hoặc báo key hết lượt?** Key miễn phí của Google có giới hạn số yêu cầu mỗi phút. Vào Cài đặt → Dịch, chọn số luồng **Tự động** hoặc **1**, rồi dịch tiếp.
 
 **PDF là ảnh scan có dịch được không?** Có. MedTran tự đọc chữ trên ảnh trang, nhưng chậm hơn trang có lớp chữ.
 
 **Bản dịch có chính xác tuyệt đối không?** Không. Bản dịch do AI tạo, chỉ để tham khảo. Hãy đối chiếu bản gốc với liều thuốc, chỉ định và số liệu quan trọng.
+
+**Đăng nhập báo "Tài khoản này đã bị quản trị viên xoá"?** Tài khoản của bạn tạm bị khoá đăng nhập, nhưng tài liệu, bản dịch, key và Level vẫn được giữ nguyên. Gửi tin nhắn qua trang [Liên hệ](/lien-he/) nếu bạn nghĩ đây là nhầm lẫn; quản trị viên có thể khôi phục tài khoản như cũ.
 
 **Bản dịch có bị người khác xem không?** Không. Tài liệu và bản dịch chỉ chủ tài khoản xem được, trừ khi bạn chủ động chia sẻ. Xem [Chính sách riêng tư](/privacy.html).
 

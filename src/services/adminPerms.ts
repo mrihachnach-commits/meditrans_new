@@ -37,7 +37,7 @@ export const cleanPerms = (v: unknown): string[] => Array.isArray(v) ? [...new S
 
 /** v12.23: 4 nhóm mẫu theo yêu cầu. Thứ tự quyền không quan trọng. */
 export const ROLE_PRESETS: Array<{ name: string; desc: string; perms: string[] }> = [
-  { name: 'Tài khoản & dịch thuật', desc: 'Nâng cấp Level, duyệt nâng hạng, key thành viên, thống kê và báo lỗi dịch, trả lời góp ý. Không xoá.', perms: ['users', 'userkeys', 'upgrade', 'stats', 'docs', 'reports', 'inbox'] },
+  { name: 'Tài khoản & dịch thuật', desc: 'Nâng cấp Level, duyệt nâng hạng, thống kê và báo lỗi dịch, trả lời góp ý. Không xem key và tài liệu của thành viên, không xoá.', perms: ['users', 'upgrade', 'stats', 'reports', 'inbox'] },
   { name: 'SEO & bài viết', desc: 'Bài viết, trang, bình luận, tin nhắn liên hệ, SEO. Không xoá.', perms: ['site', 'seo'] },
   { name: 'Doanh thu', desc: 'Chỉ xem báo cáo doanh thu, giao dịch và tài khoản trả phí, xuất CSV.', perms: ['revenue'] },
   { name: 'Quản trị chung', desc: 'Mọi chức năng trên và vận hành. Chỉ thêm và sửa, không xoá. Dưới Level 5 Toàn quyền và Level 6.', perms: PERM_IDS.filter(p => p !== 'delete' && p !== 'syskeys_reveal') },

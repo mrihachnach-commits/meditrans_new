@@ -21,7 +21,9 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   rejected: { label: 'Đã từ chối', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
 
-export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; onChanged?: () => void }> = ({ showToast, getIdToken, onChanged }) => {
+/** v13: only="keysupport" → danh sách riêng đơn gói Hỗ trợ lấy key; only="levels" → các gói Level và Lưu trữ */
+export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; onChanged?: () => void; only?: 'levels' | 'keysupport' }> = ({ showToast, getIdToken, onChanged, only }) => {
+  const isKeyList = only === 'keysupport';
   const [rows, setRows] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filter, setFilter] = React.useState<'pending' | 'awaiting' | 'all'>('pending');
@@ -34,11 +36,11 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
     setLoading(true);
     try {
       const snap = await getDocs(query(collection(db, 'upgradeRequests'), orderBy('createdAt', 'desc'), limit(100)));
-      setRows(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setRows(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })).filter(r => !only || (r.pkg === 'keysupport') === isKeyList));
     } catch {
       showToast('Không đọc được yêu cầu nâng hạng (cần đăng quy tắc Firestore v12.5).', 'error');
     } finally { setLoading(false); }
-  }, [showToast]);
+  }, [showToast, only, isKeyList]);
   React.useEffect(() => { load(); }, [load]);
 
   const decide = async (r: any, decision: 'approve' | 'reject') => {
@@ -72,8 +74,8 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
   return (
     <div className="space-y-4 max-w-4xl">
       <div>
-        <h3 className="text-base font-semibold text-slate-900">Yêu cầu nâng hạng</h3>
-        <p className="mt-1 text-xs text-slate-500 hidden sm:block">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>
+        <h3 className="text-base font-semibold text-slate-900">{isKeyList ? 'Đơn Hỗ trợ lấy key' : 'Yêu cầu nâng hạng'}</h3>
+        {isKeyList ? <p className="mt-1 text-xs text-slate-500">Đơn mua gói Hỗ trợ lấy key, thanh toán riêng với mã chuyển khoản MK…. Duyệt thì máy chủ cấp một key còn trống trong Kho key hỗ trợ; kho hết key thì chưa duyệt được.</p> : <p className="mt-1 text-xs text-slate-500 hidden sm:block">Người dùng bấm "Báo đã chuyển khoản" (hoặc "Gửi yêu cầu nâng cấp" khi đang chạy thử) trong ứng dụng thì yêu cầu hiện ở đây và Telegram báo ngay. Yêu cầu có chuyển khoản: đối chiếu tiền về rồi bấm Duyệt: Level hoặc gói Lưu trữ được cộng đúng thời hạn (cùng gói còn hạn thì cộng dồn), ghi vào nhật ký tài khoản.</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {([['pending', `Chờ duyệt (${pendingCount})`], ['awaiting', 'Chưa báo CK'], ['all', 'Tất cả']] as const).map(([k, l]) => (

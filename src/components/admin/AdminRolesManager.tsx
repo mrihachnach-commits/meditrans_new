@@ -1,4 +1,4 @@
-/** v12.20 (v12.23: mẫu nhanh theo 4 nhóm mới): Nhóm quản trị — quản trị viên chính tạo nhóm, giao quyền theo nhiệm vụ, gán quản trị vào nhóm, rà soát quyền */
+/** v12.20 (v13: nằm trong mục Tài khoản; mọi nhóm hiện cùng lúc; rà soát quyền theo nhóm, bấm ô để sửa nhanh): Nhóm quản trị */
 import React from 'react';
 import { KeyRound, Loader2, Plus, Edit2, Trash2, X, Check, ShieldCheck, RefreshCw, Lock } from 'lucide-react';
 import { readApiJson } from '../../lib/apiError';
@@ -32,10 +32,6 @@ export const AdminRolesManager: React.FC<Props> = ({ showToast, getIdToken }) =>
   }, [api, showToast]);
   React.useEffect(() => { void load(); }, [load]);
 
-  const permsOf = (a: AdminAcc): string[] | null => {
-    if (!a.adminRole) return PERMS.map(p => p.id);
-    return roles.find(r => r.id === a.adminRole)?.perms || null;
-  };
   const roleName = (id: string) => (id ? roles.find(r => r.id === id)?.name || '(nhóm đã xoá)' : FULL_ROLE_NAME);
 
   const save = async () => {
@@ -61,14 +57,32 @@ export const AdminRolesManager: React.FC<Props> = ({ showToast, getIdToken }) =>
     finally { setBusy(''); }
   };
 
+  // v13: bật/tắt nhanh một quyền của nhóm ngay trong bảng rà soát
+  const togglePerm = async (r: Role, pid: string) => {
+    const on = !r.perms.includes(pid);
+    const perms = PERMS.map(p => p.id).filter(id => id === pid ? on : r.perms.includes(id));
+    setBusy(`${r.id}:${pid}`);
+    setRoles(rs => rs.map(x => x.id === r.id ? { ...x, perms } : x));
+    try { await api('POST', { action: 'save', id: r.id, name: r.name, desc: r.desc || '', perms }); showToast(`${on ? 'Đã thêm' : 'Đã bỏ'} quyền "${PERMS.find(p => p.id === pid)?.label}" ${on ? 'cho' : 'khỏi'} nhóm "${r.name}".`, 'success'); }
+    catch (e: any) { showToast(e?.message || 'Không lưu được.', 'error'); await load(); }
+    finally { setBusy(''); }
+  };
+
   if (loading) return <div className="py-16 flex justify-center text-slate-400"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+
+  const fullMembers = admins.filter(a => !a.adminRole);
+  const membersOf = (id: string) => admins.filter(a => a.adminRole === id);
+  const cols: Array<{ id: string; name: string; perms: string[]; members: number; role?: Role }> = [
+    { id: '', name: FULL_ROLE_NAME, perms: PERMS.map(p => p.id), members: fullMembers.length },
+    ...roles.map(r => ({ id: r.id, name: r.name, perms: r.perms, members: membersOf(r.id).length, role: r })),
+  ];
 
   return (
     <div className="space-y-6 @container">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2"><KeyRound className="w-4 h-4 text-indigo-600" />Nhóm quản trị</h3>
-          <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">Mỗi nhóm là một bộ quyền cho một nhiệm vụ. Quản trị (Level 5) chưa gán nhóm có <b>{FULL_ROLE_NAME}</b> như trước. Máy chủ và quy tắc Firestore kiểm tra quyền ở mọi thao tác, không chỉ ẩn trên giao diện.</p>
+          <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">Mỗi nhóm là một bộ quyền cho một nhiệm vụ. Người mới được cấp Quản trị (Level 5) tự vào nhóm <b>{ROLE_PRESETS[0].name}</b>; muốn <b>{FULL_ROLE_NAME}</b> thì chọn ở phần Quản trị viên bên dưới.</p>
         </div>
         <div className="flex gap-2">
           <button onClick={load} className="h-9 px-3 rounded-lg border border-slate-200 text-sm text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50"><RefreshCw className="w-4 h-4" />Tải lại</button>
@@ -76,39 +90,92 @@ export const AdminRolesManager: React.FC<Props> = ({ showToast, getIdToken }) =>
         </div>
       </div>
 
-      {/* Danh sách nhóm */}
-      <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-3">
-        <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/60">
-          <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-amber-600" />{FULL_ROLE_NAME}</p><span className="text-[11px] text-slate-500">mặc định · {admins.filter(a => !a.adminRole).length} người</span></div>
-          <p className="text-xs text-slate-500 mt-1">Mọi quyền trong danh mục ({PERMS.length}). Không sửa, không xoá.</p>
-        </div>
-        {roles.map(r => (
-          <div key={r.id} className="border border-slate-200 rounded-2xl p-4 bg-white">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><p className="text-sm font-semibold text-slate-900 truncate">{r.name}</p>{r.desc && <p className="text-xs text-slate-500">{r.desc}</p>}</div>
-              <div className="flex gap-1 shrink-0">
-                <button onClick={() => setEditing({ ...r })} className="p-2 rounded-lg hover:bg-indigo-50 text-indigo-600" aria-label={`Sửa nhóm ${r.name}`}><Edit2 className="w-3.5 h-3.5" /></button>
-                <button onClick={() => del(r)} disabled={r.members > 0} title={r.members ? 'Nhóm còn thành viên' : 'Xoá nhóm'} className="p-2 rounded-lg hover:bg-rose-50 text-rose-600 disabled:opacity-30" aria-label={`Xoá nhóm ${r.name}`}><Trash2 className="w-3.5 h-3.5" /></button>
+      {/* 1. Tất cả các nhóm */}
+      <section className="space-y-2">
+        <h4 className="text-sm font-semibold text-slate-900">Các nhóm ({cols.length})</h4>
+        <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3 gap-3">
+          {cols.map(c => (
+            <div key={c.id || 'full'} className={`border rounded-2xl p-3.5 flex flex-col gap-2 ${c.role ? 'border-slate-200 bg-white' : 'border-amber-200 bg-amber-50/50'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 truncate inline-flex items-center gap-1.5">{!c.role && <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />}{c.name}</p>
+                  <p className="text-[11px] text-slate-500">{c.members} thành viên · {c.perms.length}/{PERMS.length} quyền{!c.role ? ' · không sửa, không xoá' : ''}</p>
+                </div>
+                {c.role && (
+                  <div className="flex gap-0.5 shrink-0">
+                    <button onClick={() => setEditing({ ...c.role! })} className="p-2 rounded-lg hover:bg-indigo-50 text-indigo-600" aria-label={`Sửa nhóm ${c.name}`}><Edit2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => del(c.role!)} disabled={c.members > 0} title={c.members ? 'Nhóm còn thành viên' : 'Xoá nhóm'} className="p-2 rounded-lg hover:bg-rose-50 text-rose-600 disabled:opacity-30" aria-label={`Xoá nhóm ${c.name}`}><Trash2 className="w-3.5 h-3.5" /></button>
+                  </div>
+                )}
               </div>
+              {c.role?.desc && <p className="text-xs text-slate-500 line-clamp-2">{c.role.desc}</p>}
+              <div className="flex flex-wrap gap-1">
+                {!c.role ? <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800">Mọi quyền</span>
+                  : c.perms.length === 0 ? <span className="text-[11px] text-rose-600">Chưa có quyền nào</span>
+                  : PERMS.filter(p => c.perms.includes(p.id)).map(p => <span key={p.id} className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700">{p.label}</span>)}
+              </div>
+              {c.members > 0 && <p className="text-[11px] text-slate-500 truncate" title={(c.id ? membersOf(c.id) : fullMembers).map(a => a.email).join(', ')}>{(c.id ? membersOf(c.id) : fullMembers).map(a => a.email.split('@')[0]).join(', ')}</p>}
             </div>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {r.perms.length === 0 && <span className="text-[11px] text-rose-600">Chưa có quyền nào</span>}
-              {PERMS.filter(p => r.perms.includes(p.id)).map(p => <span key={p.id} className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700">{p.label}</span>)}
-            </div>
-            <p className="text-[11px] text-slate-500 mt-2">{r.members} người trong nhóm</p>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      </section>
 
-      {/* Gán quản trị vào nhóm */}
+      {/* 2. Rà soát quyền của nhóm: quyền theo hàng, nhóm theo cột, bấm ô để bật/tắt */}
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h4 className="text-sm font-semibold text-slate-900">Rà soát quyền của nhóm</h4>
+          <p className="text-[11px] text-slate-500">Bấm vào ô để thêm hoặc bỏ quyền, lưu ngay.</p>
+        </div>
+        <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
+          <table className="text-xs min-w-full">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="text-left font-medium px-3 py-2 sticky left-0 z-10 bg-slate-50 min-w-[150px]">Quyền</th>
+                {cols.map(c => <th key={c.id || 'full'} className="font-medium px-2 py-2 text-center align-bottom min-w-[96px]"><span className="block text-slate-700 truncate max-w-[130px] mx-auto" title={c.name}>{c.name}</span><span className="block text-[11px] font-normal text-slate-500">{c.members} người</span></th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {AREAS.map(area => (
+                <React.Fragment key={area}>
+                  <tr className="bg-slate-50/70 border-t border-slate-100"><td colSpan={cols.length + 1} className="px-3 py-1 text-[11px] font-semibold text-slate-500 sticky left-0">{area}</td></tr>
+                  {PERMS.filter(p => p.area === area).map(p => (
+                    <tr key={p.id} className="border-t border-slate-100">
+                      <td className="px-3 py-1.5 sticky left-0 z-10 bg-white text-slate-800" title={p.hint}>{p.label}</td>
+                      {cols.map(c => {
+                        const has = c.perms.includes(p.id);
+                        if (!c.role) return <td key="full" className="text-center px-2 py-1.5"><Check className="w-4 h-4 text-amber-600 inline" aria-label="có" /></td>;
+                        const k = `${c.id}:${p.id}`;
+                        return (
+                          <td key={c.id} className="text-center px-1 py-1">
+                            <button type="button" onClick={() => togglePerm(c.role!, p.id)} disabled={!!busy} aria-pressed={has} aria-label={`${has ? 'Bỏ' : 'Thêm'} quyền ${p.label} ${has ? 'khỏi' : 'cho'} nhóm ${c.name}`}
+                              className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors disabled:cursor-wait ${has ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100' : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500'}`}>
+                              {busy === k ? <Loader2 className="w-4 h-4 animate-spin" /> : has ? <Check className="w-4 h-4" /> : <span aria-hidden>—</span>}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </React.Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <p className="font-medium text-slate-800 inline-flex items-center gap-1.5 mb-1"><Lock className="w-3.5 h-3.5" />Chỉ quản trị viên chính (Level 6), không giao cho nhóm:</p>
+          <p>{PRIMARY_ONLY.join(' · ')}</p>
+        </div>
+      </section>
+
+      {/* 3. Gán quản trị vào nhóm */}
       <section className="space-y-2">
         <h4 className="text-sm font-semibold text-slate-900">Quản trị viên (Level 5) và nhóm</h4>
-        {admins.length === 0 ? <p className="text-xs text-slate-500">Chưa có tài khoản Quản trị nào. Cấp quyền Quản trị trong mục Tài khoản.</p> : (
+        {admins.length === 0 ? <p className="text-xs text-slate-500">Chưa có tài khoản Quản trị nào. Cấp quyền Quản trị trong danh sách Tài khoản.</p> : (
           <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white">
             {admins.map(a => (
-              <div key={a.uid} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                <div className="min-w-0 flex-1"><p className="text-sm text-slate-800 truncate">{a.email}</p>{a.name && <p className="text-xs text-slate-500 truncate">{a.name}{a.isBlocked ? ' · đang bị khoá' : ''}</p>}</div>
-                <select value={a.adminRole} disabled={busy === a.uid} onChange={e => assign(a, e.target.value)} className="h-9 px-2 rounded-lg border border-slate-200 text-sm bg-white min-w-[180px]" aria-label={`Nhóm của ${a.email}`}>
+              <div key={a.uid} className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5">
+                <div className="min-w-0 flex-1 basis-48"><p className="text-sm text-slate-800 truncate">{a.email}</p>{(a.name || a.isBlocked) && <p className="text-xs text-slate-500 truncate">{a.name}{a.isBlocked ? ' · đang bị khoá' : ''}</p>}</div>
+                <select value={a.adminRole} disabled={busy === a.uid} onChange={e => assign(a, e.target.value)} className="h-9 px-2 rounded-lg border border-slate-200 text-sm bg-white w-full sm:w-auto sm:min-w-[200px]" aria-label={`Nhóm của ${a.email}`}>
                   <option value="">{FULL_ROLE_NAME}</option>
                   {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                   {a.adminRole && !roles.find(r => r.id === a.adminRole) && <option value={a.adminRole}>(nhóm đã xoá)</option>}
@@ -118,34 +185,6 @@ export const AdminRolesManager: React.FC<Props> = ({ showToast, getIdToken }) =>
             ))}
           </div>
         )}
-      </section>
-
-      {/* Rà soát quyền */}
-      <section className="space-y-2">
-        <h4 className="text-sm font-semibold text-slate-900">Rà soát quyền</h4>
-        <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
-          <table className="text-xs min-w-full">
-            <thead className="bg-slate-50 text-slate-500">
-              <tr>
-                <th className="text-left font-medium px-3 py-2 sticky left-0 bg-slate-50 min-w-[170px]">Quyền</th>
-                {admins.map(a => <th key={a.uid} className="font-medium px-3 py-2 text-center align-bottom min-w-[110px]"><span className="block text-slate-700 truncate max-w-[150px] mx-auto" title={a.email}>{a.email.split('@')[0]}</span><span className="block text-[11px] font-normal text-slate-500 truncate max-w-[150px] mx-auto">{roleName(a.adminRole)}</span></th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {PERMS.map(p => (
-                <tr key={p.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 sticky left-0 bg-white" title={p.hint}><span className="text-slate-800">{p.label}</span><span className="block text-[11px] text-slate-400">{p.area}</span></td>
-                  {admins.map(a => <td key={a.uid} className="text-center px-3 py-2">{permsOf(a)?.includes(p.id) ? <Check className="w-4 h-4 text-emerald-600 inline" aria-label="có" /> : <span className="text-slate-300" aria-label="không">—</span>}</td>)}
-                </tr>
-              ))}
-              {admins.length === 0 && <tr><td colSpan={2} className="px-3 py-6 text-center text-slate-400">Chưa có quản trị nào để rà soát.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3">
-          <p className="font-medium text-slate-800 inline-flex items-center gap-1.5 mb-1"><Lock className="w-3.5 h-3.5" />Chỉ quản trị viên chính (Level 6), không giao cho nhóm:</p>
-          <p>{PRIMARY_ONLY.join(' · ')}</p>
-        </div>
       </section>
 
       {editing && <RoleEditor value={editing} onChange={setEditing} onClose={() => setEditing(null)} onSave={save} busy={busy === 'save'} />}
