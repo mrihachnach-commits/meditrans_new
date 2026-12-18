@@ -124,7 +124,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Góp ý: biểu tượng góp ý trong khung trợ lý, chân trang web, hoặc menu tài khoản → Góp ý cho MedTran.
 
 [Thông báo, điện thoại]
-- Biểu tượng **chuông**: thông báo từ MedTran (ưu đãi, chạy thử, tính năng mới).
+- Biểu tượng **chuông**: thông báo từ MedTran (ưu đãi, chạy thử, tính năng mới). Thông báo chung ai cũng thấy, kể cả tài khoản mới tạo;
+  có thông báo chỉ gửi riêng cho một người hoặc một nhóm (theo Level, nhóm quản trị), hiện ở phần "Của bạn". Thông báo hết hạn hoặc đã bị gỡ tự biến mất.
 - Trên điện thoại (Chrome/Safari, không cần cài ứng dụng; chi tiết có ảnh: /huong-dan/#13-dung-tren-dien-thoai):
   · Thêm key: bấm **ảnh đại diện** góc phải trên → **Quản lý API Key** → **Thêm Key mới** → dán key AIza… → **Dịch thử 1 đoạn** → lưu.
   · Mở PDF ở màn Quản lý tài liệu: nút xanh **Mở PDF để dịch** = mở PDF trong máy, dịch ngay, không tải lên; **Lưu lên Drive** = lưu vào Google Drive (lần đầu hỏi quyền); nút **ổ đĩa** = mở từ Drive.

@@ -3,6 +3,9 @@
  * Nội dung do Quản trị soạn trong "Quản trị → Ra mắt & thông báo" (appConfig/settings.announcements),
  * cùng trạng thái chạy thử / khuyến mãi hiện tại. Đánh dấu "đã đọc" lưu trên máy (localStorage);
  * sửa nội dung một thông báo thì nó hiện lại như thông báo mới.
+ * v16.1: "đã đọc" tính theo TỪNG tài khoản (tài khoản mới trên cùng máy vẫn thấy mọi thông báo chung là mới);
+ * thông báo gửi riêng (nhóm Level, nhóm quản trị, email cụ thể) nằm trong users/{uid}/notifications với kind "announce",
+ * quá ngày hết hạn thì tự ẩn, quản trị xoá thì biến mất khỏi chuông.
  */
 import React from 'react';
 import { Bell, X, Megaphone, Tag, AlertTriangle, CheckCircle2, Info, Pin, FlaskConical, Mail, Clock, XCircle, PartyPopper, Share2 } from 'lucide-react';
@@ -13,22 +16,31 @@ import {
   type AppSettingsConfig,
   activeAnnouncements,
   announcementSeenKey,
+  endOfDayVN,
   formatDateVN,
   isDemoActive,
   isPromoActive,
 } from '../services/appSettings';
 
-const SEEN_KEY = 'medtran_announcements_seen_v1';
+/** khoá cũ (trước v16.1, chung cho mọi tài khoản trên máy) */
+const LEGACY_SEEN_KEY = 'medtran_announcements_seen_v1';
+const seenKeyFor = (uid: string) => `medtran_announcements_seen_v2_${uid}`;
 
 /** v12.5.2: thông báo riêng của tài khoản (users/{uid}/notifications) — do máy chủ tạo khi gửi / duyệt / từ chối yêu cầu nâng cấp */
-export interface PersonalNotice { id: string; kind: string; status: string; title: string; body: string; read: boolean; createdAt?: any }
+export interface PersonalNotice { id: string; kind: string; status: string; title: string; body: string; read: boolean; createdAt?: any; expiresAt?: string }
+/** v16.1: thông báo gửi riêng đã qua ngày hết hạn thì không hiện nữa */
+const noticeExpired = (n: PersonalNotice, now = Date.now()) => !!n.expiresAt && now > endOfDayVN(n.expiresAt);
 export function usePersonalNotices(uid: string | null | undefined) {
-  const [list, setList] = React.useState<PersonalNotice[]>([]);
+  const [raw, setRaw] = React.useState<PersonalNotice[]>([]);
+  const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
-    if (!uid) { setList([]); return; }
-    const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(20));
-    return onSnapshot(q, snap => setList(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))), () => setList([]));
+    if (!uid) { setRaw([]); return; }
+    const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(30));
+    return onSnapshot(q, snap => setRaw(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))), () => setRaw([]));
   }, [uid]);
+  // mở ứng dụng qua đêm: tính lại hạn mỗi giờ
+  React.useEffect(() => { const t = window.setInterval(() => setTick(x => x + 1), 3600_000); return () => window.clearInterval(t); }, []);
+  const list = React.useMemo(() => raw.filter(n => !noticeExpired(n)), [raw, tick]);
   const unread = React.useMemo(() => list.filter(n => !n.read), [list]);
   const markAllRead = React.useCallback(async () => {
     if (!uid || !unread.length) return;
@@ -51,28 +63,41 @@ const NOTICE_STYLE: Record<string, { icon: React.ElementType; cls: string; borde
   expired: { icon: AlertTriangle, cls: 'bg-rose-50 text-rose-600', border: 'border-rose-200' },
 };
 
-function readSeen(): Set<string> {
+function readSeen(uid: string | null | undefined): Set<string> {
+  if (!uid) return new Set();
   try {
-    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+    let txt = localStorage.getItem(seenKeyFor(uid));
+    if (txt === null) {
+      // chuyển dữ liệu cũ một lần cho tài khoản đầu tiên mở trên máy; tài khoản khác bắt đầu từ đầu (thấy mọi thông báo chung)
+      const legacy = localStorage.getItem(LEGACY_SEEN_KEY);
+      if (legacy !== null) {
+        txt = legacy;
+        localStorage.setItem(seenKeyFor(uid), legacy);
+        localStorage.removeItem(LEGACY_SEEN_KEY);
+      }
+    }
+    const raw = JSON.parse(txt || '[]');
     return new Set(Array.isArray(raw) ? raw.filter((x: unknown) => typeof x === 'string') : []);
   } catch { return new Set(); }
 }
-function writeSeen(keys: Set<string>) {
-  try { localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(keys).slice(-200))); } catch { /* */ }
+function writeSeen(uid: string | null | undefined, keys: Set<string>) {
+  if (!uid) return;
+  try { localStorage.setItem(seenKeyFor(uid), JSON.stringify(Array.from(keys).slice(-200))); } catch { /* */ }
 }
 
-export function useAnnouncements(settings: AppSettingsConfig) {
-  const [seen, setSeen] = React.useState<Set<string>>(() => readSeen());
+export function useAnnouncements(settings: AppSettingsConfig, uid?: string | null) {
+  const [seen, setSeen] = React.useState<Set<string>>(() => readSeen(uid));
+  React.useEffect(() => { setSeen(readSeen(uid)); }, [uid]);
   const list = React.useMemo(() => activeAnnouncements(settings), [settings]);
   const unread = React.useMemo(() => list.filter(a => !seen.has(announcementSeenKey(a))), [list, seen]);
   const markAllSeen = React.useCallback(() => {
     setSeen(prev => {
       const next = new Set(prev);
       list.forEach(a => next.add(announcementSeenKey(a)));
-      writeSeen(next);
+      writeSeen(uid, next);
       return next;
     });
-  }, [list]);
+  }, [list, uid]);
   return { list, unread, unreadCount: unread.length, markAllSeen };
 }
 
@@ -147,8 +172,9 @@ export const AnnouncementModal: React.FC<{
           {personal.length > 0 && (
             <section className="space-y-2" aria-label="Thông báo của bạn">
               <h3 className="text-[11px] font-semibold text-slate-500">Của bạn</h3>
-              {personal.slice(0, 5).map(n => {
-                const st = NOTICE_STYLE[n.status] || NOTICE_STYLE.pending;
+              {personal.slice(0, 8).map(n => {
+                const ann = n.kind === 'announce' ? (KIND[n.status as Announcement['kind']] || KIND.info) : null;
+                const st = ann ? { icon: ann.icon, cls: ann.cls, border: 'border-slate-200' } : (NOTICE_STYLE[n.status] || NOTICE_STYLE.pending);
                 const Icon = n.kind === 'share' ? Share2 : st.icon;
                 const t = n.createdAt?.toDate ? n.createdAt.toDate() : null;
                 return (
@@ -160,8 +186,13 @@ export const AnnouncementModal: React.FC<{
                           <h4 className="text-sm font-semibold text-slate-900">{n.title}</h4>
                           {!n.read && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-semibold">Mới</span>}
                         </div>
-                        {t && <div className="mt-0.5 text-[11px] text-slate-400">{t.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>}
-                        <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{n.body}</p>
+                        {(t || ann) && <div className="mt-0.5 text-[11px] text-slate-400">
+                          {ann ? `${ann.label}${t ? ' · ' : ''}` : ''}
+                          {t ? t.toLocaleString('vi-VN', ann ? { day: '2-digit', month: '2-digit', year: 'numeric' } : { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : ''}
+                          {ann && n.expiresAt ? ` · đến ${formatDateVN(n.expiresAt)}` : ''}
+                        </div>}
+                        {ann ? (n.body ? <div className="mt-2"><RichText text={n.body} /></div> : null)
+                          : <p className="mt-2 text-[13px] leading-relaxed text-slate-700">{n.body}</p>}
                         {onUpgrade && (n.status === 'expiring' || n.status === 'expired') && (
                           <button type="button" onClick={onUpgrade}
                             className="mt-2.5 h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">Gia hạn ngay</button>

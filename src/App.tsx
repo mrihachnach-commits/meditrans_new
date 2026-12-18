@@ -1258,9 +1258,14 @@ export default function App() {
     }
   };
 
-  const startUpload = async (fileToUpload: File, folderId: string | null) => {
+  const startUpload = async (fileToUpload: File | null, folderId: string | null) => {
     // Immediately close folder select modal
     setShowFolderSelectModal(false);
+    // v17: không có tệp (trước đây báo lỗi ngầm, người dùng thấy "bấm không được gì")
+    if (!fileToUpload) {
+      showToast('Không còn dữ liệu tệp này trong bộ nhớ. Mở lại tệp PDF rồi bấm Lưu lên Drive.', 'error');
+      return;
+    }
 
     const user = auth.currentUser;
     if (!user) {
@@ -1327,6 +1332,19 @@ export default function App() {
       ));
       showToast(`Lỗi tải lên Google Drive: ${error.message || 'Lỗi không xác định'}`, 'error');
     }
+  };
+
+  /**
+   * v17: tệp để "Lưu lên Drive" khi ĐANG ĐỌC một PDF mở từ máy.
+   * Trước đây dùng thẳng biến file: sau khi trang tải lại (khôi phục phiên đọc, hay gặp trên điện thoại khi chuyển qua
+   * cửa sổ Google rồi quay lại) biến này rỗng nên bấm lưu không có tác dụng; trên điện thoại tệp gốc cũng có thể
+   * không đọc lại được nữa. Nay ưu tiên bản PDF đã nạp sẵn trong bộ nhớ, giống cách lưu từ trang chủ (tệp vừa chọn).
+   */
+  const getOpenLocalFileForUpload = (): File | null => {
+    const buf = activeFileBufferRef.current;
+    const name = currentFileName || file?.name || 'tai-lieu.pdf';
+    if (buf && buf.byteLength > 0) return new File([buf], name, { type: 'application/pdf' });
+    return file;
   };
 
   const dismissUploadTask = (id: string) => {
@@ -1554,7 +1572,7 @@ export default function App() {
     w.MedTranAssistant?.setLauncherVisible?.(false); // v12.5.5: trong ứng dụng chỉ mở từ nút trên thanh trên cùng
   }, [assistantOn, file, user?.uid]);
 
-  const announcements = useAnnouncements(appSettings);
+  const announcements = useAnnouncements(appSettings, user?.uid); // v16.1: đã đọc tính theo từng tài khoản
   const personalNotices = usePersonalNotices(user?.uid);
   const bellCount = announcements.unreadCount + personalNotices.unreadCount;
   const [showAnnouncements, setShowAnnouncements] = useState(false);
@@ -1580,11 +1598,11 @@ export default function App() {
     fresh.forEach(n => trialNoticeRef.current.add(n.id));
     window.dispatchEvent(new Event('meditrans:system-pool-changed'));
   }, [personalNotices.unread]);
-  const annAutoShownRef = useRef(false);
+  const annAutoShownRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current || pdfDoc) return;
+    if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current === user.uid || pdfDoc) return;
     if (announcements.unread.some(a => a.popup)) {
-      annAutoShownRef.current = true;
+      annAutoShownRef.current = user.uid;
       setShowAnnouncements(true);
     }
   }, [user?.uid, isUserProfileLoaded, announcements.unread, pdfDoc]);
@@ -7576,7 +7594,7 @@ export default function App() {
                 <p className="text-xs font-medium text-slate-400 px-2 mb-2">Thư mục hiện có</p>
                 
                 <button 
-                  onClick={() => startUpload(file!, null)}
+                  onClick={() => startUpload(getOpenLocalFileForUpload(), null)}
                   className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
                 >
                   <div className="bg-slate-100 p-2 rounded-xl group-hover:bg-indigo-100 transition-colors">
@@ -7591,7 +7609,7 @@ export default function App() {
                 {allFolders.map(folder => (
                   <button 
                     key={folder.id}
-                    onClick={() => startUpload(file!, folder.id)}
+                    onClick={() => startUpload(getOpenLocalFileForUpload(), folder.id)}
                     className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 rounded-2xl transition text-left group border border-transparent hover:border-slate-100"
                   >
                     <div className="bg-amber-50 p-2 rounded-xl group-hover:bg-amber-100 transition-colors">

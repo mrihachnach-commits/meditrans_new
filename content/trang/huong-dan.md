@@ -178,6 +178,8 @@ Bản dịch luôn được lưu trên máy bạn. Tệp mở bằng **Mở PDF 
 
 Biểu tượng **chuông** trên thanh trên cùng hiện số thông báo chưa đọc từ MedTran: chương trình ưu đãi, thời gian chạy thử, tính năng mới, và kết quả yêu cầu của bạn (nâng cấp, xin thêm trang dịch thử).
 
+Thông báo chung gửi tới mọi tài khoản; tài khoản mới tạo cũng thấy các thông báo chung còn hiệu lực đã gửi trước đó. Một số thông báo chỉ gửi riêng cho bạn hoặc cho nhóm của bạn (ví dụ người dùng Level 2), mục này nằm ở phần **Của bạn**. Thông báo đã hết hạn hoặc đã được MedTran gỡ sẽ tự biến mất khỏi chuông, nên ưu đãi bạn thấy luôn là ưu đãi còn áp dụng. Mỗi tài khoản đánh dấu đã đọc riêng, kể cả khi dùng chung một máy.
+
 ![Cửa sổ Thông báo với hai thông báo mới](/huong-dan/anh/17-thong-bao.webp "Cửa sổ Thông báo. Bấm Đã hiểu để đánh dấu đã đọc.")
 
 ## 13. Dùng trên điện thoại
