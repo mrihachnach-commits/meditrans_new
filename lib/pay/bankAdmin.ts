@@ -1,0 +1,83 @@
+import { randomBytes } from "node:crypto";
+import { verifyUserToken, isPrimaryAdminToken, requireAdminDb, sendApiError } from "../../api/_utils.js";
+import { APP_URL } from "../notify/telegram.js";
+import { analyse, extractCodes, recentBankEvents, OUTCOME_LABEL, type Outcome } from "./bankCore.js";
+import { loadSepayConfig } from "./sepay.js";
+import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, mbEnv } from "./mbbank/poll.js";
+
+/**
+ * v18: Quản trị → Ngân hàng tự động (SePay + MB Bank). Chỉ Quản trị viên chính.
+ *  GET  /api/admin/payments                 → trạng thái hai nguồn + giao dịch gần đây (không trả mật khẩu, khoá hay số tài khoản đầy đủ)
+ *  POST { op: "sepaySave", enabled, autoApprove, accountNumber }
+ *  POST { op: "genKey" }                    → khoá SePay mới, trả về MỘT LẦN để chép sang SePay (không hiện lại)
+ *  POST { op: "mbSave", enabled, autoApprove }
+ *  POST { op: "mbCheck" }                   → đọc MB ngay (kể cả khi không có đơn chờ)
+ *  POST { op: "mbUnblock" }                 → bỏ tạm dừng sau khi MB từ chối đăng nhập
+ *  POST { op: "simulate", content, amount } → thử khớp mã, không duyệt, không ghi
+ */
+export default async function bankAdminHandler(req: any, res: any) {
+  try {
+    const decoded: any = await verifyUserToken(req);
+    if (!isPrimaryAdminToken(decoded)) return res.status(403).json({ error: "Chỉ Quản trị viên chính cấu hình được ngân hàng tự động." });
+    const db = requireAdminDb();
+    const by = String(decoded.email || "");
+
+    const state = async () => {
+      const s = await loadSepayConfig(db);
+      const [mb, events] = await Promise.all([mbAdminState(db), recentBankEvents(db, 40)]);
+      return {
+        sepay: {
+          enabled: s.enabled, autoApprove: s.autoApprove, accountNumber: s.accountNumber, hasKey: !!s.apiKey, keySource: s.keySource,
+          webhookUrl: `${APP_URL}/api/site?pay=sepay`, updatedAt: s.updatedAt, updatedBy: s.updatedBy,
+        },
+        mbbank: mb,
+        events,
+      };
+    };
+
+    if (req.method === "GET") return res.status(200).json(await state());
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+    const b = req.body || {};
+    const op = String(b.op || "");
+
+    if (op === "sepaySave" || op === "save") {
+      const cur = await loadSepayConfig(db);
+      const enabled = b.enabled === true, autoApprove = b.autoApprove !== false;
+      if (enabled && !cur.apiKey) return res.status(400).json({ error: "Đặt SEPAY_API_KEY trên Vercel (hoặc tạo khoá) trước khi bật SePay." });
+      const accountNumber = String(b.accountNumber || "").replace(/\D/g, "").slice(0, 30);
+      await db.collection("payConfig").doc("sepay").set({ enabled, autoApprove, accountNumber, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      req.auditSummary = `Ngân hàng tự động · SePay: ${enabled ? "BẬT" : "tắt"}, ${autoApprove ? "tự duyệt" : "chỉ báo"}${accountNumber ? `, tài khoản …${accountNumber.slice(-4)}` : ""}`;
+      return res.status(200).json(await state());
+    }
+    if (op === "genKey") {
+      const key = `mt_${randomBytes(24).toString("base64url")}`;
+      await db.collection("payConfig").doc("sepay").set({ apiKey: key, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      req.auditSummary = "Ngân hàng tự động · tạo khoá API SePay mới (khoá cũ hết hiệu lực)";
+      return res.status(200).json({ ...(await state()), newKey: key });
+    }
+    if (op === "mbSave") {
+      const enabled = b.enabled === true, autoApprove = b.autoApprove !== false;
+      if (enabled && !mbEnv().hasCreds) return res.status(400).json({ error: "Đặt MBBANK_USERNAME và MBBANK_PASSWORD trên Vercel, Redeploy, rồi mới bật MB Bank." });
+      await saveMbConfig(db, { enabled, autoApprove }, by);
+      req.auditSummary = `Ngân hàng tự động · MB Bank: ${enabled ? "BẬT" : "tắt"}, ${autoApprove ? "tự duyệt" : "chỉ báo"}`;
+      return res.status(200).json(await state());
+    }
+    if (op === "mbUnblock") {
+      await clearMbBlock(db, by);
+      req.auditSummary = "Ngân hàng tự động · MB Bank: bỏ tạm dừng đăng nhập";
+      return res.status(200).json(await state());
+    }
+    if (op === "mbCheck") {
+      const r = await runMbPoll(db, "admin");
+      return res.status(200).json({ ...(await state()), check: r });
+    }
+    if (op === "simulate") {
+      // Chỉ phân tích, KHÔNG duyệt, KHÔNG ghi gì
+      const a: any = await analyse(db, { enabled: true, autoApprove: true, accountNumber: "" }, {
+        code: extractCodes("", b.content), amount: Math.round(Number(b.amount) || 0), transferType: "in", accountNumber: "",
+      });
+      return res.status(200).json({ outcome: a.outcome, label: OUTCOME_LABEL[a.outcome as Outcome], note: a.note || "", email: a.email || "", due: a.due || 0, code: a.code || "" });
+    }
+    return res.status(400).json({ error: "Thao tác không hợp lệ." });
+  } catch (err: any) { return sendApiError(res, err); }
+}

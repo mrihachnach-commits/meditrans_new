@@ -1,0 +1,187 @@
+import { FieldValue } from "firebase-admin/firestore";
+import { notify, tgEsc, vnd, APP_URL } from "../../notify/telegram.js";
+import { extractCodes, processBankTx, type Outcome } from "../bankCore.js";
+
+/**
+ * v18: tự đọc giao dịch tiền vào tài khoản MB Bank rồi đối soát đơn nâng hạng (miễn phí, không qua cổng thanh toán).
+ *
+ * Thông tin đăng nhập CHỈ ở biến môi trường của Vercel (không trong mã, không trong Firestore, không gửi về trình duyệt):
+ *   MBBANK_USERNAME   tên đăng nhập MB Bank (thường là số điện thoại)
+ *   MBBANK_PASSWORD   mật khẩu đăng nhập
+ *   MBBANK_ACCOUNT_NO số tài khoản nhận tiền (không bắt buộc: bỏ trống thì dùng số tài khoản ở Gói & bảng giá)
+ *   BANK_CRON_SECRET  (không bắt buộc) mật khẩu riêng cho dịch vụ hẹn giờ gọi /api/bank?cron=1
+ *
+ * Bật/tắt và "Tự duyệt" lưu ở payConfig/mbbank (chỉ máy chủ đọc/ghi). Trạng thái lần đọc gần nhất: payConfig/mbbankRun.
+ * Khi nào đọc: khách bấm "Tôi đã chuyển khoản" và đang chờ (trang gọi /api/bank mỗi ~15 giây trong 10 phút),
+ * quản trị bấm "Kiểm tra ngay", hoặc dịch vụ hẹn giờ. Không có đơn nào đang chờ thì KHÔNG đăng nhập MB.
+ * Mỗi lần đọc cách nhau ít nhất 20 giây (khoá chung), để MB không thấy đăng nhập dồn dập.
+ * MB từ chối đăng nhập (sai mật khẩu…) → dừng hẳn, báo Telegram, chờ quản trị bấm "Thử lại" (tránh MB khoá tài khoản).
+ * Riêng tư: tài khoản cá nhân có nhiều giao dịch khác; chỉ giao dịch có mã MT…/MK… hoặc đúng số tiền một đơn đang chờ
+ * mới được ghi nhật ký và báo Telegram. Giao dịch khác bỏ qua, không lưu.
+ */
+
+export interface MbConfig {
+  enabled: boolean; autoApprove: boolean; enabledAt: number | null;
+  authBlock: { at: string; code: string; message: string } | null;
+  updatedAt?: string; updatedBy?: string;
+}
+export async function loadMbConfig(db: any): Promise<MbConfig> {
+  const s = await db.collection("payConfig").doc("mbbank").get();
+  const d = s.exists ? (s.data() || {}) : {};
+  const b = d.authBlock && typeof d.authBlock === "object" ? d.authBlock : null;
+  return {
+    enabled: d.enabled === true, autoApprove: d.autoApprove !== false,
+    enabledAt: typeof d.enabledAt === "number" ? d.enabledAt : null,
+    authBlock: b ? { at: String(b.at || ""), code: String(b.code || ""), message: String(b.message || "") } : null,
+    updatedAt: d.updatedAt ? String(d.updatedAt) : undefined, updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
+  };
+}
+
+export function mbEnv() {
+  const username = String(process.env.MBBANK_USERNAME || "").trim();
+  const password = String(process.env.MBBANK_PASSWORD || "");
+  const accountNo = String(process.env.MBBANK_ACCOUNT_NO || "").replace(/\D/g, "");
+  return { username, password, accountNo, hasCreds: !!(username && password) };
+}
+
+/** Số tài khoản nhận: biến môi trường, nếu trống thì lấy ở Gói & bảng giá (appConfig/settings.bankTransfer) */
+async function receivingAccount(db: any): Promise<string> {
+  const env = mbEnv().accountNo;
+  if (env) return env;
+  const s = await db.collection("appConfig").doc("settings").get().catch(() => null);
+  return String(s?.data?.()?.bankTransfer?.accountNumber || "").replace(/\D/g, "");
+}
+
+/** Đơn đang chờ tiền: đã báo chuyển khoản (pending, trong 7 ngày) hoặc vừa lấy mã chuyển khoản (awaiting, trong 3 giờ) */
+export async function openOrders(db: any) {
+  const now = Date.now(), ms = (v: any) => (v?.toMillis ? v.toMillis() : typeof v === "number" ? v : 0);
+  const [p, a] = await Promise.all([
+    db.collection("upgradeRequests").where("status", "==", "pending").limit(200).get(),
+    db.collection("upgradeRequests").where("status", "==", "awaiting").limit(400).get(),
+  ]);
+  const out: Array<{ id: string; code: string; amount: number; status: string }> = [];
+  for (const d of p.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 7 * 86400_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "pending" }); }
+  for (const d of a.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 3 * 3600_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "awaiting" }); }
+  return out;
+}
+
+/** "18/12/2026 23:50:01" (giờ Việt Nam) → mili giây; không đọc được → null */
+export function parseMbDate(s: string): number | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || "").trim());
+  if (!m) return null;
+  return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0) - 7, +(m[5] || 0), +(m[6] || 0));
+}
+const vnDate = (t: number) => { const d = new Date(t + 7 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
+
+export type PollReason = "user" | "admin" | "cron";
+export interface PollResult {
+  ran: boolean; why?: "off" | "nocreds" | "noaccount" | "blocked" | "noorders" | "recent" | "error";
+  message?: string; credits?: number; candidates?: number; approved?: number; unmatched?: number; others?: number; at?: string;
+}
+
+// phiên MB giữ trong bộ nhớ khi hàm còn "ấm" (không lưu ở đâu khác)
+let client: any = null;
+let clientUser = "";
+
+/** Chạy một lượt đọc MB và đối soát. Không ném lỗi: trả kết quả để hiển thị. */
+export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?: (u: string, p: string) => any } = {}): Promise<PollResult> {
+  const cfg = await loadMbConfig(db);
+  if (!cfg.enabled) return { ran: false, why: "off", message: "MB Bank tự động đang tắt." };
+  const env = mbEnv();
+  if (!env.hasCreds) return { ran: false, why: "nocreds", message: "Chưa đặt MBBANK_USERNAME và MBBANK_PASSWORD trong biến môi trường Vercel." };
+  if (cfg.authBlock) return { ran: false, why: "blocked", message: `Đang tạm dừng vì MB từ chối đăng nhập (${cfg.authBlock.code}): ${cfg.authBlock.message}` };
+  const account = await receivingAccount(db);
+  if (!account) return { ran: false, why: "noaccount", message: "Chưa có số tài khoản nhận (MBBANK_ACCOUNT_NO hoặc Gói & bảng giá)." };
+
+  const orders = await openOrders(db);
+  if (!orders.length && reason !== "admin") return { ran: false, why: "noorders", message: "Không có đơn nào đang chờ tiền." };
+
+  // khoá chung: mỗi lượt cách nhau ≥ 20 giây (quản trị bấm tay: 5 giây), không chạy chồng
+  const runRef = db.collection("payConfig").doc("mbbankRun");
+  const now = Date.now(), gap = reason === "admin" ? 5_000 : 20_000;
+  const got = await db.runTransaction(async (tx: any) => {
+    const s = await tx.get(runRef); const r = s.exists ? (s.data() || {}) : {};
+    if (Number(r.runningUntil || 0) > now || now - Number(r.lastStartAt || 0) < gap) return false;
+    tx.set(runRef, { runningUntil: now + 55_000, lastStartAt: now }, { merge: true });
+    return true;
+  });
+  if (!got) return { ran: false, why: "recent", message: "Vừa kiểm tra xong, thử lại sau ít giây." };
+
+  const res: PollResult = { ran: true, credits: 0, candidates: 0, approved: 0, unmatched: 0, others: 0, at: new Date().toISOString() };
+  try {
+    if (!client || clientUser !== env.username) {
+      const make = deps.makeClient || (async (u: string, p: string) => { const { MbClient } = await import("./client.js"); return new MbClient(u, p); });
+      client = await make(env.username, env.password); clientUser = env.username;
+    }
+    const txs = await client.history(account, vnDate(now - 86400_000), vnDate(now));
+    // chỉ xét giao dịch sau lúc bật (lần bật đầu không báo lại giao dịch cũ), tối đa 2 ngày
+    const cutoff = Math.max(cfg.enabledAt || 0, now - 2 * 86400_000) - 10 * 60_000;
+    const amounts = new Set(orders.map(o => o.amount).filter(a => a > 0));
+    for (const t of txs) {
+      if (!(t.creditAmount > 0) || !t.refNo) continue;
+      const when = parseMbDate(t.transactionDate) ?? parseMbDate(t.postDate);
+      if (when !== null && when < cutoff) continue;
+      res.credits!++;
+      const hasCode = extractCodes("", t.description).length > 0;
+      if (!hasCode && !amounts.has(t.creditAmount)) { res.others!++; continue; } // giao dịch riêng của anh: không lưu, không báo
+      res.candidates!++;
+      const out = await processBankTx(db, "mbbank", { enabled: true, autoApprove: cfg.autoApprove, accountNumber: "" }, {
+        txId: t.refNo, amount: t.creditAmount, content: t.description, transferType: "in", accountNumber: t.accountNumber,
+        gateway: "MB Bank", referenceCode: t.refNo, transactionDate: t.transactionDate,
+      });
+      if (out.outcome === "approved") res.approved!++;
+      else if (out.outcome !== "duplicate" && (["unmatched", "already", "underpaid", "error"] as Outcome[]).includes(out.outcome as Outcome)) res.unmatched!++;
+    }
+    await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: true, lastReason: reason, lastError: "", errorStreak: 0,
+      lastCounts: { credits: res.credits, candidates: res.candidates, approved: res.approved, unmatched: res.unmatched, others: res.others } }, { merge: true });
+    return res;
+  } catch (e: any) {
+    const isAuth = e?.name === "MbAuthError";
+    const msg = String(e?.message || e).slice(0, 200);
+    client = null; // phiên hỏng: lần sau đăng nhập lại
+    const prev = await runRef.get().then((s: any) => s.data() || {}).catch(() => ({}));
+    const streak = Number(prev.errorStreak || 0) + 1;
+    await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: false, lastReason: reason, lastError: msg, errorStreak: streak }, { merge: true });
+    if (isAuth) {
+      await db.collection("payConfig").doc("mbbank").set({ authBlock: { at: new Date().toISOString(), code: String(e.code || ""), message: msg } }, { merge: true });
+      await notify(db, "payment",
+        `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(String(e.code || ""))}): ${tgEsc(msg)}\n` +
+        `Đã tạm dừng tự đọc giao dịch để tránh MB khoá tài khoản. Đơn vẫn duyệt tay như cũ.\n` +
+        `Kiểm tra MBBANK_USERNAME / MBBANK_PASSWORD trên Vercel, rồi bấm <b>Thử lại</b> ở Quản trị → Ngân hàng tự động.`,
+        [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
+    } else if (streak === 3 || (streak > 3 && streak % 50 === 0)) {
+      await notify(db, "payment", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
+        [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
+    }
+    return { ran: true, why: "error", message: isAuth ? `MB từ chối đăng nhập: ${msg}. Đã tạm dừng.` : msg, at: new Date().toISOString() };
+  }
+}
+
+/** Bật/tắt (ghi enabledAt lúc bật để không đối soát lại giao dịch cũ) */
+export async function saveMbConfig(db: any, patch: { enabled: boolean; autoApprove: boolean }, by: string) {
+  const cur = await loadMbConfig(db);
+  const data: any = { enabled: patch.enabled, autoApprove: patch.autoApprove, updatedAt: new Date().toISOString(), updatedBy: by };
+  if (patch.enabled && !cur.enabled) data.enabledAt = Date.now();
+  await db.collection("payConfig").doc("mbbank").set(data, { merge: true });
+}
+export async function clearMbBlock(db: any, by: string) {
+  await db.collection("payConfig").doc("mbbank").set({ authBlock: FieldValue.delete(), updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+  await db.collection("payConfig").doc("mbbankRun").set({ errorStreak: 0 }, { merge: true });
+}
+
+/** Trạng thái hiển thị ở Quản trị (không có mật khẩu, chỉ 4 số cuối tài khoản) */
+export async function mbAdminState(db: any) {
+  const cfg = await loadMbConfig(db);
+  const env = mbEnv();
+  const account = await receivingAccount(db);
+  const run = await db.collection("payConfig").doc("mbbankRun").get().then((s: any) => s.data() || {}).catch(() => ({}));
+  return {
+    enabled: cfg.enabled, autoApprove: cfg.autoApprove, updatedAt: cfg.updatedAt, updatedBy: cfg.updatedBy, authBlock: cfg.authBlock,
+    hasUsername: !!env.username, hasPassword: !!env.password, accountTail: account ? account.slice(-4) : "", accountFromEnv: !!env.accountNo,
+    hasCronSecret: !!process.env.BANK_CRON_SECRET, cronUrl: `${APP_URL}/api/bank?cron=1`,
+    lastRunAt: run.lastRunAt ? new Date(Number(run.lastRunAt)).toISOString() : null, lastOk: run.lastOk !== false && !!run.lastRunAt,
+    lastError: String(run.lastError || ""), lastReason: String(run.lastReason || ""), lastCounts: run.lastCounts || null,
+  };
+}
+
+export const mbAmountLabel = vnd;

@@ -54,6 +54,8 @@ async function start() {
   app.post("/api/ai/gemini", aiGeminiHandler);
   app.get("/api/ai/status", aiStatusHandler);
   // v12.7: các route quản trị còn lại (nâng hạng, Telegram, thanh toán tự động) dùng chung bộ định tuyến như trên Vercel
+  // v18: Ngân hàng tự động (MB Bank) — nạp khi cần, vì kéo theo bộ đọc captcha WebAssembly
+  app.all("/api/bank", async (req, res) => (await import("./api/bank")).default(req, res));
   app.all("/api/admin/:action", adminActionHandler); // bộ định tuyến tự đọc tên route từ URL
   app.get("/api/site", siteHandler);
   app.post("/api/site", siteHandler);

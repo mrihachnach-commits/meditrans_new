@@ -14,7 +14,7 @@ import { TrialRequestsManager } from './admin/TrialRequestsManager';
 import { SupportKeysManager } from './admin/SupportKeysManager';
 import { TelegramManager } from './admin/TelegramManager';
 import { AdminLogViewer } from './admin/AdminLogViewer';
-import { PaymentAutoManager } from './admin/PaymentAutoManager';
+import { BankAutoManager, type BankTab } from './admin/BankAutoManager';
 import { SeoManager } from './admin/SeoManager';
 import { TranslationStatsManager } from './admin/TranslationStatsManager';
 import { PageReportsManager } from './admin/PageReportsManager';
@@ -26,7 +26,7 @@ import { RevenueManager } from './admin/RevenueManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, Send, ScrollText, Zap, Search, BarChart3, Flag, KeyRound, LineChart, ChevronDown, Inbox } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, Send, ScrollText, Landmark, Search, BarChart3, Flag, KeyRound, LineChart, ChevronDown, Inbox } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -120,7 +120,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'stats', section: 'people', label: 'Thống kê dịch', hint: 'Số trang theo loại, người dùng, lỗi', icon: BarChart3, show: can('stats') },
     { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
-    { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
+    { id: 'payments', section: 'revenue', label: 'Ngân hàng tự động', hint: 'MB Bank, SePay: tiền về là tự nâng cấp', icon: Landmark, show: isPrimaryAdmin },
     { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, mã khuyến mại, thông báo', icon: Megaphone, show: can('settings') },
     { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: can('site') },
     { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: can('seo') },
@@ -150,6 +150,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     system: [
       { id: 'health', label: 'Kiểm tra', show: can('system') },
       { id: 'danger', label: 'Xoá nhật ký & đặt lại', show: isPrimaryAdmin },
+    ],
+    payments: [
+      { id: 'overview', label: 'Tổng quan', show: isPrimaryAdmin },
+      { id: 'mbbank', label: 'MB Bank', show: isPrimaryAdmin },
+      { id: 'sepay', label: 'SePay', show: isPrimaryAdmin },
     ],
     logs: [
       { id: 'admin', label: 'Quản trị', show: can('logs') },
@@ -276,7 +281,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {current === 'stats' && isFull && <TranslationStatsManager showToast={showToast} level1Limits={appSettings?.level1Limits} />}
             {current === 'logs' && sub === 'admin' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}
             {current === 'seo' && <SeoManager showToast={showToast} getIdToken={getIdToken} staffLevel={staffLevel} />}
-            {current === 'payments' && isPrimaryAdmin && <PaymentAutoManager showToast={showToast} getIdToken={getIdToken} />}
+            {current === 'payments' && isPrimaryAdmin && <BankAutoManager showToast={showToast} getIdToken={getIdToken} tab={(sub || 'overview') as BankTab} onTab={setSub} />}
             {current === 'notify' && isPrimaryAdmin && <TelegramManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'assistant' && isPrimaryAdmin && (
               <AssistantManager currentUserEmail={currentUserEmail} showToast={showToast} />

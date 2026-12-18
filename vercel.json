@@ -27,6 +27,10 @@
     "api/assistant.ts": {
       "maxDuration": 60,
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/bank.ts": {
+      "maxDuration": 60,
+      "includeFiles": "{firebase-applet-config.json,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs,node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm,node_modules/onnxruntime-web/dist/ort.node.min.mjs}"
     }
   },
   "headers": [

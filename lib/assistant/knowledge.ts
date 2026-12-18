@@ -110,7 +110,9 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
 - Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
   mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Tôi đã chuyển khoản** (một lần là gửi; "+ Thêm ghi chú" nếu cần). Người dùng nhận ngay thông báo "Đã gửi yêu cầu,
-  đang chờ duyệt" ở biểu tượng chuông; khi quản trị viên kích hoạt (thường trong ngày) chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
+  đang chờ duyệt" ở biểu tượng chuông. Khi Quản trị bật Ngân hàng tự động, cửa sổ hiện "MedTran đang tự kiểm tra tiền về": tiền về đủ và đúng mã là
+  tự kích hoạt, thường sau vài chục giây (có thể đóng cửa sổ trong lúc chờ). Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn.
+  Không tự kích hoạt được thì quản trị viên kích hoạt (thường trong ngày). Xong thì chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
 - Mã khuyến mại: trong cửa sổ Nâng cấp có ô **Mã khuyến mại** dưới danh sách gói, nhập mã rồi bấm **Áp dụng**. Mã giảm giá giảm % cho
   các gói ghi trong mã (giá, số tiền và mã QR đổi ngay; không cộng dồn với khuyến mãi ra mắt, lấy mức cao hơn). Mã nhận quà cấp ngay

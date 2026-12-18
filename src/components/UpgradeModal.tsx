@@ -217,6 +217,36 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const memo = code;
   const qrUrl = code ? buildBankQrUrl(settings.bankTransfer, { amount, addInfo: code }) : '';
 
+  // v18: Ngân hàng tự động — sau khi báo chuyển khoản, nhờ máy chủ đọc giao dịch MB khoảng 15 giây một lần trong 10 phút.
+  // Máy chủ tắt MB Bank → trả active=false, dừng ngay (vẫn chờ quản trị duyệt như cũ).
+  const [watchId, setWatchId] = useState('');
+  const [autoBank, setAutoBank] = useState<'idle' | 'checking' | 'approved'>('idle');
+  React.useEffect(() => {
+    if (!watchId) return;
+    let alive = true, tries = 0, timer: any = null;
+    const tick = async () => {
+      if (!alive) return;
+      tries++;
+      try {
+        const t = await auth.currentUser?.getIdToken();
+        if (!t) return;
+        const r = await fetch('/api/bank', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ op: 'check', id: watchId }) });
+        const j = await r.json().catch(() => ({}));
+        if (!alive) return;
+        if (r.ok && j.status === 'approved') { setAutoBank('approved'); void loadLastReq(); return; }
+        if (r.ok && (!j.active || !['pending', 'awaiting'].includes(String(j.status)))) { setAutoBank('idle'); return; }
+        if (r.ok) setAutoBank('checking');
+      } catch { /* mạng chập chờn: thử lại lượt sau */ }
+      if (alive && tries < 40) timer = setTimeout(tick, 15_000); else if (alive) setAutoBank('idle');
+    };
+    void tick();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [watchId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // mở lại cửa sổ khi đơn chuyển khoản còn chờ (báo trong 1 giờ qua) → tiếp tục tự kiểm tra
+  React.useEffect(() => {
+    if (!watchId && lastReq?.status === 'pending' && lastReq?.code && (lastReq.updatedAt?.toMillis?.() || 0) > Date.now() - 3600_000) setWatchId(String(lastReq.id));
+  }, [lastReq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const sendReport = async () => {
     setReportBusy(true); setReportErr('');
     try {
@@ -229,6 +259,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
       setReportNote(''); setNoteOpen(false); setJustSent(true);
+      if (!demo && hasBank && j.id) setWatchId(String(j.id)); // v18: tự kiểm tra tiền về (Ngân hàng tự động)
       await loadLastReq();
     } catch (e: any) { setReportErr(e?.message || 'Chưa gửi được.'); }
     finally { setReportBusy(false); }
@@ -242,10 +273,17 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const actionLabel = demo || !hasBank ? requestWord : 'Tôi đã chuyển khoản';
   const requestStatusAndForm = (
     <div className="space-y-2">
-      {justSent ? (
+      {autoBank === 'approved' && lastReq?.status === 'approved' ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900" role="status">
           <div className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span><b>Đã gửi.</b> Quản trị viên nhận thông báo ngay và kích hoạt, thường trong ngày. Khi xong, MedTran báo cho bạn ở biểu tượng chuông và Level mới tự áp dụng.</span></div>
+            <span><b>Đã nhận tiền và kích hoạt tự động.</b> {lastReq.pkg === 'keysupport' ? <>Key hiện trong Kho API Key với tên <b>Key hỗ trợ</b>.</> : <><b>{PKG_NAME[lastReq.pkg]}, {PERIOD_NAME[lastReq.period]}</b> áp dụng ngay; nếu chưa thấy, tải lại trang.</>}</span></div>
+        </div>
+      ) : justSent ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900" role="status">
+          <div className="flex items-start gap-2">{autoBank === 'checking' ? <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" /> : <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
+            {autoBank === 'checking'
+              ? <span><b>Đã gửi. MedTran đang tự kiểm tra tiền về</b>, thường xong sau vài chục giây. Bạn có thể đóng cửa sổ này; khi xong, MedTran báo ở biểu tượng chuông và Level mới tự áp dụng. Nếu chưa tự kích hoạt, quản trị viên sẽ kích hoạt trong ngày.</span>
+              : <span><b>Đã gửi.</b> Quản trị viên nhận thông báo ngay và kích hoạt, thường trong ngày. Khi xong, MedTran báo cho bạn ở biểu tượng chuông và Level mới tự áp dụng.</span>}</div>
         </div>
       ) : lastReq && (lastReq.status === 'pending' || (lastReq.updatedAt?.toMillis?.() || 0) > Date.now() - 14 * 86400_000) && (
         <div className={`rounded-xl border p-3 text-xs leading-relaxed ${lastReq.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-900' : lastReq.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700'}`} role="status">

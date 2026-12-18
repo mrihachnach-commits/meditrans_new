@@ -1,7 +1,7 @@
 {
   "name": "medtran",
   "private": true,
-  "version": "17.0.0",
+  "version": "18.0.0",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -36,10 +36,13 @@
     "firebase": "^13.5.0",
     "firebase-admin": "^13.10.0",
     "html-to-image": "^1.11.13",
+    "jpeg-js": "^0.4.4",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "onnxruntime-web": "^1.22.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^3.11.174",
+    "pngjs": "^7.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
@@ -56,6 +59,7 @@
     "@types/file-saver": "^2.0.7",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.14.0",
+    "@types/pngjs": "^6.0.5",
     "@types/sanitize-html": "^2.16.2",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.1",

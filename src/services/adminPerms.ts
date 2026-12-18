@@ -32,7 +32,7 @@ export const blockRefusal = (t: { role?: string } | undefined, isPrimary: boolea
 export const PERM_LABEL: Record<string, string> = Object.fromEntries(PERMS.map(p => [p.id, p.label]));
 /** Việc chỉ quản trị viên chính (Level 6) làm được — không giao cho nhóm */
 export const PRIMARY_ONLY = [
-  'Tạo / sửa / xoá nhóm quản trị và gán nhóm', 'Cấp / thu hồi quyền Quản trị (Level 5)', 'Thanh toán tự động (SePay)',
+  'Tạo / sửa / xoá nhóm quản trị và gán nhóm', 'Cấp / thu hồi quyền Quản trị (Level 5)', 'Ngân hàng tự động (MB Bank, SePay)',
   'Đổi tài khoản nhận tiền (ngân hàng, số tài khoản, mã QR)', 'Cấu hình Trợ lý MedTran', 'Thông báo Telegram', 'Đặt lại toàn bộ hệ thống',
 ];
 export const FULL_ROLE_ID = '';
