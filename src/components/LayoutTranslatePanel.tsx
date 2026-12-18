@@ -403,7 +403,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     // hết hạn mức theo ngày hoặc thử 5 lượt liền vẫn 429 → dừng hẳn, giữ các trang đã dịch.
     let quotaStreak = 0;
     let pauseUntil = 0;
-    let quotaStop: '' | 'daily' | 'streak' = '';
+    let quotaStop: '' | 'daily' | 'streak' | 'trial' = '';
     const QUOTA_WAITS = [15, 30, 60, 60, 60]; // giây
     const sleep = (ms: number) => new Promise<void>(res => {
       const t = setTimeout(res, ms);
@@ -452,6 +452,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           quotaStreak = 0;
         } catch (err: any) {
           const em = String(err?.message || err || '');
+          // v12.22: hết lượt dịch thử → dừng cả lượt (cửa sổ hướng dẫn thêm key tự hiện)
+          if (/dùng hết .*dịch thử|chức năng dịch thử/i.test(em)) { queue.unshift(p); quotaStop = 'trial'; continue; }
           const isQuota = /429|quota|resource_exhausted|hết hạn mức|rate.?limit|too many requests/i.test(em);
           if (isQuota && !(controller.signal.aborted || /aborted/i.test(em))) {
             trackTranslation('layout', { ok: false, error: err, page: p, engine: viaProxy ? 'proxy' : `gemini-free x${concurrency}` });
@@ -488,7 +490,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     abortRef.current = null;
     onBulkStateChange?.({ running: false, done: finished, total: todo.length });
     if (fatal) showToast('Dừng dịch: không có API Key khả dụng hoặc tài khoản chưa đủ quyền.', 'error');
-    if (quotaStop) showToast(quotaStop === 'daily'
+    if ((quotaStop as string) === 'trial') showToast(`Đã dịch ${ok} trang. Hết lượt dịch thử — thêm key Gemini miễn phí của bạn để dịch tiếp.`, 'info');
+    else if (quotaStop) showToast(quotaStop === 'daily'
       ? `Đã dừng: key hết hạn mức trong ngày. Đã dịch ${ok} trang, ${queue.length} trang còn lại. Thêm key khác hoặc chờ sang ngày, rồi bấm "Dịch toàn bộ" để dịch tiếp (trang đã dịch được giữ lại).`
       : `Đã dừng: key vẫn hết hạn mức sau ${QUOTA_WAITS.length} lần chờ. Đã dịch ${ok} trang, ${queue.length} trang còn lại. Bấm "Dịch toàn bộ" sau ít phút để dịch tiếp (trang đã dịch được giữ lại).`, 'error');
     if (quotaStop) { /* đã báo ở trên */ }

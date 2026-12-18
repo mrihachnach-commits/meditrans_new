@@ -289,6 +289,40 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
         </div>
       </section>
 
+      {/* v12.22: Dịch thử miễn phí */}
+      <section className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl"><Sliders className="w-4 h-4" /></div>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Dịch thử miễn phí cho tài khoản chưa có key</h3>
+              <p className="text-xs text-slate-500 leading-relaxed max-w-xl">
+                Tài khoản chưa có key riêng và chưa được chia sẻ key hệ thống được dịch thử bằng các <b>key Google Gemini đang bật</b> trong Kho key hệ thống.
+                Đếm theo trang, tính một lần cho mỗi tài khoản. Hết lượt, người dùng được nhắc tự thêm key Gemini miễn phí.
+              </p>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer self-start">
+            <input type="checkbox" checked={draft.trial.enabled}
+              onChange={(e) => setDraft((prev) => ({ ...prev, trial: { ...prev.trial, enabled: e.target.checked } }))}
+              className="w-4 h-4 accent-emerald-600" />
+            Bật dịch thử
+          </label>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-1.5">
+            <label htmlFor="trial-pages" className="text-[11px] font-semibold text-slate-600 block">Số trang dịch thử / tài khoản</label>
+            <input id="trial-pages" type="number" min={0} max={100} value={draft.trial.pages} disabled={!draft.trial.enabled}
+              onChange={(e) => setDraft((prev) => ({ ...prev, trial: { ...prev.trial, pages: Math.min(100, Math.max(0, Math.floor(Number(e.target.value) || 0))) } }))}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50" />
+            <p className="text-[10px] text-slate-400">Mặc định: 5 trang · tối đa 100</p>
+          </div>
+          <p className="sm:col-span-2 text-[11px] text-slate-500 leading-relaxed self-center">
+            Tăng số trang thì tài khoản đã dùng hết được thêm phần chênh lệch. Key Gemini gói miễn phí bị giới hạn theo project (khoảng 500 lượt/ngày với Flash-Lite) và Google có thể dùng nội dung để cải thiện sản phẩm — nên dùng key có bật thanh toán (Tier 1, đặt trần chi tiêu) cho dịch thử.
+          </p>
+        </div>
+      </section>
+
       {/* Level 1 Limits Section */}
       <section className="bg-slate-50/80 border border-slate-200 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

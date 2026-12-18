@@ -3,6 +3,7 @@ import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/fireba
 import { accessibleKeys } from "../../lib/systemKeys/access.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { isPrimaryAdminToken } from "../_utils.js";
+import { trialConfigFrom, trialKeys, hasOwnKey, readTrialUsage } from "../../lib/trial/trial.js";
 
 /**
  * Trạng thái kho key hệ thống (Đa nhà cung cấp: ShopAIKey, OpenRouter, Coarena...) cho người dùng đã đăng nhập.
@@ -35,7 +36,18 @@ export default async function handler(req: any, res: any) {
     const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
     const { mine, pool } = accessibleKeys(docs, decoded.uid, level);
     // v12.20: chỉ báo "có / không" — người dùng không biết mình được chia sẻ bao nhiêu key
-    return res.status(200).json({ available: mine.length + pool.length > 0, ...(level >= 5 ? { activeCount: mine.length + pool.length } : {}) });
+    const available = mine.length + pool.length > 0;
+    // v12.22: dịch thử — chỉ báo số trang còn lại, không báo số key
+    let trial: { left: number; total: number } | undefined;
+    if (!available) {
+      const cfgSnap = await db.collection("appConfig").doc("settings").get().catch(() => null);
+      const cfg = trialConfigFrom(cfgSnap?.data?.());
+      if (cfg.enabled && cfg.pages > 0 && trialKeys(docs).length && !(await hasOwnKey(db, decoded.uid))) {
+        const u = await readTrialUsage(db, decoded.uid);
+        trial = { left: Math.max(0, cfg.pages - u.pages.length), total: cfg.pages };
+      }
+    }
+    return res.status(200).json({ available, ...(trial ? { trial } : {}), ...(level >= 5 ? { activeCount: mine.length + pool.length } : {}) });
   } catch (e: any) {
     console.error("[api/ai/status] Error:", e?.message);
     return res.status(500).json({ error: "Không đọc được kho key hệ thống." });

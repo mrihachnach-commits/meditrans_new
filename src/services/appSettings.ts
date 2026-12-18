@@ -73,8 +73,16 @@ export interface Announcement {
   updatedAt: string;
 }
 
+/** v12.22: dịch thử miễn phí bằng key Gemini của hệ thống (tài khoản chưa có key) */
+export interface TrialConfig {
+  enabled: boolean;
+  /** số trang dịch thử mỗi tài khoản (tính một lần) */
+  pages: number;
+}
+
 export interface AppSettingsConfig {
   level1Limits: Level1LimitsConfig;
+  trial: TrialConfig;
   pricing: AppPricingConfig;
   bankTransfer: BankTransferConfig;
   launch: LaunchConfig;
@@ -110,6 +118,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
     maxThreads: 3,
     cloudSavePages: 5,
   },
+  trial: { enabled: true, pages: 5 },
   pricing: {
     level2: { m1: 29000, m3: 79000, y1: 269000 },
     level3: { m1: 59000, m3: 159000, y1: 529000 },
@@ -310,6 +319,10 @@ export function normalizeAppSettings(raw: any): AppSettingsConfig {
       dailySummaryPages: clampInt(l1.dailySummaryPages, 1, 100000, dL1.dailySummaryPages),
       maxThreads: clampInt(l1.maxThreads, 1, 32, dL1.maxThreads),
       cloudSavePages: clampInt(l1.cloudSavePages, 0, 1000, dL1.cloudSavePages),
+    },
+    trial: {
+      enabled: raw?.trial?.enabled !== false,
+      pages: clampInt(raw?.trial?.pages, 0, 100, DEFAULT_APP_SETTINGS.trial.pages),
     },
     pricing: {
       level2: normTier(pr.level2, dPr.level2),

@@ -18,6 +18,8 @@ import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, clearGoogleOAuthToken, connectGoogleDrive, clearCachedMedTranFolderId, DriveFileMetadata, hasDriveAccess } from './services/googleDriveService';
 import { KeyGuideModal } from './components/KeyGuideModal';
+import { TrialIntroModal, TrialEndedModal } from './components/TrialModals';
+import { setActiveDocKey } from './services/aiTelemetry';
 import { DriveConsentModal, type DriveConsentReason } from './components/DriveConsentModal';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
@@ -280,7 +282,13 @@ function formatErrorMessage(error: any): string {
   }
   
   const message = error.message || String(error);
-  
+
+  // v12.22: hết lượt dịch thử / dịch thử chỉ dùng cho trang tài liệu — giữ nguyên lời nhắn của máy chủ
+  if (/dịch thử/i.test(message)) {
+    const m = message.match(/(Bạn đã dùng hết[^"}]*|Chức năng dịch thử[^"}]*|Dịch thử chỉ dùng[^"}]*)/);
+    return m ? m[1].trim() : 'Bạn đã dùng hết lượt dịch thử. Hãy thêm key Gemini miễn phí của bạn để dịch tiếp.';
+  }
+
   if (message.includes('403') || message.toLowerCase().includes('permission_denied') || message.toLowerCase().includes('denied access')) {
     return 'Lỗi 403: API Key bị nhà cung cấp AI từ chối (key sai, bị khoá hoặc hết hạn). Vui lòng kiểm tra lại Key trong Kho API Key.';
   }
@@ -1879,7 +1887,7 @@ export default function App() {
     window.addEventListener(PENDING_DELETES_EVENT, sync);
     return () => window.removeEventListener(PENDING_DELETES_EVENT, sync);
   }, []);
-  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number }>({ state: 'unknown' });
+  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number; trial?: { left: number; total: number } }>({ state: 'unknown' });
   useEffect(() => {
     if (!user) {
       setSystemPool({ state: 'unknown' });
@@ -1893,7 +1901,10 @@ export default function App() {
         const r = await fetch('/api/ai/status', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
         if (!r.ok) return;
         const j = await r.json();
-        if (alive && typeof j?.available === 'boolean') setSystemPool({ state: j.available ? 'on' : 'off', activeCount: Number(j.activeCount) || 0 });
+        if (alive && typeof j?.available === 'boolean') setSystemPool({
+          state: j.available ? 'on' : 'off', activeCount: Number(j.activeCount) || 0,
+          ...(j?.trial && Number(j.trial.total) > 0 ? { trial: { left: Math.max(0, Number(j.trial.left) || 0), total: Number(j.trial.total) } } : {}),
+        });
       } catch { /* mạng lỗi → giữ trạng thái cũ */ }
     };
     check();
@@ -1904,11 +1915,52 @@ export default function App() {
     return () => { alive = false; clearInterval(t); window.removeEventListener('focus', onFocus); window.removeEventListener('meditrans:system-pool-changed', onFocus); };
   }, [user, effectiveUserLevel]);
 
+  // v12.22: dịch thử miễn phí — chưa có key riêng, chưa được chia sẻ key hệ thống, còn trang dịch thử
+  const hasOwnKeyValue = ownedKeys.some(k => !pendingKeyDeletes.has(k.id) && (k.value || '').trim());
+  const trialActive = systemPool.state === 'off' && !!systemPool.trial && systemPool.trial.left > 0 && !hasOwnKeyValue;
+  const trialEligible = systemPool.state === 'off' && !!systemPool.trial && !hasOwnKeyValue;
+  const [trialIntro, setTrialIntro] = useState(false);
+  const [trialEnded, setTrialEnded] = useState(false);
+  const openAddKeyForm = useCallback(() => { setShowApiSettings(true); setIsAddingKey(true); }, []);
+  useEffect(() => {
+    const onLeft = (e: Event) => {
+      const left = Number((e as CustomEvent).detail);
+      if (Number.isFinite(left)) setSystemPool(p => (p.trial ? { ...p, trial: { ...p.trial, left: Math.max(0, left) } } : p));
+    };
+    const onUsed = () => {
+      setSystemPool(p => (p.trial ? { ...p, trial: { ...p.trial, left: 0 } } : p));
+      setTrialEnded(true);
+    };
+    window.addEventListener('mt-trial-left', onLeft);
+    window.addEventListener('mt-trial-used', onUsed);
+    return () => { window.removeEventListener('mt-trial-left', onLeft); window.removeEventListener('mt-trial-used', onUsed); };
+  }, []);
+  useEffect(() => {
+    if (!user?.uid || !trialActive) return;
+    const k = `mt_trial_intro_${user.uid}`;
+    try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch { /* */ }
+    setTrialIntro(true);
+  }, [user?.uid, trialActive]);
+  useEffect(() => { setActiveDocKey((pdfDoc as any)?.fingerprints?.[0] || (pdfDoc as any)?.fingerprint || ''); }, [pdfDoc]);
+
   const userKeys = useMemo(() => {
     // v12.21.4: kho chỉ hiện key CỦA MÌNH; key hệ thống chỉ hiện khi đang được chia sẻ / dùng được
     const combined = ownedKeys.filter(k => !pendingKeyDeletes.has(k.id));
 
-    sharedSystemPoolRef.current = systemPool.state === 'on' && !sysKeyUserOff;
+    sharedSystemPoolRef.current = (systemPool.state === 'on' || trialActive) && !sysKeyUserOff;
+    if (trialActive && systemPool.trial && !combined.find(k => k.id === 'system_proxy')) {
+      combined.push({
+        id: 'system_proxy',
+        name: `Dịch thử miễn phí (còn ${systemPool.trial.left}/${systemPool.trial.total} trang)`,
+        value: 'system_proxy',
+        engine: 'shopaikey',
+        ownerId: 'system',
+        status: 'active',
+        isSystem: true,
+        trial: true,
+        disabled: sysKeyUserOff,
+      });
+    }
     if (systemPool.state === 'on' && !combined.find(k => k.id === 'system_proxy')) {
       combined.push({
         id: 'system_proxy',
@@ -1932,7 +1984,7 @@ export default function App() {
     }
 
     return combined;
-  }, [ownedKeys, effectiveUserLevel, systemPool, pendingKeyDeletes, sysKeyUserOff]);
+  }, [ownedKeys, effectiveUserLevel, systemPool, pendingKeyDeletes, sysKeyUserOff, trialActive]);
 
   // Ghi nhận loại từng key (Google Gemini Free / Proxy Engine) theo kho key
   useEffect(() => {
@@ -8430,6 +8482,23 @@ export default function App() {
                         </motion.div>
                       )}
 
+                      {trialEligible && systemPool.trial && !isAddingKey && (
+                        // v12.22: đang dùng / đã dùng hết lượt dịch thử
+                        <div className="mb-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
+                          <p className="text-sm font-semibold text-emerald-900">
+                            {systemPool.trial.left > 0
+                              ? <>Bạn đang dịch thử miễn phí: còn <span className="tabular-nums">{systemPool.trial.left}/{systemPool.trial.total}</span> trang</>
+                              : <>Bạn đã dùng hết {systemPool.trial.total} trang dịch thử</>}
+                          </p>
+                          <p className="text-[12px] text-emerald-900/90 leading-relaxed">
+                            Thêm key Gemini miễn phí của bạn để dịch mỗi ngày {appSettings.level1Limits.dailyNormalPages} trang thường, {appSettings.level1Limits.dailyLayoutPages} trang giữ định dạng, {appSettings.level1Limits.dailySummaryPages} trang tóm tắt.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => setShowKeyGuide(true)} className="h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"><Info className="w-3.5 h-3.5" />Xem hướng dẫn có ảnh</button>
+                            <button type="button" onClick={() => setIsAddingKey(true)} className="h-9 px-3 rounded-xl border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold hover:bg-emerald-50">Tôi đã có key</button>
+                          </div>
+                        </div>
+                      )}
                       <div className="max-h-[300px] overflow-y-auto pr-2 space-y-2 no-scrollbar">
                         {userKeys.length === 0 ? (
                           effectiveUserLevel < 4 ? (
@@ -8541,7 +8610,7 @@ export default function App() {
                                     )}
                                   </div>
                                   <p className="text-[10px] text-slate-400 font-mono truncate max-w-[200px]">
-                                    {key.isSystem ? 'Key do quản trị viên quản lý trên máy chủ (không hiển thị)' : maskKey(key.value)}
+                                    {(key as any).trial ? 'Dùng key của MedTran, chỉ để dịch trang tài liệu' : key.isSystem ? 'Key do quản trị viên quản lý trên máy chủ (không hiển thị)' : maskKey(key.value)}
                                   </p>
                                 </div>
 
@@ -8576,7 +8645,7 @@ export default function App() {
                                       <span className={cn('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', key.disabled ? 'translate-x-0.5' : 'translate-x-[18px]')} />
                                     </button>
                                   )}
-                                  <button
+                                  {!(key as any).trial && <button
                                     type="button"
                                     onClick={() => handleTestKey(key.id, key.value)}
                                     disabled={testingKeyId === key.id}
@@ -8589,7 +8658,7 @@ export default function App() {
                                       <Play className="w-3 h-3 text-sky-600" />
                                     )}
                                     <span>Dịch thử</span>
-                                  </button>
+                                  </button>}
 
                                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                     {key.ownerId === user.uid && (
@@ -9253,7 +9322,17 @@ export default function App() {
 
       {/* Admin Panel Modal */}
       {showKeyGuide && (
-        <KeyGuideModal level={effectiveUserLevel} onClose={() => setShowKeyGuide(false)} onAddKey={() => setIsAddingKey(true)} />
+        <KeyGuideModal level={effectiveUserLevel} onClose={() => setShowKeyGuide(false)} onAddKey={openAddKeyForm} />
+      )}
+      {trialIntro && systemPool.trial && (
+        <TrialIntroModal total={systemPool.trial.total} left={systemPool.trial.left}
+          limits={{ normal: appSettings.level1Limits.dailyNormalPages, layout: appSettings.level1Limits.dailyLayoutPages, summary: appSettings.level1Limits.dailySummaryPages }}
+          onTry={() => setTrialIntro(false)} onGuide={() => { setTrialIntro(false); setShowKeyGuide(true); }} />
+      )}
+      {trialEnded && !hasOwnKeyValue && (
+        <TrialEndedModal total={systemPool.trial?.total || 5}
+          limits={{ normal: appSettings.level1Limits.dailyNormalPages, layout: appSettings.level1Limits.dailyLayoutPages, summary: appSettings.level1Limits.dailySummaryPages }}
+          onClose={() => setTrialEnded(false)} onGuide={() => { setTrialEnded(false); setShowKeyGuide(true); }} onAddKey={() => { setTrialEnded(false); openAddKeyForm(); }} />
       )}
 
       {showAdminPanel && (

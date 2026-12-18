@@ -4,7 +4,7 @@ import { cleanLatex } from "../utils/textFormatting";
 import { auth } from "../firebase";
 import { glossaryPrompt, glossaryCompact, VI_MEDICAL_STYLE, VI_MEDICAL_STYLE_SHORT } from "./medicalGlossary";
 import { providerExtraHeaders, providerDisplayName, normalizeApiBaseUrl, detectProvider, AI_PROVIDERS } from "./providers";
-import { recordAiCall, pageOfSignal } from "./aiTelemetry";
+import { recordAiCall, pageOfSignal, pageScopedSignal, trialPageIdOfSignal } from "./aiTelemetry";
 
 /** Chờ có thể huỷ: bấm Dừng là thoát ngay, không phải đợi hết thời gian chờ thử lại (tới 8 giây). */
 function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
@@ -197,6 +197,24 @@ export const AUTO_MODELS: Record<string, Record<ProxyTask, string>> = {
 /** Model người dùng tự chọn → tên đúng với nhà cung cấp của key (cùng quy tắc với máy chủ api/_providers.ts). */
 /** v12.21.1: model Gemini máy chủ cho phép với key Google (api/ai/gemini.ts có cùng danh sách). */
 export const GEMINI_KEY_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+/** v12.22: mã trang gửi kèm lượt gọi key hệ thống (máy chủ đếm trang dịch thử) */
+function trialHeaders(isSystemProxy: boolean, signal?: AbortSignal): Record<string, string> {
+  if (!isSystemProxy) return {};
+  const id = trialPageIdOfSignal(signal);
+  return id ? { 'X-MT-Page': id } : {};
+}
+/** v12.22: báo số trang dịch thử còn lại / đã hết cho giao diện (sự kiện cửa sổ) */
+function noteTrialResponse(response: Response) {
+  if (typeof window === 'undefined') return;
+  const left = response.headers.get('X-MT-Trial-Left');
+  if (left != null && left !== '') window.dispatchEvent(new CustomEvent('mt-trial-left', { detail: Number(left) }));
+  if (response.status === 403) {
+    response.clone().json().then((j: any) => {
+      if (j?.reason === 'trial_used') window.dispatchEvent(new CustomEvent('mt-trial-used', { detail: String(j?.error || '') }));
+    }).catch(() => {});
+  }
+}
+
 export function modelForProviderClient(provider: string, model: string): string {
   const m = String(model || '').trim();
   const bare = m.split('/').pop() || m;
@@ -1066,7 +1084,8 @@ export class GeminiService implements TranslationService {
         headers: {
           "Content-Type": "application/json",
           "Authorization": authHeaderValue,
-          ...providerExtraHeaders(cleanBaseUrl)
+          ...providerExtraHeaders(cleanBaseUrl),
+          ...trialHeaders(isSystemProxy, signal)
         },
         body: JSON.stringify(body),
         signal
@@ -1075,7 +1094,7 @@ export class GeminiService implements TranslationService {
       if (!signal?.aborted) { proxyGate.onServerError(); rec('mang'); } // lỗi mạng / proxy cắt kết nối
       throw e;
     }
-    if (isSystemProxy) proxyGate.noteHeaders(response);
+    if (isSystemProxy) { proxyGate.noteHeaders(response); noteTrialResponse(response); }
 
     if (!response.ok) {
       const errText = await response.text();
@@ -1230,7 +1249,8 @@ export class GeminiService implements TranslationService {
           headers: {
             "Content-Type": "application/json",
             "Authorization": authHeaderValue,
-          ...providerExtraHeaders(cleanBaseUrl)
+          ...providerExtraHeaders(cleanBaseUrl),
+          ...trialHeaders(isSystemProxy, signal)
           },
           body: JSON.stringify(body),
           signal
@@ -1239,7 +1259,7 @@ export class GeminiService implements TranslationService {
         if (!signal?.aborted) { proxyGate.onServerError(); rec('mang'); } // lỗi mạng / proxy cắt kết nối
         throw e;
       }
-      if (isSystemProxy) proxyGate.noteHeaders(response);
+      if (isSystemProxy) { proxyGate.noteHeaders(response); noteTrialResponse(response); }
 
       if (!response.ok) {
         const errText = await response.text();
@@ -1436,7 +1456,13 @@ Example of the expected shape:
     return { systemInstruction, prompt: `Page ${pageNumber}. Translate the whole page.` };
   }
 
+  // v12.22: gắn số trang vào tín hiệu huỷ → lượt gọi key hệ thống mang mã trang (đếm trang dịch thử, thống kê theo trang)
   async *translateMedicalPageStream(options: TranslationOptions): AsyncGenerator<string> {
+    const sc = pageScopedSignal(options.signal, options.pageNumber);
+    try { yield* this.translateMedicalPageStreamInner({ ...options, signal: sc.signal }); } finally { sc.done(); }
+  }
+
+  private async *translateMedicalPageStreamInner(options: TranslationOptions): AsyncGenerator<string> {
     const { imageBuffer, pageNumber, signal, model } = options;
     const requestModel = model || this.modelName;
     
@@ -1586,6 +1612,11 @@ Example of the expected shape:
   }
 
   async translateMedicalPage(options: TranslationOptions): Promise<string> {
+    const sc = pageScopedSignal(options.signal, options.pageNumber);
+    try { return await this.translateMedicalPageInner({ ...options, signal: sc.signal }); } finally { sc.done(); }
+  }
+
+  private async translateMedicalPageInner(options: TranslationOptions): Promise<string> {
     const { imageBuffer, pageNumber, signal, model } = options;
     const requestModel = model || this.modelName;
     
@@ -1769,6 +1800,11 @@ Example of the expected shape:
    * Không gửi ảnh → nhanh hơn, ít token hơn, không lỗi đọc nhầm chữ.
    */
   async *translateMarkdownPageStream(markdown: string, pageNumber: number, signal?: AbortSignal, model?: string, contextTail?: string): AsyncGenerator<string> {
+    const sc = pageScopedSignal(signal, pageNumber);
+    try { yield* this.translateMarkdownPageStreamInner(markdown, pageNumber, sc.signal, model, contextTail); } finally { sc.done(); }
+  }
+
+  private async *translateMarkdownPageStreamInner(markdown: string, pageNumber: number, signal?: AbortSignal, model?: string, contextTail?: string): AsyncGenerator<string> {
     const requestModel = model || this.modelName;
     let systemInstruction = `You are an expert English→Vietnamese medical translator. The user sends one page of a medical document as Markdown extracted from the PDF text layer; its structure is already correct.
 Rules:

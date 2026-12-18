@@ -45,6 +45,18 @@ export function pageOfSignal(signal?: AbortSignal): number | undefined {
   return signal ? pageTags.get(signal) : undefined;
 }
 
+// v12.22: mã tài liệu đang mở (vân tay PDF) — cùng số trang tạo mã trang gửi kèm khi dịch thử bằng key hệ thống
+let activeDocKey = '';
+export function setActiveDocKey(fp: string | null | undefined) {
+  activeDocKey = String(fp || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+}
+/** "<mã tài liệu>:<số trang>" hoặc '' nếu lượt gọi không gắn với trang nào */
+export function trialPageIdOfSignal(signal?: AbortSignal): string {
+  const p = pageOfSignal(signal);
+  return p != null && p > 0 ? `${activeDocKey || 'doc'}:${Math.floor(p)}` : '';
+}
+
+
 export function recordAiCall(r: AiCallRecord) {
   records.push(r);
   if (records.length > MAX_RECORDS) records = records.slice(-MAX_RECORDS);

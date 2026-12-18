@@ -8,6 +8,7 @@ import { capsFor } from "../../src/services/levels.js";
 import { resolveSystemKeyBaseUrl, providerOfKey, modelForProvider, isOpenAIReasoningModel } from "../_providers.js";
 import { isPrimaryAdminToken } from "../_utils.js";
 import { isSafeBaseUrl } from "../_safeUrl.js";
+import { trialConfigFrom, trialKeys, cleanPageId, hasOwnKey, claimTrial, refundTrialPage, TRIAL_MODEL } from "../../lib/trial/trial.js";
 import { acquireQuota, releaseQuota, estimateTokens, isDenied, usageFromJson, usageOnAbort, AI_MAX_CONCURRENT } from "../_aiQuota.js";
 
 let roundRobinCounter = 0;
@@ -158,9 +159,22 @@ export default async function handler(req: any, res: any) {
     console.error("[api/ai/chat] Error fetching systemShopAiKeys:", redactKeys(e.message));
   }
   const access = accessibleKeys(allSysKeys, uid, effectiveLevel);
+  // v12.22: dịch thử — tài khoản chưa có key riêng, chưa được chia sẻ key hệ thống → dùng key Gemini của hệ thống, N trang/tài khoản
+  let trialPageId = "";
+  let trialMode = false;
+  let trialCfg = trialConfigFrom(null);
   if (!access.mine.length && !access.pool.length) {
-    if (allSysKeys.length === 0) return res.status(503).json({ error: "Hệ thống hiện chưa có API Key khả dụng." });
-    return res.status(403).json({ error: "Bạn chưa được chia sẻ key hệ thống. Liên hệ quản trị viên, hoặc dùng key của bạn trong Kho API Key." });
+    const tKeys = trialKeys(allSysKeys);
+    const pageHeader = cleanPageId(req.headers?.["x-mt-page"]);
+    try { trialCfg = trialConfigFrom((await adminDb.collection("appConfig").doc("settings").get()).data()); } catch { /* mặc định */ }
+    if (tKeys.length && trialCfg.enabled && !(await hasOwnKey(adminDb, uid))) {
+      trialMode = true;
+      trialPageId = pageHeader;
+      access.pool.push(...tKeys);
+    } else {
+      if (allSysKeys.length === 0) return res.status(503).json({ error: "Hệ thống hiện chưa có API Key khả dụng." });
+      return res.status(403).json({ error: "Bạn chưa được chia sẻ key hệ thống. Liên hệ quản trị viên, hoặc dùng key của bạn trong Kho API Key." });
+    }
   }
 
   // 3. Body size limit check (~4MB)
@@ -192,7 +206,7 @@ export default async function handler(req: any, res: any) {
 
   // Chấp nhận cả model dạng vendor/model của OpenRouter (vd. openai/gpt-4.1-mini): so khớp phần cuối sau dấu '/'
   const modelAllowed = typeof model === 'string' && (ALLOWED_MODELS.has(model) || ALLOWED_MODELS.has(model.split('/').pop() || ''));
-  const selectedModel = modelAllowed ? model : DEFAULT_MODEL;
+  const selectedModel = trialMode ? TRIAL_MODEL : modelAllowed ? model : DEFAULT_MODEL;
   if (model && !modelAllowed) {
     console.warn(`[api/ai/chat] Model "${model}" không nằm trong danh sách cho phép, dùng ${DEFAULT_MODEL}.`);
   }
@@ -213,8 +227,18 @@ export default async function handler(req: any, res: any) {
     ...(response_format?.type === 'json_object' ? { response_format: { type: 'json_object' } } : {})
   };
 
+  // v12.22: dịch thử luôn chạy Gemini Flash-Lite, "suy nghĩ" thấp nhất
+  if (trialMode) (requestPayload as any).reasoning_effort = 'minimal';
+
   // v10.4: xin hạn mức (nguyên tử qua Firestore): tần suất / số yêu cầu đồng thời / token trong ngày
   const est = estimateTokens(messages, cappedMaxTokens);
+  let trialNewPage = false;
+  if (trialMode) {
+    const t = await claimTrial(adminDb, uid, trialPageId, est.total, trialCfg);
+    if (t.ok === false) return res.status(t.status).json({ error: t.error, reason: t.reason });
+    trialNewPage = t.newPage;
+    res.setHeader?.("X-MT-Trial-Left", String(t.left));
+  }
   // Level 5–6 (Quản trị): không giới hạn tháng, nới tần suất. Số luồng theo cấp (levels.ts).
   const isAdmin = isPrimaryAdmin || effectiveLevel >= 5;
   const effectiveMaxConcurrent = Math.max(AI_MAX_CONCURRENT, capsFor(effectiveLevel).maxThreads);
@@ -233,6 +257,7 @@ export default async function handler(req: any, res: any) {
         : monthlyTokenLimitFor(userProfile, effectiveLevel),
   });
   if (isDenied(ticket)) {
+    if (trialMode && trialNewPage) await refundTrialPage(adminDb, uid, trialPageId);
     res.setHeader?.("Retry-After", String(ticket.retryAfter));
     return res.status(ticket.status).json({ error: ticket.error, reason: ticket.reason });
   }
@@ -247,7 +272,10 @@ export default async function handler(req: any, res: any) {
     await releaseQuota(adminDb, ticket, usage, est.input);
   };
   try {
-    return await forwardUpstream();
+    const out = await forwardUpstream();
+    // v12.22: trang dịch thử mới mà mọi key đều lỗi → trả lại lượt trang đó
+    if (trialMode && trialNewPage && (res.statusCode === 429 || res.statusCode >= 500)) await refundTrialPage(adminDb, uid, trialPageId);
+    return out;
   } finally {
     await releaseOnce();
   }
