@@ -234,7 +234,7 @@ export const RevenueManager: React.FC<Props> = ({ showToast, getIdToken }) => {
           {data.payIssues.length > 0 && (
             <section className="border border-rose-200 rounded-2xl overflow-hidden bg-white">
               <h4 className="text-sm font-semibold text-rose-800 px-4 pt-3 pb-1 inline-flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" />Tiền về cần xem tay ({data.payIssues.length}, tổng {vnd(data.payIssueTotal)})</h4>
-              <p className="text-[11px] text-slate-500 px-4 pb-2">Từ SePay trong kỳ. Người có quyền Yêu cầu nâng hạng xử lý ở mục đó.</p>
+              <p className="text-[11px] text-slate-500 px-4 pb-2">Từ SePay trong kỳ. Người có quyền duyệt xử lý ở mục Yêu cầu.</p>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs min-w-[560px]">
                   <thead className="bg-slate-50 text-slate-500"><tr><th className="text-left font-medium px-4 py-2">Lúc</th><th className="text-right font-medium px-3 py-2">Số tiền</th><th className="text-left font-medium px-3 py-2">Tình trạng</th><th className="text-left font-medium px-4 py-2">Email / ghi chú</th></tr></thead>

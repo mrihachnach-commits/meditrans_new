@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   UserProfile,
   getEffectiveUserLevel,
@@ -44,7 +45,7 @@ interface UserAccountsManagerProps {
   onDeleteUser: (uid: string, email: string, reason?: string) => Promise<void>;
   onChangePasswordDirect: (uid: string, email: string, newPass: string) => Promise<void>;
   onSendResetEmail: (email: string) => Promise<void>;
-  onCreateNewUser: (data: any) => Promise<void>;
+  onCreateNewUser: (data: any) => Promise<{ reopened?: boolean } | void>;
   onRefresh: () => void;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
   /** 5 = Quản trị, 6 = Quản trị viên chính */
@@ -247,7 +248,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
     }
     setIsCreatingUser(true);
     try {
-      await onCreateNewUser({
+      const out = await onCreateNewUser({
         email: newUserEmail,
         password: newUserPassword,
         displayName: newUserDisplayName,
@@ -255,7 +256,9 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
         level: newUserRole === 'admin' ? 5 : newUserLevel,
         cloudStorageEnabled: newUserRole === 'admin' ? true : newUserStorage,
       });
-      showToast('Đã tạo người dùng mới thành công', 'success');
+      showToast(out && out.reopened
+        ? `Email ${newUserEmail} từng bị xoá nên đã được bỏ chặn và mở lại với mật khẩu vừa nhập. Dữ liệu cũ không còn.`
+        : 'Đã tạo người dùng mới thành công', 'success');
       setNewUserEmail('');
       setNewUserPassword('');
       setNewUserDisplayName('');
@@ -591,33 +594,6 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                                 <Mail className="w-4 h-4" />
                               </button>
                             )
-                          ) : pendingPasswordUid === u.uid ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={newPasswordInput}
-                                onChange={(e) => setNewPasswordInput(e.target.value)}
-                                placeholder="Mật khẩu mới"
-                                className="px-2 py-1 bg-white border rounded-lg text-[10px] w-24 outline-none focus:ring-1 focus:ring-indigo-500"
-                                autoFocus
-                              />
-                              <button
-                                onClick={() => {
-                                  onChangePasswordDirect(u.uid, u.email, newPasswordInput);
-                                  setPendingPasswordUid(null);
-                                  setNewPasswordInput('');
-                                }}
-                                className="p-1 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setPendingPasswordUid(null)}
-                                className="p-1 bg-slate-100 text-slate-600 rounded-lg"
-                              >
-                                <ChevronLeft className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
                           ) : (
                             <>
                               <button
@@ -656,19 +632,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                             </button>
                           )}
 
-                          {!isFull || !canManage || !staffCan('delete') ? null : pendingDeleteUid === u.uid ? (
-                            // v14: xoá mềm, có lý do; tài khoản vào mục "Tài khoản đã xoá" và khôi phục được
-                            <span className="flex items-center gap-1 w-full sm:w-auto">
-                              <input autoFocus value={deleteReason} onChange={e => setDeleteReason(e.target.value)} maxLength={300}
-                                placeholder="Lý do xoá (không bắt buộc)" aria-label="Lý do xoá"
-                                className="h-8 min-w-0 flex-1 sm:w-48 px-2 rounded-lg border border-rose-200 text-xs" />
-                              <button
-                                onClick={() => { onDeleteUser(u.uid, u.email, deleteReason.trim()); setPendingDeleteUid(null); setDeleteReason(''); }}
-                                className="h-8 px-2.5 bg-rose-600 text-white text-xs font-semibold rounded-lg hover:bg-rose-700 shrink-0"
-                              >Xoá</button>
-                              <button onClick={() => { setPendingDeleteUid(null); setDeleteReason(''); }} className="h-8 px-2 text-xs text-slate-500 hover:bg-slate-100 rounded-lg shrink-0">Huỷ</button>
-                            </span>
-                          ) : (
+                          {!isFull || !canManage || !staffCan('delete') ? null : (
                             <button
                               onClick={() => { setPendingDeleteUid(u.uid); setDeleteReason(''); }}
                               className="p-2 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors"
@@ -686,6 +650,49 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
         )}
       </div>
 
+      {/* v14: xác nhận xoá trong hộp thoại riêng (trước đây ô lý do nằm trong hàng, đè lên cột Key và Vai trò) */}
+      {(() => {
+        const du = pendingDeleteUid ? allUsers.find(x => x.uid === pendingDeleteUid) : null;
+        if (!du) return null;
+        const close = () => { setPendingDeleteUid(null); setDeleteReason(''); };
+        return (
+          createPortal(<div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="del-user-title">
+            <div className="absolute inset-0 bg-slate-900/50" onClick={close} />
+            <form className="relative bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-3"
+              onSubmit={e => { e.preventDefault(); onDeleteUser(du.uid, du.email, deleteReason.trim()); close(); }}>
+              <h3 id="del-user-title" className="text-base font-semibold text-slate-900">Xoá tài khoản {du.email}?</h3>
+              <p className="text-sm text-slate-600">Tài khoản bị khoá đăng nhập và chuyển vào mục Tài khoản đã xoá. Level, key, tài liệu và lịch sử vẫn giữ nguyên, khôi phục được bất cứ lúc nào.</p>
+              <label className="block"><span className="text-xs text-slate-500">Lý do xoá (không bắt buộc)</span>
+                <input autoFocus value={deleteReason} onChange={e => setDeleteReason(e.target.value)} maxLength={300}
+                  placeholder="VD: tài khoản trùng, vi phạm điều khoản" className="mt-1 w-full h-10 px-3 rounded-lg border border-slate-200 text-sm" /></label>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={close} className="h-10 px-4 rounded-lg text-sm text-slate-600 hover:bg-slate-100">Huỷ</button>
+                <button type="submit" className="h-10 px-4 rounded-lg bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700">Xoá tài khoản</button>
+              </div>
+            </form>
+          </div>, document.body)
+        );
+      })()}
+      {(() => {
+        const pu = pendingPasswordUid ? allUsers.find(x => x.uid === pendingPasswordUid) : null;
+        if (!pu) return null;
+        const close = () => { setPendingPasswordUid(null); setNewPasswordInput(''); };
+        return createPortal(
+          <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="pw-user-title">
+            <div className="absolute inset-0 bg-slate-900/50" onClick={close} />
+            <form className="relative bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-3"
+              onSubmit={e => { e.preventDefault(); onChangePasswordDirect(pu.uid, pu.email, newPasswordInput); close(); }}>
+              <h3 id="pw-user-title" className="text-base font-semibold text-slate-900">Đặt mật khẩu mới cho {pu.email}</h3>
+              <label className="block"><span className="text-xs text-slate-500">Mật khẩu mới (ít nhất 6 ký tự)</span>
+                <input autoFocus type="text" value={newPasswordInput} onChange={e => setNewPasswordInput(e.target.value)} minLength={6}
+                  className="mt-1 w-full h-10 px-3 rounded-lg border border-slate-200 text-sm" /></label>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={close} className="h-10 px-4 rounded-lg text-sm text-slate-600 hover:bg-slate-100">Huỷ</button>
+                <button type="submit" disabled={newPasswordInput.length < 6} className="h-10 px-4 rounded-lg bg-indigo-600 disabled:opacity-50 text-white text-sm font-semibold hover:bg-indigo-700">Đổi mật khẩu</button>
+              </div>
+            </form>
+          </div>, document.body);
+      })()}
       {historyUser && <UserHistoryModal user={historyUser} onClose={() => setHistoryUser(null)} />}
       {/* User Keys Manager Modal */}
       {managedKeyUser && (

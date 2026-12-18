@@ -136,7 +136,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 [Bảo mật, quyền riêng tư]
 - Tài liệu, bản dịch, tóm tắt chỉ chủ tài khoản và người được chủ động chia sẻ xem được; quản trị viên chỉ truy cập khi cần hỗ trợ
   hoặc xử lý vi phạm. Key API chỉ hiện 4 ký tự cuối; key hệ thống không bao giờ gửi về trình duyệt. Tài khoản bị quản trị viên xoá thì
-  khoá đăng nhập nhưng dữ liệu vẫn giữ, quản trị viên khôi phục được (liên hệ qua trang Liên hệ); xoá vĩnh viễn mới mất hết dữ liệu.
+  khoá đăng nhập nhưng dữ liệu vẫn giữ, quản trị viên khôi phục được (liên hệ qua trang Liên hệ); xoá vĩnh viễn mới mất hết dữ liệu;
+  email bị xoá vĩnh viễn (hoặc xoá ở bản cũ) bị chặn đăng ký lại, quản trị viên bỏ chặn được nhưng dữ liệu cũ không lấy lại được.
   Chi tiết: /privacy.html, điều khoản: /terms.html.
 
 [Xử lý lỗi thường gặp]

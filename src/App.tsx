@@ -1959,7 +1959,7 @@ export default function App() {
   const trialEligible = systemPool.state === 'off' && !!systemPool.trial && !hasOwnKeyValue;
   const [trialIntro, setTrialIntro] = useState(false);
   const [trialEnded, setTrialEnded] = useState(false);
-  // v13: xin thêm trang dịch thử cho riêng tài khoản này (quản trị duyệt ở Quản trị → Xin thêm trang dịch thử)
+  // v13: xin thêm trang dịch thử cho riêng tài khoản này (quản trị duyệt ở Quản trị → Yêu cầu → Thêm trang dịch thử)
   const [showTrialRequest, setShowTrialRequest] = useState(false);
   const submitTrialRequest = useCallback(async (reason: string, note: string) => {
     const token = await auth.currentUser?.getIdToken();
@@ -3215,9 +3215,9 @@ export default function App() {
             handleFirestoreError(clientDbError, OperationType.CREATE, `users/${data.uid}`);
           }
         }
-        if (data.uid) void logUserHistory(data.uid, { type: 'create', summary: `Quản trị tạo tài khoản (${userData?.email || ''}, Level ${userData?.level ?? 1}${userData?.cloudStorageEnabled ? ', bật gói Lưu trữ' : ''})` });
+        if (data.uid) void logUserHistory(data.uid, { type: 'create', summary: `${data.reopened ? 'Quản trị mở lại tài khoản bị chặn' : 'Quản trị tạo tài khoản'} (${userData?.email || ''}, Level ${userData?.level ?? 1}${userData?.cloudStorageEnabled ? ', bật gói Lưu trữ' : ''})` });
         await fetchAllUsers();
-        return true;
+        return { reopened: !!data.reopened };
       } else {
         if (data.apiLink) setApiActivationLink(data.apiLink);
         throw new Error(data.details || data.error || "Không thể tạo người dùng");
@@ -9462,9 +9462,7 @@ export default function App() {
           onSendResetEmail={async (email) => {
             await sendAdminPasswordResetEmail(email);
           }}
-          onCreateNewUser={async (data) => {
-            await createNewUser(data);
-          }}
+          onCreateNewUser={(data) => createNewUser(data)}
           onRefresh={fetchAllUsers}
           showToast={showToast}
         />

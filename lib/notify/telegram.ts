@@ -5,7 +5,9 @@
  * - Cuộc trò chuyện nhận tin + bật/tắt từng loại: Firestore notifyConfig/main (chỉ máy chủ đọc/ghi; quy tắc chặn trình duyệt).
  * - Mọi lỗi gửi Telegram đều nuốt (không làm hỏng việc chính như đăng ký, gửi liên hệ…), chờ tối đa 5 giây.
  */
-export type NotifyEvent = "signup" | "upgrade" | "contact" | "feedback" | "daily" | "pagereport";
+// v14: tách nút riêng cho đơn Hỗ trợ lấy key, xin thêm trang dịch thử, tiền về SePay, kết quả duyệt; thêm kho key cấp, thu hồi key, tài khoản
+export type NotifyEvent = "signup" | "upgrade" | "contact" | "feedback" | "daily" | "pagereport"
+  | "keyorder" | "trial" | "payment" | "decision" | "keystock" | "keyrevoke" | "account";
 export interface NotifyConfig {
   chatId: string;
   chatTitle: string;
@@ -16,7 +18,10 @@ export interface NotifyConfig {
   approverIds: string[];
   webhook: boolean;
 }
-export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = { signup: true, upgrade: true, contact: true, feedback: true, daily: true, pagereport: true };
+export const DEFAULT_EVENTS: Record<NotifyEvent, boolean> = {
+  signup: true, upgrade: true, contact: true, feedback: true, daily: true, pagereport: true,
+  keyorder: true, trial: true, payment: true, decision: true, keystock: true, keyrevoke: true, account: true,
+};
 export const APP_URL = (process.env.APP_BASE_URL || "https://www.medtran.top").replace(/\/+$/, "");
 
 const token = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim();

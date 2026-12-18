@@ -83,7 +83,7 @@ export async function trialRequestSubmitHandler(req: any, res: any) {
     });
 
     const pendingTotal = (await db.collection("trialRequests").where("status", "==", "pending").count().get().catch(() => null))?.data?.().count;
-    await notify(db, "upgrade",
+    await notify(db, "trial",
       `🧪 <b>Xin thêm trang dịch thử</b>\n${tgEsc(email)}${name ? ` (${tgEsc(name)})` : ""}\n` +
       `Đã dùng <b>${usage.pages.length}/${total}</b> trang${usage.bonus ? ` (đã được thêm ${usage.bonus})` : ""}\n` +
       `Lý do: ${tgEsc(TRIAL_REQUEST_REASONS[reason])}\n` + (note ? `Ghi chú: ${tgEsc(note)}\n` : "") +
@@ -147,7 +147,7 @@ export default async function trialRequestsAdminHandler(req: any, res: any) {
     });
     req.auditSummary = `${decision === "approve" ? `Duyệt thêm ${pages} trang dịch thử` : "Từ chối xin thêm trang dịch thử"} cho ${result.r.email || uid}${decision === "reject" ? ` · lý do: ${reason}` : ""}`;
     req.auditTargetUid = uid; req.auditTargetEmail = String(result.r.email || "");
-    await notify(db, "upgrade",
+    await notify(db, "trial",
       `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? `Đã thêm ${pages} trang dịch thử` : "Đã từ chối xin thêm trang dịch thử"}</b>\n` +
       `${tgEsc(String(result.r.email || uid))}\n${decision === "reject" ? `Lý do: ${tgEsc(reason)}\n` : ""}Người xử lý: ${tgEsc(actorEmail)}`);
     return res.status(200).json({ ok: true, summary: result.summary });

@@ -65,7 +65,7 @@ function ScopeBadge({ k }: { k: SystemKeyView }) {
 }
 
 /**
- * Kho key hệ thống. Mọi thao tác qua /api/admin/system-keys: trình duyệt chỉ thấy 4 ký tự cuối,
+ * Kho key share (v14: trước là Kho key hệ thống). Mọi thao tác qua /api/admin/system-keys: trình duyệt chỉ thấy 4 ký tự cuối,
  * trừ khi quản trị có quyền "Xem giá trị key hệ thống" bấm xem / sao chép (máy chủ ghi dấu).
  * v12.20: chia sẻ từng key cho toàn hệ thống (từ Level chọn) hoặc từng người.
  * v12.21.3: dạng bảng có phân trang, chọn nhiều key để thao tác hàng loạt, thêm hàng loạt tự nhận diện nhà cung cấp.
@@ -261,7 +261,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
           <div className="min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center"><Zap className="w-4 h-4" /></span>
-              <h3 className="text-lg font-semibold text-slate-900">Kho key hệ thống</h3>
+              <h3 className="text-lg font-semibold text-slate-900">Kho key share</h3>
             </div>
             <p className="text-xs text-slate-500 max-w-2xl">Hai nhóm độc lập, một key có thể ở cả hai: <b>nhóm chia sẻ</b> và <b>nhóm dịch thử</b> (key Gemini cho tài khoản mới chưa có key). Chia sẻ từng key cho <b>toàn hệ thống</b> (từ Level bạn chọn) hoặc cho <b>từng người</b> ở bất kỳ Level nào. Người được chia sẻ dùng như key bình thường nhưng không bao giờ thấy giá trị key, và chỉ được báo "được chia sẻ key hệ thống" (không biết số key).</p>
           </div>

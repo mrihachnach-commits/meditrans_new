@@ -169,7 +169,7 @@ export async function sepayWebhookHandler(req: any, res: any) {
 
     if (a.outcome !== "approved") {
       const who = a.email ? `${tgEsc(a.email)} · ${tgEsc(PKG_LABEL[a.pkg as Pkg] || a.pkg || "")}, ${tgEsc(periodLabel(a.pkg, a.period))}\n` : "";
-      await notify(db, "upgrade",
+      await notify(db, "payment",
         `💰 <b>Tiền về ${vnd(t.amount)}</b> (SePay${rawInfo.gateway ? ` · ${tgEsc(rawInfo.gateway)}` : ""})\n${who}` +
         `Nội dung: <code>${tgEsc(rawInfo.content.slice(0, 120))}</code>\n` +
         `Kết quả: <b>${tgEsc(OUTCOME_LABEL[a.outcome as Outcome])}</b>${a.note ? ` — ${tgEsc(a.note)}` : ""}`,

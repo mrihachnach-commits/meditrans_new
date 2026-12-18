@@ -2,6 +2,32 @@ import { getAuth } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, firestoreRest, CustomRequest } from "../firebaseAdmin.js";
 import { checkStaff, isPrimaryAdminToken, sendApiError, requireAdminDb, PRIMARY_ADMIN_EMAILS } from "../../api/_utils.js";
 import { defaultAdminRole } from "./perms.js";
+import { reopenEmail, tellAccount } from "./delete-user.js";
+
+/**
+ * v14: email đã có tài khoản đăng nhập. Nếu email bị chặn (xoá ở bản cũ hoặc xoá vĩnh viễn) thì mở lại tài khoản
+ * với mật khẩu và Level vừa nhập; dữ liệu cũ không còn. Tài khoản đang hoạt động bình thường thì báo đã tồn tại.
+ */
+async function reopenExisting(req: CustomRequest, res: any, caller: any, email: string, password: string, displayName: any, role: string, level: number, storage: boolean) {
+  const db = requireAdminDb();
+  const app = getAdminApp();
+  if (!app) throw { status: 500, error: "Admin SDK chưa được cấu hình đầy đủ (Service Account)." };
+  const auth = getAuth(app);
+  const rec: any = await auth.getUserByEmail(email);
+  const snap = await db.collection("users").doc(rec.uid).get();
+  const x: any = snap.exists ? snap.data() || {} : {};
+  if (x.deletedAt) throw { status: 409, error: "Email này thuộc tài khoản ở mục Tài khoản đã xoá. Hãy bấm Khôi phục ở đó để lấy lại cả dữ liệu cũ." };
+  const blocked = (await db.collection("blacklist").doc(email).get()).exists;
+  if (!blocked) throw { status: 409, error: "Email này đã có tài khoản đang hoạt động. Tìm trong danh sách Tài khoản để sửa." };
+  if ((x.role === "admin" || x.role === "deputy") && !isPrimaryAdminToken(caller)) throw { status: 403, error: "Chỉ Quản trị viên chính (Level 6) mới được mở lại tài khoản quản trị." };
+  const profile: Record<string, any> = { displayName: displayName || rec.displayName || email.split("@")[0], role, level, cloudStorageEnabled: storage, isBlocked: false };
+  if (role !== "user") profile.adminRole = (await defaultAdminRole(db, String(caller?.email || caller?.uid || ""))).id;
+  const uid = await reopenEmail(db, auth, email, String(caller?.email || "").toLowerCase(), { password, profile });
+  (req as any).auditTargetUid = uid; (req as any).auditTargetEmail = email;
+  (req as any).auditSummary = `Mở lại tài khoản bị chặn ${email} khi tạo tài khoản (đặt mật khẩu mới, dữ liệu cũ không còn)`;
+  await tellAccount(db, "🔓", "Bỏ chặn và mở lại khi tạo tài khoản", email, String(caller?.email || ""), "Đặt mật khẩu mới, dữ liệu cũ không còn");
+  return res.status(200).json({ success: true, dbSuccess: true, reopened: true, uid, userData: { uid, email, ...profile } });
+}
 
 export default async function handler(req: CustomRequest, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -52,7 +78,7 @@ export default async function handler(req: CustomRequest, res: any) {
       uid = userRecord.uid;
     } catch (e: any) {
       // Lỗi nghiệp vụ rõ ràng từ Admin SDK → trả luôn, không thử đường dự phòng
-      if (e?.code === 'auth/email-already-exists') throw { status: 400, error: "Lỗi tạo tài khoản: EMAIL_EXISTS" };
+      if (e?.code === 'auth/email-already-exists') return await reopenExisting(req, res, caller, cleanEmail, password, displayName, wantRole, wantLevel, wantStorage);
       if (e?.code === 'auth/invalid-password' || e?.code === 'auth/invalid-email') throw { status: 400, error: "Email hoặc mật khẩu không hợp lệ." };
       const signUpResponse = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${firebaseConfig.apiKey}`, {
         method: 'POST',
@@ -64,6 +90,7 @@ export default async function handler(req: CustomRequest, res: any) {
       if (!signUpResponse.ok) {
         // v10.3: chỉ trả mã lỗi Firebase dạng hằng (VD EMAIL_EXISTS), không trả chuỗi thô
         const code = String(signUpData?.error?.message || "").match(/^[A-Z_]+/)?.[0];
+        if (code === "EMAIL_EXISTS") throw { status: 409, error: "Email này đã có tài khoản. Máy chủ chưa cấu hình Service Account nên chưa mở lại được." };
         throw { status: 400, error: code ? `Lỗi tạo tài khoản: ${code}` : "Lỗi tạo tài khoản" };
       }
       uid = signUpData.localId;

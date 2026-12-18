@@ -188,7 +188,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                   {canDelete && <RevokeSupportKeyButton id={k.id} masked={k.masked} email={user.email || ''} getIdToken={getIdToken} showToast={showToast} onDone={reload} />}
                 </div>
               ))}
-              <p className="px-4 py-2 text-[11px] text-slate-500">Bật, tắt ở Quản trị → Kho key hỗ trợ. Người dùng thấy "Key hỗ trợ (đã mua)", không thấy giá trị key.{canDelete ? ' Thu hồi thì key gỡ khỏi tài khoản ngay và về lại kho để cấp cho người mua khác.' : ''}</p>
+              <p className="px-4 py-2 text-[11px] text-slate-500">Bật, tắt ở Quản trị → Key hệ thống → Kho key cấp. Người dùng thấy "Key hỗ trợ (đã mua)", không thấy giá trị key.{canDelete ? ' Thu hồi thì key gỡ khỏi tài khoản ngay và về lại kho để cấp cho người mua khác.' : ''}</p>
             </div>
           )}
           {system && system.privateKeys.length > 0 && (
@@ -201,7 +201,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                   <span className={`text-[11px] px-1.5 py-0.5 rounded ${!k.active ? 'bg-slate-100 text-slate-500' : k.status === 'error' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>{!k.active ? 'Đang tắt' : k.status === 'error' ? 'Lỗi lần thử trước' : 'Hoạt động'}</span>
                 </div>
               ))}
-              <p className="px-4 py-2 text-[11px] text-slate-500">Chia sẻ / thu hồi ở Hệ thống → Key hệ thống. Người dùng chỉ thấy "[Hệ thống] Key Hệ Thống", không biết số key.</p>
+              <p className="px-4 py-2 text-[11px] text-slate-500">Chia sẻ / thu hồi ở Key hệ thống → Kho key share. Người dùng chỉ thấy "[Hệ thống] Key Hệ Thống", không biết số key.</p>
             </div>
           )}
 

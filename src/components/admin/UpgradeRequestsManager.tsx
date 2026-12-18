@@ -1,5 +1,5 @@
 /**
- * v12.5: Quản trị → Yêu cầu nâng hạng (Level 5+).
+ * v12.5: Quản trị → Yêu cầu → Nâng hạng / Hỗ trợ lấy key (Level 5+).
  * Người dùng bấm "Báo đã chuyển khoản" trong ứng dụng → upgradeRequests (máy chủ ghi) → Telegram báo quản trị.
  * Duyệt / từ chối gọi /api/admin/upgrade-requests: máy chủ cộng Level hoặc gói Lưu trữ đúng thời hạn và ghi nhật ký tài khoản.
  */

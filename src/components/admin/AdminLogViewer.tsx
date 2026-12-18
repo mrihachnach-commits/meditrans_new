@@ -1,5 +1,5 @@
 /**
- * v12.5: Quản trị → Nhật ký quản trị (Level 5+ xem; Quản trị viên chính xoá được nhật ký cũ).
+ * v12.5: Quản trị → Nhật ký → Quản trị (Level 5+ xem; Quản trị viên chính xoá được nhật ký cũ).
  * Mỗi dòng: ai, lúc nào, làm gì, với tài khoản nào. Nguồn: máy chủ (/api/admin/*) và ứng dụng (thao tác ghi thẳng Firestore).
  */
 import { redactKeys } from '../../utils/redactKeys';
@@ -13,8 +13,8 @@ type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 export const ACTION_NAMES: Record<string, string> = {
   'user-level': 'Đổi Level', 'user-storage': 'Gói Lưu trữ', 'user-block': 'Khoá / mở khoá', 'user-role': 'Đổi vai trò',
   'password-reset-email': 'Email đặt lại mật khẩu', 'create-user': 'Tạo tài khoản', 'delete-user': 'Xoá tài khoản',
-  'change-password': 'Đặt mật khẩu', 'factory-reset': 'Đặt lại hệ thống', 'system-keys': 'Key hệ thống', 'user-keys': 'Key thành viên',
-  'posts': 'Trang web', 'diagnostics': 'Kiểm tra hệ thống', 'upgrade-requests': 'Duyệt nâng hạng', 'trial-requests': 'Thêm trang dịch thử', 'support-keys': 'Kho key hỗ trợ', 'notify': 'Telegram',
+  'change-password': 'Đặt mật khẩu', 'factory-reset': 'Đặt lại hệ thống', 'system-keys': 'Kho key share', 'user-keys': 'Key thành viên',
+  'posts': 'Trang web', 'diagnostics': 'Kiểm tra hệ thống', 'upgrade-requests': 'Yêu cầu nâng hạng', 'trial-requests': 'Thêm trang dịch thử', 'support-keys': 'Kho key cấp', 'notify': 'Telegram',
   'app-settings': 'Cấu hình', 'assistant-config': 'Cấu hình trợ lý', 'assistant-chat': 'Hội thoại trợ lý', 'feedback': 'Góp ý',
 };
 const vnDayStart = (d: Date) => { const x = new Date(d.getTime() + 7 * 3600_000); x.setUTCHours(0, 0, 0, 0); return new Date(x.getTime() - 7 * 3600_000); };

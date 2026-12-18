@@ -1,5 +1,5 @@
 /**
- * v13: Quản trị → Xin thêm trang dịch thử (quyền "Tài khoản" hoặc "Duyệt nâng hạng"; Level 6 luôn có).
+ * v13: Quản trị → Yêu cầu → Thêm trang dịch thử (quyền "Tài khoản" hoặc "Duyệt nâng hạng"; Level 6 luôn có).
  * Người dùng hết trang dịch thử bấm "Xin thêm trang dịch thử" → trialRequests/{uid} (máy chủ ghi) → Telegram báo quản trị.
  * Duyệt: chọn số trang thêm → máy chủ cộng vào trialUsage/{uid}.bonusPages của RIÊNG tài khoản đó, ghi người duyệt
  * vào yêu cầu, nhật ký tài khoản và Nhật ký quản trị, báo người dùng ở chuông thông báo. Số trang dịch thử chung không đổi.

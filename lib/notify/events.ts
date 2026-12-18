@@ -7,7 +7,7 @@ import {
   webhookSecret, setWebhook, deleteWebhook, answerCallback, editMessage, type TgCallbackButton,
 } from "./telegram.js";
 import { writeAdminLog } from "./adminLog.js";
-import { pickFreeSupportKey } from "../supportKeys/supportKeys.js";
+import { pickFreeSupportKey, notifySupportStock } from "../supportKeys/supportKeys.js";
 
 /**
  * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
@@ -240,7 +240,7 @@ export async function upgradeRequestHandler(req: any, res: any) {
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
     const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
-    await notify(db, "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
+    await notify(db, pkg === "keysupport" ? "keyorder" : "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
 }
@@ -277,7 +277,7 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     if (pkg === "keysupport") {
       // v13: gắn MỘT key còn trống trong kho key hỗ trợ cho người mua, vĩnh viễn, không chia cho ai khác
       const k = await pickFreeSupportKey(tx, db);
-      if (!k) throw { status: 409, code: "nokey", error: "Kho key hỗ trợ đã hết key trống. Thêm key vào kho rồi duyệt lại." };
+      if (!k) throw { status: 409, code: "nokey", error: "Kho key cấp đã hết key trống. Thêm key vào kho rồi duyệt lại." };
       supportKeyRef = k.ref;
       patch = { updatedAt: FieldValue.serverTimestamp() };
       summary = `Cấp 1 key hỗ trợ (duyệt gói Hỗ trợ lấy key${r.mode && r.mode !== "transfer" ? ", chưa chuyển khoản" : ""})`;
@@ -312,8 +312,12 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     }));
     tx.update(reqRef, { status: "approved", decidedBy: byEmail, decidedAt: FieldValue.serverTimestamp(), resultSummary: summary });
     return { r, outcome: summary };
+  }).catch(async (e: any) => {
+    if (e?.code === "nokey") await notifySupportStock(db); // v14: báo kho key cấp đã hết
+    throw e;
   });
-  await notify(db, "upgrade",
+  if (decision === "approve" && result.r.pkg === "keysupport") await notifySupportStock(db);
+  await notify(db, "decision",
     `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
     `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(periodLabel(result.r.pkg, result.r.period))} · ${vnd(result.r.amount)}\n` +
     `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`, [], opts.skipChatId);

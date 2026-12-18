@@ -262,6 +262,8 @@ Nếu thấy tự lấy key khó quá, mở **Quản lý API Keys** (biểu tư�
 
 **Đăng nhập báo "Tài khoản này đã bị quản trị viên xoá"?** Tài khoản của bạn tạm bị khoá đăng nhập, nhưng tài liệu, bản dịch, key và Level vẫn được giữ nguyên. Gửi tin nhắn qua trang [Liên hệ](/lien-he/) nếu bạn nghĩ đây là nhầm lẫn; quản trị viên có thể khôi phục tài khoản như cũ.
 
+**Đăng nhập báo "Tài khoản này đã bị quản trị viên xoá vĩnh viễn"?** Email của bạn đang bị chặn vì tài khoản đã bị xoá hẳn trước đây. Gửi tin nhắn qua trang [Liên hệ](/lien-he/); quản trị viên có thể bỏ chặn để bạn đăng nhập lại như tài khoản mới, nhưng tài liệu và bản dịch cũ không lấy lại được.
+
 **Bản dịch có bị người khác xem không?** Không. Tài liệu và bản dịch chỉ chủ tài khoản xem được, trừ khi bạn chủ động chia sẻ. Xem [Chính sách riêng tư](/privacy.html).
 
 Cần hỗ trợ thêm? Gửi tin nhắn qua trang [Liên hệ](/lien-he/).

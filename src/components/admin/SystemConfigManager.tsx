@@ -314,7 +314,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Dịch thử miễn phí cho tài khoản chưa có key</h3>
               <p className="text-xs text-slate-500 leading-relaxed max-w-xl">
-                Tài khoản chưa có key riêng và chưa được chia sẻ key hệ thống được dịch thử bằng các key trong <b>nhóm dịch thử</b> của Kho key hệ thống (Hệ thống → Key hệ thống → Nhóm dịch thử).
+                Tài khoản chưa có key riêng và chưa được chia sẻ key hệ thống được dịch thử bằng các key trong <b>nhóm dịch thử</b> của Kho key share (Key hệ thống → Kho key share → Nhóm dịch thử).
                 Đếm theo trang, tính một lần cho mỗi tài khoản. Hết lượt, người dùng được nhắc tự thêm key Gemini miễn phí.
               </p>
             </div>

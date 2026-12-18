@@ -1,9 +1,10 @@
 /**
- * v13: Quản trị → Kho key hỗ trợ (gói "Hỗ trợ lấy key"). Quyền "Key hệ thống"; Level 6 luôn có.
- * Kho này tách riêng khỏi key hệ thống và key người dùng tự thêm. Duyệt gói Hỗ trợ lấy key ở "Duyệt nâng hạng"
+ * v13: Quản trị → Key hệ thống → Kho key cấp (v14: trước là Kho key hỗ trợ; gói "Hỗ trợ lấy key"). Quyền "Key hệ thống"; Level 6 luôn có.
+ * Kho này tách riêng khỏi key hệ thống và key người dùng tự thêm. Duyệt gói Hỗ trợ lấy key ở Yêu cầu → Hỗ trợ lấy key
  * → máy chủ gắn MỘT key còn trống cho người mua, vĩnh viễn. Key luôn được che bớt, không hiện đầy đủ ở đây.
  */
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
 
@@ -25,8 +26,6 @@ export const RevokeSupportKeyButton: React.FC<{ id: string; masked: string; emai
   const [reason, setReason] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const go = async () => {
-    if (!(await askConfirm({ title: 'Thu hồi key hỗ trợ?', danger: true, okText: 'Thu hồi',
-      message: `Gỡ key ${masked} khỏi ${email || 'tài khoản này'} ngay. Từ lúc này người đó không dịch được bằng key này. Key về lại trạng thái trống để cấp cho người mua khác. Người đó nhận thông báo ở chuông.` }))) return;
     setBusy(true);
     try {
       const token = await getIdToken();
@@ -38,18 +37,26 @@ export const RevokeSupportKeyButton: React.FC<{ id: string; masked: string; emai
     } catch (e: any) { showToast(e?.message || 'Chưa thu hồi được.', 'error'); }
     finally { setBusy(false); }
   };
-  if (!open) return (
+  const close = () => { if (!busy) { setOpen(false); setReason(''); } };
+  // v14: lý do thu hồi nằm trong hộp thoại riêng, không chen vào hàng nữa
+  return (<>
     <button type="button" onClick={() => setOpen(true)} className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-medium">Thu hồi</button>
-  );
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-      <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} placeholder="Lý do (không bắt buộc)" aria-label="Lý do thu hồi"
-        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:ring-2 focus:ring-rose-500/30 flex-1 min-w-[160px]" />
-      <button type="button" onClick={go} disabled={busy} className="h-8 px-3 inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold">
-        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Thu hồi</button>
-      <button type="button" onClick={() => { setOpen(false); setReason(''); }} className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-xs">Huỷ</button>
-    </div>
-  );
+    {open && createPortal(
+      <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={`rv-${id}`}>
+        <div className="absolute inset-0 bg-slate-900/50" onClick={close} />
+        <form className="relative bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-3" onSubmit={e => { e.preventDefault(); go(); }}>
+          <h3 id={`rv-${id}`} className="text-base font-semibold text-slate-900">Thu hồi key {masked}?</h3>
+          <p className="text-sm text-slate-600">Gỡ key khỏi {email || 'tài khoản này'} ngay. Từ lúc này người đó không dịch được bằng key này. Key về lại trạng thái trống để cấp cho người mua khác. Người đó nhận thông báo ở chuông.</p>
+          <label className="block"><span className="text-xs text-slate-500">Lý do (không bắt buộc)</span>
+            <input autoFocus value={reason} onChange={e => setReason(e.target.value)} maxLength={200} className="mt-1 w-full h-10 px-3 rounded-lg border border-slate-200 text-sm" /></label>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={close} className="h-10 px-4 rounded-lg text-sm text-slate-600 hover:bg-slate-100">Huỷ</button>
+            <button type="submit" disabled={busy} className="h-10 px-4 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-semibold">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}Thu hồi key</button>
+          </div>
+        </form>
+      </div>, document.body)}
+  </>);
 };
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—');
 
@@ -76,7 +83,7 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
   const load = React.useCallback(async () => {
     setLoading(true);
     try { const j = await call(); setItems(j.items || []); setFree(Number(j.free) || 0); }
-    catch (e: any) { showToast(e?.message || 'Không đọc được kho key hỗ trợ.', 'error'); }
+    catch (e: any) { showToast(e?.message || 'Không đọc được Kho key cấp.', 'error'); }
     finally { setLoading(false); }
   }, [call, showToast]);
   React.useEffect(() => { load(); }, [load]);

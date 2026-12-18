@@ -116,7 +116,7 @@ export const FactoryResetPanel: React.FC<Props> = ({ showToast }) => {
               <li>Mọi tài khoản đăng nhập khác (kể cả Level 4–5 khác)</li>
               <li>Mọi tài liệu, bản dịch, bản dịch giữ định dạng, tóm tắt, thư mục — của tất cả mọi người, kể cả của bạn</li>
               <li>Mọi API key cá nhân, lượt dùng, hạn mức, danh sách đen</li>
-              <li>Kho key hệ thống (trừ khi chọn giữ lại bên dưới)</li>
+              <li>Kho key share (trừ khi chọn giữ lại bên dưới)</li>
             </ul>
           </div>
           <div className="bg-white border border-rose-100 rounded-xl p-3 space-y-1.5">

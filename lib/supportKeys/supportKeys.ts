@@ -18,6 +18,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAdminDb, sendApiError } from "../../api/_utils.js";
 import { SERVER_PROVIDER_PRESETS, isGoogleKeyValue } from "../../api/_providers.js";
+import { notify, tgEsc, APP_URL } from "../notify/telegram.js";
 
 export const SUPPORT_KEYS = "supportKeys";
 
@@ -40,6 +41,20 @@ export async function pickFreeSupportKey(tx: any, db: any) {
   const q = db.collection(SUPPORT_KEYS).where("status", "==", "free").where("isActive", "==", true).limit(1);
   const snap = await tx.get(q);
   return snap.empty ? null : snap.docs[0];
+}
+
+/** v14: Kho key cấp còn 2 key trống trở xuống thì báo Telegram (nút "Kho key cấp sắp hết"). Không bao giờ ném lỗi. */
+export const SUPPORT_STOCK_LOW = 2;
+export async function notifySupportStock(db: any) {
+  try {
+    const snap = await db.collection(SUPPORT_KEYS).where("status", "==", "free").where("isActive", "==", true).get();
+    const n = snap.size ?? snap.docs?.length ?? 0;
+    if (n > SUPPORT_STOCK_LOW) return false;
+    return await notify(db, "keystock", n === 0
+      ? "⛔ <b>Kho key cấp đã hết key trống</b>\nĐơn Hỗ trợ lấy key mới sẽ chưa cấp được key. Thêm key vào kho rồi duyệt lại các đơn đang chờ."
+      : `⚠️ <b>Kho key cấp sắp hết</b>\nCòn <b>${n}</b> key trống đang bật. Thêm key để đơn Hỗ trợ lấy key tiếp theo cấp được ngay.`,
+      [{ text: "Mở Kho key cấp", url: `${APP_URL}/app/?admin=supportkeys` }]);
+  } catch { return false; }
 }
 
 export default async function supportKeysAdminHandler(req: any, res: any) {
@@ -72,6 +87,7 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
       const baseUrl = clean(b.baseUrl, 300);
       if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
+      // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)
       let host = "";
       try { host = baseUrl ? new URL(baseUrl).hostname.toLowerCase() : ""; } catch { return res.status(400).json({ error: "Base URL không hợp lệ." }); }
       const dup = await col.where("value", "==", value).limit(1).get();
@@ -109,6 +125,8 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       await batch.commit();
       req.auditSummary = `Thu hồi key hỗ trợ ${mask(String(x.value || ""))} của ${email || uid}${reason ? ` · lý do: ${reason}` : ""}`;
       req.auditTargetUid = uid; req.auditTargetEmail = email;
+      await notify(db, "keyrevoke", `↩️ <b>Thu hồi key hỗ trợ</b>\n${tgEsc(email || uid)} · key ${tgEsc(mask(String(x.value || "")))} về lại kho\n` +
+        `${reason ? `Lý do: ${tgEsc(reason)}\n` : ""}Người xử lý: ${tgEsc(by)}`);
       return res.status(200).json({ ok: true });
     }
     if (action === "toggle") {

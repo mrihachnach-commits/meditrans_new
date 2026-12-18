@@ -13,7 +13,14 @@ type Status = {
 };
 const EVENTS: Array<[string, string, string]> = [
   ['signup', 'Tài khoản mới', 'Ai vừa đăng nhập lần đầu'],
-  ['upgrade', 'Yêu cầu nâng hạng', 'Người dùng báo đã chuyển khoản; kết quả duyệt / từ chối'],
+  ['upgrade', 'Yêu cầu nâng hạng', 'Người dùng báo đã chuyển khoản gói Level, Lưu trữ'],
+  ['keyorder', 'Đơn Hỗ trợ lấy key', 'Đơn mua gói Hỗ trợ lấy key (mã MK…)'],
+  ['trial', 'Xin thêm trang dịch thử', 'Đơn mới và kết quả duyệt / từ chối'],
+  ['payment', 'Tiền về (SePay)', 'Tiền vào chưa tự duyệt được: thiếu tiền, sai mã, kho key hết…'],
+  ['decision', 'Kết quả duyệt / từ chối', 'Đơn nâng hạng, Hỗ trợ lấy key được duyệt hoặc từ chối (kể cả SePay tự duyệt)'],
+  ['keystock', 'Kho key cấp sắp hết', 'Còn 2 key trống trở xuống, hoặc đã hết'],
+  ['keyrevoke', 'Thu hồi key hỗ trợ', 'Quản trị thu hồi key đã cấp'],
+  ['account', 'Xoá, khôi phục, bỏ chặn tài khoản', 'Xoá, khôi phục, xoá vĩnh viễn, bỏ chặn email'],
   ['contact', 'Tin nhắn Liên hệ', 'Tin gửi từ trang Liên hệ'],
   ['feedback', 'Góp ý', 'Góp ý viết tay và câu trả lời trợ lý bị chấm "Chưa đúng"'],
   ['pagereport', 'Báo lỗi trang', 'Người dùng bấm "Báo lỗi trang": ảnh trang gốc + bản dịch'],
