@@ -122,7 +122,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   pricing: {
     level2: { m1: 29000, m3: 79000, y1: 269000 },
     level3: { m1: 59000, m3: 159000, y1: 529000 },
-    level4: { m1: 118000, m3: 318000, y1: 1058000 }, // mặc định ≈ 2 × Level 3 (Quản trị chỉnh được)
+    level4: { m1: 119000, m3: 319000, y1: 1059000 }, // mặc định ≈ 2 × Level 3 (Quản trị chỉnh được)
     storage: { m1: 49000, m3: 129000, y1: 449000 },
   },
   bankTransfer: {

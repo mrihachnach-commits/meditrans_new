@@ -7,7 +7,7 @@ description: Bảng giá và cách nâng cấp MedTran Level 2, Level 3, Level 4
 
 | Tính năng | Level 1 · Thành viên | Level 2 · Cơ bản (1 Key) | Level 3 · Nâng cao | Level 4 · Chuyên gia |
 | --- | --- | --- | --- | --- |
-| Giá (1T / 3T / 1N) | Miễn phí | 29.000đ / 79.000đ / 269.000đ | 59.000đ / 159.000đ / 529.000đ | 118.000đ / 318.000đ / 1.058.000đ |
+| Giá (1T / 3T / 1N) | Miễn phí | 29.000đ / 79.000đ / 269.000đ | 59.000đ / 159.000đ / 529.000đ | 119.000đ / 319.000đ / 1.059.000đ |
 | Lượt dịch &amp; tóm tắt / ngày | 100 thường · 20 giữ ĐD · 20 tóm tắt | Không giới hạn | Không giới hạn | Không giới hạn |
 | Key Gemini Free | 1 key | 1 key (như Level 1) | Nhiều key, tự đảo &amp; thêm hàng loạt | Nhiều key |
 | Đa hệ thống AI &amp; Proxy | Không | Không | Không | Có + Kho Key MedTran |

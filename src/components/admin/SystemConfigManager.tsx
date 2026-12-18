@@ -19,11 +19,14 @@ import {
   normalizeAppSettings,
 } from '../../services/appSettings';
 import { saveAppSettings } from '../../services/appSettingsSync';
+import { askConfirm } from '../ConfirmDialog';
 
 interface SystemConfigManagerProps {
   settings: AppSettingsConfig;
   currentUserEmail?: string;
   showToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  /** v12.23: chỉ Quản trị viên chính đổi được tài khoản nhận tiền */
+  isPrimaryAdmin?: boolean;
 }
 
 const formatVnd = (n: number): string =>
@@ -34,7 +37,9 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   settings,
   currentUserEmail,
   showToast,
+  isPrimaryAdmin = false,
 }) => {
+  const bankLocked = !isPrimaryAdmin;
   const [draft, setDraft] = useState<AppSettingsConfig>(() => normalizeAppSettings(settings));
   const [isSaving, setIsSaving] = useState(false);
 
@@ -72,6 +77,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   };
 
   const setBankField = (key: keyof BankTransferConfig, value: string) => {
+    if (bankLocked) return;
     setDraft((prev) => ({
       ...prev,
       bankTransfer: {
@@ -82,6 +88,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   };
 
   const handleBankPresetChange = (bankId: string) => {
+    if (bankLocked) return;
     const found = VIETQR_BANKS.find((b) => b.id === bankId);
     setDraft((prev) => ({
       ...prev,
@@ -98,7 +105,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      const saved = await saveAppSettings(draft, currentUserEmail);
+      const saved = await saveAppSettings(draft, currentUserEmail, { keepBank: bankLocked });
       setDraft(saved);
       showToast('Đã lưu giới hạn Level 1, bảng giá và thông tin chuyển khoản QR.', 'success');
     } catch (e: any) {
@@ -108,7 +115,8 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
     }
   };
 
-  const handleResetDefaults = () => {
+  const handleResetDefaults = async () => {
+    if (!(await askConfirm({ title: 'Khôi phục giá và giới hạn mặc định?', message: 'Các ô trong trang sẽ về giá trị mặc định. Chưa áp dụng cho đến khi bạn bấm Lưu.', okText: 'Khôi phục', danger: true }))) return;
     setDraft(normalizeAppSettings(DEFAULT_APP_SETTINGS));
     showToast('Đã điền giá trị mặc định. Bấm "Lưu cài đặt" để áp dụng.', 'info');
   };
@@ -157,6 +165,12 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
 
   return (
     <div className="space-y-6">
+      <div className="flex justify-end -mb-3">
+        <button type="button" onClick={handleResetDefaults}
+          className="text-xs font-medium text-slate-500 hover:text-rose-600 inline-flex items-center gap-1">
+          <RotateCcw className="w-3.5 h-3.5" />Khôi phục mặc định
+        </button>
+      </div>
       {/* Bank Transfer & QR Section (Top) */}
       <section className="bg-slate-50/80 border border-slate-200 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -171,6 +185,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <p className="text-xs text-slate-500">
                 Dùng trong hộp thoại Nâng cấp của ứng dụng. Mã VietQR tự tạo cho từng giao dịch, điền sẵn số tiền và mã chuyển khoản.
               </p>
+              {bankLocked && <p className="text-xs text-amber-700 mt-1">Chỉ Quản trị viên chính đổi được tài khoản nhận tiền. Bạn vẫn sửa được bảng giá và giới hạn bên dưới.</p>}
             </div>
           </div>
           <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg self-start sm:self-auto">
@@ -184,7 +199,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <label className="text-[11px] font-semibold text-slate-600 block">
                 Ngân hàng (VietQR)
               </label>
-              <select
+              <select disabled={bankLocked}
                 value={
                   VIETQR_BANKS.some((b) => b.id === draft.bankTransfer.bankId)
                     ? draft.bankTransfer.bankId
@@ -205,7 +220,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
                 )}
               </select>
               <div className="flex gap-2 pt-1">
-                <input
+                <input disabled={bankLocked}
                   type="text"
                   value={draft.bankTransfer.bankId}
                   onChange={(e) => setBankField('bankId', e.target.value.toUpperCase())}
@@ -213,7 +228,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
                   maxLength={32}
                   className="w-24 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                 />
-                <input
+                <input disabled={bankLocked}
                   type="text"
                   value={draft.bankTransfer.bankName}
                   onChange={(e) => setBankField('bankName', e.target.value)}
@@ -228,7 +243,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <label className="text-[11px] font-semibold text-slate-600 block">
                 Số tài khoản nhận
               </label>
-              <input
+              <input disabled={bankLocked}
                 type="text"
                 value={draft.bankTransfer.accountNumber}
                 onChange={(e) => setBankField('accountNumber', e.target.value)}
@@ -243,7 +258,7 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
               <label className="text-[11px] font-semibold text-slate-600 block">
                 Tên chủ tài khoản
               </label>
-              <input
+              <input disabled={bankLocked}
                 type="text"
                 value={draft.bankTransfer.accountName}
                 onChange={(e) => setBankField('accountName', e.target.value)}
@@ -518,34 +533,17 @@ export const SystemConfigManager: React.FC<SystemConfigManagerProps> = ({
         </div>
       </section>
 
-      {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <button
-          type="button"
-          onClick={handleResetDefaults}
-          className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-2"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Khôi phục mặc định
+      {/* v13: thanh Lưu dính đáy, luôn thấy */}
+      <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-white/95 backdrop-blur border-t border-slate-200 flex items-center justify-between gap-3">
+        <span className="text-[11px] text-slate-500 flex items-center gap-1.5 min-w-0 truncate">
+          {JSON.stringify(draft) !== JSON.stringify(normalizeAppSettings(settings))
+            ? <><span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />Có thay đổi chưa lưu</>
+            : draft.updatedAt ? <><CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />Đã lưu {new Date(draft.updatedAt).toLocaleString('vi-VN')}</> : null}
+        </span>
+        <button type="button" onClick={handleSave} disabled={isSaving}
+          className="shrink-0 h-10 px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2 shadow-sm disabled:opacity-50">
+          <Save className="w-4 h-4" />{isSaving ? 'Đang lưu…' : 'Lưu cài đặt'}
         </button>
-
-        <div className="flex items-center gap-3">
-          {draft.updatedAt && (
-            <span className="text-[11px] text-slate-400 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-              Cập nhật: {new Date(draft.updatedAt).toLocaleString('vi-VN')}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving}
-            className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-2 shadow-sm disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" />
-            {isSaving ? 'Đang lưu...' : 'Lưu cài đặt hệ thống'}
-          </button>
-        </div>
       </div>
     </div>
   );

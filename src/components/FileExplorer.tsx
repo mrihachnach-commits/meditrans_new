@@ -801,7 +801,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                 {pendingShared.length > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold inline-flex items-center justify-center">{pendingShared.length}</span>}
               </button>
             </div>
-            {viewMode === 'my' && (
+            {viewMode === 'my' && path.length > 1 && (
               <div className="flex items-center gap-1 mt-2 flex-wrap">
                 {path.map((p, i) => (
                   <React.Fragment key={p.id || 'root'}>
@@ -820,7 +820,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
         </div>
 
         <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap lg:justify-end">
-          <div className="relative hidden sm:block">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input 
               type="text" 
@@ -1056,6 +1056,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                       e.stopPropagation();
                       setActiveMenuId(activeMenuId === folder.id ? null : folder.id);
                     }}
+                    aria-label="Tuỳ chọn thư mục"
                     className="p-1.5 bg-white rounded-lg text-slate-400 hover:text-indigo-500 shadow-sm border border-slate-100 flex items-center justify-center sm:opacity-0 group-hover:opacity-100 transition-opacity"
                   >
                     <MoreVertical className="w-3.5 h-3.5" />
@@ -1147,6 +1148,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onUplo
                       e.stopPropagation();
                       setActiveMenuId(activeMenuId === file.id ? null : file.id);
                     }}
+                    aria-label="Tuỳ chọn tệp"
                     className="p-1.5 bg-white rounded-lg text-slate-400 hover:text-indigo-500 shadow-sm border border-slate-100 flex items-center justify-center sm:opacity-0 group-hover:opacity-100 transition-opacity"
                   >
                     <MoreVertical className="w-3.5 h-3.5" />

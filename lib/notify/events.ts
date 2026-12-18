@@ -22,7 +22,7 @@ const ADMIN_ACTION_SHORT: Record<string, string> = {
   "user-level": "đổi Level", "user-storage": "gói Lưu trữ", "user-block": "khoá/mở khoá", "user-role": "đổi vai trò",
   "password-reset-email": "email đặt lại MK", "create-user": "tạo tài khoản", "delete-user": "xoá tài khoản", "change-password": "đặt mật khẩu",
   "factory-reset": "đặt lại hệ thống", "system-keys": "key hệ thống", "user-keys": "key thành viên", "posts": "trang web",
-  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "notify": "Telegram", "app-settings": "cấu hình",
+  "diagnostics": "kiểm tra hệ thống", "upgrade-requests": "duyệt nâng hạng", "trial-requests": "thêm trang dịch thử", "notify": "Telegram", "app-settings": "cấu hình",
   "assistant-config": "cấu hình trợ lý", "assistant-chat": "hội thoại", "feedback": "góp ý",
 };
 

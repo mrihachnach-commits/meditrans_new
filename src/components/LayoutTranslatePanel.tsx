@@ -69,6 +69,8 @@ interface LayoutTranslatePanelProps {
   onBulkStateChange?: (s: { running: boolean; done: number; total: number }) => void;
   /** Cho phép cấu hình model Proxy (chỉ Gói Chuyên gia Level 4+ và Quản trị). Level 1–3 dùng cố định Gemini 3.1 Flash-Lite. */
   canConfigureProxy?: boolean;
+  /** v13: chỉ quản trị viên chính thấy ô chọn model kiểm duyệt */
+  isPrimaryAdmin?: boolean;
   effectiveUserLevel?: number;
   userId?: string;
   proxyReviewModel?: string;
@@ -94,7 +96,7 @@ const iconBtn = 'inline-flex items-center justify-center gap-1 h-7 px-2 rounded-
 export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   pdfDoc, numPages, currentPage, docKey, fileName, translator, showToast, cloud,
   toolbarTarget, pageBox, syncScrollEl, fullScreen, bulkRequest, onBulkStateChange, zoomControl,
-  canConfigureProxy = true, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
+  canConfigureProxy = true, isPrimaryAdmin = false, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
   onReportPage,
 }) => {
   const dailyQuota = useDailyUsage(userId, effectiveUserLevel);
@@ -138,6 +140,18 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const setLookAhead = (n: number) => { setLookAheadState(n); try { localStorage.setItem('mediTrans_layoutLookAhead', String(n)); } catch { /* */ } };
   /** Dịch cả chữ nằm trong hình / chữ dọc (AI đọc ảnh trang — chậm hơn nhiều). */
   const [ocrFigures, setOcrFigures] = useState(getLayoutOcrFigures);
+  // v13: bật chữ trong hình khi trang đã dịch → mời "Dịch lại trang N" ngay dưới thanh
+  const [ocrRedo, setOcrRedo] = useState(false);
+  useEffect(() => { setOcrRedo(false); }, [currentPage]);
+  // v13: menu ⋯ đóng bằng Esc; khung khác (Cài đặt, Quản trị…) mở ra thì tự đóng menu ⋯
+  useEffect(() => {
+    if (!showMore) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowMore(false); };
+    const mo = new MutationObserver(() => { if (document.querySelector('[role="dialog"][aria-modal="true"]')) setShowMore(false); });
+    window.addEventListener('keydown', onKey);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { window.removeEventListener('keydown', onKey); mo.disconnect(); };
+  }, [showMore]);
   const [cloudPairs, setCloudPairs] = useState<Record<number, LayoutPair[]>>({});
   const [cloudLoading, setCloudLoading] = useState(!!cloud);
   const [rebuilding, setRebuilding] = useState<number | null>(null);
@@ -656,7 +670,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
     const reviewer = translator as unknown as Reviewer;
     if (!reviewer?.reviewLayoutBlocks) { showToast('Chưa có API Key / bộ dịch để kiểm duyệt.', 'error'); return; }
     try {
-      if (canConfigureProxy) {
+      if (canConfigureProxy && isPrimaryAdmin) {
         const cleanModel = reviewModel.trim();
         if (cleanModel) localStorage.setItem('mediTrans_proxyModelReview', cleanModel); else localStorage.removeItem('mediTrans_proxyModelReview');
         onProxyReviewModelChange?.(cleanModel);
@@ -905,6 +919,13 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       : 'Bản dịch được lưu lên đám mây theo tài liệu (mở trên máy khác vẫn còn)')
     : cloud ? 'Bạn chỉ có quyền xem: bản dịch mới chỉ lưu trên máy này' : 'File chưa lưu lên tài khoản: bản dịch chỉ lưu trên máy này';
 
+  // v13: bật/tắt chữ trong hình 1 chạm; trang đã dịch thì mời dịch lại ngay
+  const toggleOcr = () => {
+    const v = !ocrFigures;
+    setOcrFigures(v); setLayoutOcrFigures(v); setShowMore(false);
+    setOcrRedo(v && hasSaved && !running);
+  };
+
   const toolbar = (
     <div className="flex flex-nowrap items-center gap-1 min-w-0 shrink-0">
       {running ? (
@@ -919,6 +940,11 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           <Play className="w-3.5 h-3.5" /><span><span className="hidden xl:inline">Dịch </span>tr.{currentPage}</span>
         </button>
       )}
+      <button onClick={toggleOcr} disabled={running} aria-pressed={ocrFigures}
+        className={`${iconBtn} border ${ocrFigures ? 'bg-amber-50 border-amber-200 text-amber-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+        title={ocrFigures ? 'Đang dịch cả chữ trong hình (chậm hơn). Bấm để tắt' : 'Dịch cả chữ trong hình, nhãn ảnh, chữ dọc (chậm hơn). Bấm để bật'}>
+        <ScanText className="w-3.5 h-3.5" /><span className="hidden xl:inline">Chữ trong hình</span>
+      </button>
       {hasSaved && !running && (
         <button onClick={openLayoutEditor}
           className={`${iconBtn} border border-slate-200 text-slate-600 hover:bg-slate-50 max-2xl:!hidden`} title="Chỉnh tay bố cục trang này: kéo khối, đổi cỡ khung, cỡ chữ, căn lề, xuống dòng, gộp / tách khối, xoá vùng (không tốn token)">
@@ -937,19 +963,19 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         </button>
       )}
       <button onClick={() => setShowRange(v => !v)} disabled={running}
-        className={`${iconBtn} border ${showRange ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+        className={`${iconBtn} border ${showRange ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'} max-sm:!hidden`}
         title="Dịch / xuất nhiều trang">
         <Layers className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Nhiều trang</span>
       </button>
       <button onClick={() => setAutoFollow(v => !v)}
-        className={`${iconBtn} border ${autoFollow ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'border-slate-200 text-slate-400 hover:text-slate-600'}`}
+        className={`${iconBtn} border ${autoFollow ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'border-slate-200 text-slate-400 hover:text-slate-600'} max-sm:!hidden`}
         title={autoFollow ? `Đang bật: tự dịch trang đang xem và dịch trước ${lookAhead} trang tiếp theo (tốn thêm token)` : 'Tự dịch khi lật trang + dịch trước (đang tắt)'}>
         <Repeat className="w-3.5 h-3.5" /><span className="text-[10px] font-semibold hidden 2xl:inline">AUTO</span>
       </button>
       {autoFollow && (
         <select value={lookAhead} onChange={e => setLookAhead(parseInt(e.target.value, 10))}
           aria-label="Số trang dịch trước" title="Số trang dịch trước (giữ định dạng)"
-          className="h-7 px-1 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-700 outline-none cursor-pointer">
+          className="h-7 px-1 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-700 outline-none cursor-pointer max-sm:!hidden">
           {[0, 1, 2, 3, 4, 5, 6, 8, 10].map(n => <option key={n} value={n}>+{n} tr</option>)}
         </select>
       )}
@@ -988,6 +1014,14 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           <div className="h-full bg-indigo-600 transition" style={{ width: `${pct}%` }} />
         </div>
       )}
+      {ocrRedo && hasSaved && !running && (
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 border-b border-amber-100 text-[11px] text-amber-800">
+          <ScanText className="w-3.5 h-3.5 shrink-0" />
+          <span className="flex-1 min-w-0">Đã bật dịch chữ trong hình. Trang {currentPage} đã dịch trước đó.</span>
+          <button onClick={() => { setOcrRedo(false); void handleRetranslate(); }} className={`${iconBtn} bg-amber-600 text-white hover:bg-amber-700`}>Dịch lại trang {currentPage}</button>
+          <button onClick={() => setOcrRedo(false)} aria-label="Ẩn" className="p-1 rounded hover:bg-amber-100"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
 
       {/* v10.7: menu "⋯" */}
       {showMore && <div className="fixed inset-0 z-20" onClick={() => setShowMore(false)} />}
@@ -1014,10 +1048,19 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
               <Move className="w-3.5 h-3.5 text-slate-500" />Chỉnh tay bố cục trang này
             </button>
           )}
-          <button onClick={() => { const v = !ocrFigures; setOcrFigures(v); setLayoutOcrFigures(v); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
+          <button onClick={toggleOcr} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
             <ScanText className={`w-3.5 h-3.5 ${ocrFigures ? 'text-amber-600' : 'text-slate-500'}`} />
             <span className="flex-1">Dịch chữ trong hình</span>
             <span className={`text-[10px] font-semibold ${ocrFigures ? 'text-amber-600' : 'text-slate-400'}`}>{ocrFigures ? 'BẬT' : 'TẮT'}</span>
+          </button>
+          {/* v13: điện thoại — "Nhiều trang" và "AUTO" chuyển vào đây cho thanh công cụ gọn */}
+          <button onClick={() => { setShowMore(false); setShowRange(true); }} disabled={running} className="sm:hidden w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left disabled:opacity-40">
+            <Layers className="w-3.5 h-3.5 text-slate-500" />Dịch / xuất nhiều trang
+          </button>
+          <button onClick={() => setAutoFollow(v => !v)} className="sm:hidden w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
+            <Repeat className={`w-3.5 h-3.5 ${autoFollow ? 'text-emerald-600' : 'text-slate-500'}`} />
+            <span className="flex-1">Tự dịch khi lật trang</span>
+            <span className={`text-[10px] font-semibold ${autoFollow ? 'text-emerald-600' : 'text-slate-400'}`}>{autoFollow ? `BẬT +${lookAhead}` : 'TẮT'}</span>
           </button>
           {current && (
             <button onClick={() => { setShowMore(false); void exportPageBlob(current).then(b => saveAs(b, `MedTran_${baseName}_trang-${currentPage}_ban-dich.jpg`)); }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left">
@@ -1077,7 +1120,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewCondense} onChange={e => setReviewCondense(e.target.checked)} /><span><b>Rút gọn khối chật</b>: khối mà bản Việt dài hơn khung gốc (chữ bị thu nhỏ / tràn) được AI viết gọn lại, giữ đủ ý, rồi kiểm lại.</span></label>
                   <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={reviewLearn} onChange={e => setReviewLearn(e.target.checked)} /><span><b>Học thuật ngữ</b>: lỗi thuật ngữ đã sửa đạt được thêm vào bảng thuật ngữ riêng của tài liệu → các trang dịch sau dùng đúng.</span></label>
                 </div>
-                {canConfigureProxy ? (
+                {canConfigureProxy && isPrimaryAdmin ? (
                   <label className="block border-t border-slate-100 pt-2">
                     <span className="font-semibold">Model kiểm duyệt (Proxy Engine)</span>
                     <input
@@ -1095,8 +1138,8 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
                   </label>
                 ) : (
                   <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-600 bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
-                    <span className="font-semibold text-emerald-800 block">Model kiểm duyệt: Gemini</span>
-                    <span className="text-slate-500">Tài khoản Level 1–3 dùng Gemini qua key Google Gemini miễn phí. Cấu hình Proxy Engine đa hệ thống AI chỉ dành cho Gói Chuyên gia (Level 4) trở lên.</span>
+                    <span className="font-semibold text-emerald-800 block">{canConfigureProxy ? 'Kiểm duyệt bằng AI của Gói Chuyên gia' : 'Kiểm duyệt bằng Gemini'}</span>
+                    <span className="text-slate-500">{canConfigureProxy ? 'MedTran tự chọn AI kiểm duyệt phù hợp cho gói của bạn.' : 'Tài khoản Level 1–3 dùng Gemini qua key Google Gemini miễn phí. Kiểm duyệt bằng nhiều hệ thống AI chỉ dành cho Gói Chuyên gia (Level 4) trở lên.'}</span>
                   </div>
                 )}
                 <div className="bg-slate-50 rounded-lg p-2 text-slate-600">
@@ -1250,7 +1293,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
             </div>
           );
           return (
-            <div className="pointer-events-auto self-end flex items-center gap-1.5 px-2.5 py-1 rounded-full shadow-sm text-[10px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-100" title={`Model ${rv.model} · ${new Date(rv.at).toLocaleString('vi-VN')}`}>
+            <div className="pointer-events-auto self-end flex items-center gap-1.5 px-2.5 py-1 rounded-full shadow-sm text-[10px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-100" title={`Kiểm duyệt lúc ${new Date(rv.at).toLocaleString('vi-VN')}`}>
               <ShieldCheck className="w-3 h-3" />{rv.status === 'fixed' ? `Đã duyệt (tự sửa ${rv.fixed || 0} khối)` : 'Đã duyệt'}
             </div>
           );

@@ -86,6 +86,20 @@ service cloud.firestore {
       ));
     }
 
+    // v12.23: có ÍT NHẤT MỘT trong các quyền (vd. xem hồ sơ thành viên: Tài khoản, Duyệt nâng hạng, Doanh thu…)
+    function hasAnyPerm(ps) {
+      return isPrimaryAdmin() || (isAdmin() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        myAdminRoleId() == '' ||
+        (exists(/databases/$(database)/documents/adminRoles/$(myAdminRoleId())) &&
+         get(/databases/$(database)/documents/adminRoles/$(myAdminRoleId())).data.get('perms', []).hasAny(ps))
+      ));
+    }
+    // v12.23: xoá dữ liệu của người khác cần thêm quyền "delete". Nhóm không có quyền này chỉ thêm và sửa.
+    function canDelete() {
+      return hasPerm('delete');
+    }
+
     // Quản trị viên chính (Level 6) — người duy nhất cấp/thu hồi quyền Quản trị (Level 5)
     function isPrimaryAdmin() {
       return request.auth != null && (
@@ -125,7 +139,7 @@ service cloud.firestore {
     // Proxy Engine / nhiều hệ thống AI: Level 4 (Doanh nghiệp) trở lên còn hạn, hoặc Quản trị (Level 5+)
     function isProxyEligible(userId) {
       let userDocPath = /databases/$(database)/documents/users/$(userId);
-      return isAdmin() || (
+      return hasPerm('userkeys') || (
         isOwner(userId) &&
         exists(userDocPath) &&
         (
@@ -362,7 +376,7 @@ service cloud.firestore {
       // v11.20: nhật ký thay đổi tài khoản (Level, thời hạn, gói Lưu trữ, khoá, vai trò) — Quản trị ghi/đọc, không sửa/xoá
       // v12.5.2: thông báo riêng (máy chủ tạo khi gửi / duyệt / từ chối yêu cầu nâng cấp); chủ tài khoản chỉ đánh dấu đã đọc hoặc xoá
       match /notifications/{noticeId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if isOwner(userId) || hasPerm('users');
         allow update: if isOwner(userId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read is bool;
         allow delete: if isOwner(userId);
@@ -375,7 +389,7 @@ service cloud.firestore {
           incoming().read == false && incoming().createdAt == request.time;
       }
       match /history/{entryId} {
-        allow read: if isStaff();
+        allow read: if hasAnyPerm(['users', 'upgrade']);
         allow create: if hasPerm('users') &&
           incoming().keys().hasOnly(['type', 'summary', 'by', 'byEmail', 'at', 'from', 'to', 'expiresAt', 'days']) &&
           incoming().type in ['create', 'level', 'storage', 'block', 'role', 'password'] &&
@@ -385,7 +399,8 @@ service cloud.firestore {
         allow update, delete: if false;
       }
       // v10.3: isSelf (không xét isBlocked) để người bị khoá vẫn đọc được trạng thái của mình
-      allow get: if isSelf(userId) || isStaff();
+      // v12.23: quản trị chỉ xem hồ sơ người khác khi nhóm có quyền liên quan (nhóm SEO không xem được)
+      allow get: if isSelf(userId) || hasAnyPerm(['users', 'userkeys', 'upgrade', 'stats', 'docs', 'revenue', 'reports', 'inbox']);
       // Quản trị viên (Level 5+) tạo hồ sơ cho người khác; người dùng tự tạo hồ sơ của mình (chỉ hồ sơ thường)
       allow create: if (hasPerm('users') && ((!(incoming().get('role', 'user') in ['admin', 'deputy']) && incoming().get('adminRole', '') == '') || isPrimaryAdmin())) || (isSignedIn() && isSelf(userId) && (
           isValidUser(incoming()) && 
@@ -409,7 +424,7 @@ service cloud.firestore {
         isValidUser(incoming()) && 
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL'])
       );
-      allow delete: if hasPerm('users') && (isPrimaryAdmin() || !(existing().get('role', 'user') in ['admin', 'deputy']));
+      allow delete: if hasPerm('users') && canDelete() && (isPrimaryAdmin() || !(existing().get('role', 'user') in ['admin', 'deputy']));
 
       match /settings/{settingId} {
         allow get: if isValidId(settingId) && settingId == 'proxyEngine' && isProxyEligible(userId);
@@ -421,7 +436,7 @@ service cloud.firestore {
 
       // Suất lưu online của Level 1: chỉ được THÊM (không xoá/đặt lại), tối đa 5 trang cho cả tài khoản
       match /cloudQuota/{qid} {
-        allow read: if isOwner(userId) || isStaff();
+        allow read: if isOwner(userId) || hasAnyPerm(['users', 'stats']);
         allow create: if legacyWritesOpen() && isOwner(userId) && qid == 'pages' &&
                          incoming().keys().hasOnly(['pages', 'updatedAt']) &&
                          incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5;
@@ -429,57 +444,57 @@ service cloud.firestore {
                          incoming().keys().hasOnly(['pages', 'updatedAt']) &&
                          incoming().get('pages', null) is list && incoming().get('pages', []).size() <= 5 &&
                          incoming().get('pages', []).hasAll(existing().get('pages', []));
-        allow delete: if isAdmin();
+        allow delete: if hasPerm('users') && canDelete();
       }
 
       match /dailyUsage/{date} {
-        allow read: if isOwner(userId) || isStaff();
+        allow read: if isOwner(userId) || hasAnyPerm(['users', 'stats']);
         // Bộ đếm trang/ngày chỉ được TĂNG (chống tự đặt lại về 0 để lách hạn mức Level 1)
-        allow create: if (isAdmin() || (legacyWritesOpen() && isOwner(userId))) && isValidDailyUsage(incoming()) && incoming().date == date;
-        allow update: if isAdmin() || (legacyWritesOpen() && isOwner(userId) && isValidDailyUsage(incoming()) &&
+        allow create: if (hasPerm('users') || (legacyWritesOpen() && isOwner(userId))) && isValidDailyUsage(incoming()) && incoming().date == date;
+        allow update: if hasPerm('users') || (legacyWritesOpen() && isOwner(userId) && isValidDailyUsage(incoming()) &&
                          incoming().date == date && existing().get('date', date) == date &&
                          incoming().normal >= existing().get('normal', 0) &&
                          incoming().get('layout', 0) >= existing().get('layout', 0) &&
                          incoming().get('summary', 0) >= existing().get('summary', 0) &&
                          incoming().get('advanced', 0) >= existing().get('advanced', 0));
-        allow delete: if isAdmin();
+        allow delete: if hasPerm('users') && canDelete();
       }
 
       // Quản trị viên (Level 5) đọc/sửa/xoá được tài liệu và bản dịch của mọi người dùng (hỗ trợ kỹ thuật, xử lý vi phạm).
       // Quản trị phụ (Level 4) KHÔNG có quyền này.
       match /folders/{folderId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if isOwner(userId) || hasPerm('docs');
         allow create: if legacyWritesOpen() && isOwner(userId) && isValidFolder(incoming()) && isValidId(folderId);
-        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidFolder(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId'])) || isAdmin();
-        allow delete: if isOwner(userId) || isAdmin();
+        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidFolder(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId'])) || hasPerm('docs');
+        allow delete: if isOwner(userId) || (hasPerm('docs') && canDelete());
       }
 
       match /documents/{docId} {
-        allow get: if isOwner(userId) || isSharedWithMe(existing()) || isAdmin();
-        allow list: if isOwner(userId) || isAdmin();
+        allow get: if isOwner(userId) || isSharedWithMe(existing()) || hasPerm('docs');
+        allow list: if isOwner(userId) || hasPerm('docs');
         // v10.3: ownerId phải đúng chủ thư mục + downloadUrl an toàn
         allow create: if legacyWritesOpen() && isOwner(userId) && isValidDocument(incoming()) && isValidId(docId) &&
                          incoming().ownerId == userId && isSafeDownloadUrl(incoming().downloadUrl);
-        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidDocument(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'folderId', 'sharedWith'])) || isAdmin();
-        allow delete: if isOwner(userId) || isAdmin();
+        allow update: if (legacyWritesOpen() && isOwner(userId) && isValidDocument(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'folderId', 'sharedWith'])) || hasPerm('docs');
+        allow delete: if isOwner(userId) || (hasPerm('docs') && canDelete());
 
         match /pages/{pageNum} {
-          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if isAdmin() ||
+          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || hasPerm('docs');
+          allow create, update: if hasPerm('docs') ||
                                    (legacyWritesOpen() && isOwner(userId) && isValidTranslation(incoming()) && (hasCloudStorageAccess(userId) || pageHasCloudSlot(userId, docId, pageNum)));
-          allow delete: if isOwner(userId) || isAdmin();
+          allow delete: if isOwner(userId) || (hasPerm('docs') && canDelete());
         }
 
         match /layoutPages/{pageNum} {
-          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidLayoutPage(incoming()) && (hasCloudStorageAccess(userId) || pageHasCloudSlot(userId, docId, pageNum))) || isAdmin();
-          allow delete: if isOwner(userId) || isAdmin();
+          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || hasPerm('docs');
+          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidLayoutPage(incoming()) && (hasCloudStorageAccess(userId) || pageHasCloudSlot(userId, docId, pageNum))) || hasPerm('docs');
+          allow delete: if isOwner(userId) || (hasPerm('docs') && canDelete());
         }
 
         match /summaries/{summaryId} {
-          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || isAdmin();
-          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidSummary(incoming())) || isAdmin();
-          allow delete: if isOwner(userId) || isAdmin();
+          allow read: if isOwner(userId) || isSharedWithMe(get(/databases/$(database)/documents/users/$(userId)/documents/$(docId)).data) || hasPerm('docs');
+          allow create, update: if (legacyWritesOpen() && isOwner(userId) && isValidSummary(incoming())) || hasPerm('docs');
+          allow delete: if isOwner(userId) || (hasPerm('docs') && canDelete());
         }
       }
     }
@@ -490,15 +505,15 @@ service cloud.firestore {
       // (xem danh sách đã che qua /api/admin/user-keys); không còn chia sẻ giá trị key cho người khác.
       allow get: if isSignedIn() && isActiveUser() && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && isActiveUser() && resource.data.ownerId == request.auth.uid;
-      allow create: if isSignedIn() && ((isActiveUser() && incoming().ownerId == request.auth.uid) || isAdmin()) && isValidApiKey(incoming());
-      allow update: if (isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || isAdmin()) &&
+      allow create: if isSignedIn() && ((isActiveUser() && incoming().ownerId == request.auth.uid) || hasPerm('userkeys')) && isValidApiKey(incoming());
+      allow update: if (isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || hasPerm('userkeys')) &&
                         isValidApiKey(incoming()) && incoming().ownerId == existing().ownerId);
-      allow delete: if (isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || isAdmin()));
+      allow delete: if (isSignedIn() && ((isActiveUser() && existing().ownerId == request.auth.uid) || (hasPerm('userkeys') && canDelete())));
     }
 
     // v10.4: lượng dùng AI hệ thống (máy chủ ghi bằng Admin SDK); người dùng chỉ xem được của mình
     match /aiUsage/{uid} {
-      allow read: if isSelf(uid) || isStaff();
+      allow read: if isSelf(uid) || hasAnyPerm(['users', 'stats']);
       allow write: if false;
     }
 
@@ -511,14 +526,28 @@ service cloud.firestore {
       allow get: if isSignedIn() && (('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == email) || isAdmin());
       allow list: if hasPerm('users');
       allow create, update: if hasPerm('users') && isValidBlacklist(incoming());
-      allow delete: if hasPerm('users');
+      allow delete: if hasPerm('users') && canDelete();
     }
 
     // Cấu hình giới hạn Level 1 & bảng giá gói nâng cấp / lưu trữ (chỉ Quản trị Level 5+ sửa)
     match /appConfig/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if hasPerm('settings') && docId == 'settings' && isValidAppConfig(incoming());
+      // v12.23: tài khoản nhận tiền (bankTransfer) chỉ Quản trị viên chính đổi — chặn nhân sự đổi số tài khoản để nhận tiền
+      allow create: if isPrimaryAdmin() && docId == 'settings' && isValidAppConfig(incoming());
+      allow update: if hasPerm('settings') && docId == 'settings' && isValidAppConfig(incoming()) &&
+                       (isPrimaryAdmin() || bankUnchanged());
       allow delete: if isPrimaryAdmin();
+    }
+
+    function bankUnchanged() {
+      let a = incoming().get('bankTransfer', {});
+      let b = existing().get('bankTransfer', {});
+      return a.get('bankId', '') == b.get('bankId', '') &&
+             a.get('bankName', '') == b.get('bankName', '') &&
+             a.get('accountNumber', '') == b.get('accountNumber', '') &&
+             a.get('accountName', '') == b.get('accountName', '') &&
+             a.get('transferNote', '') == b.get('transferNote', '') &&
+             a.get('qrImageUrl', '') == b.get('qrImageUrl', '');
     }
 
     // v12.2: trợ lý MedTran — cấu hình chỉ Quản trị viên chính; số lượt dùng do máy chủ ghi (Admin SDK)
@@ -528,12 +557,13 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /assistantUsage/{docId} {
-      allow read: if isAdmin();
+      allow read: if hasPerm('inbox');
       allow write: if false;
     }
     // v12.3: hội thoại với trợ lý MedTran và góp ý — chỉ máy chủ ghi; Quản trị (Level 5+) xem, đánh dấu, ghi chú, xoá
     match /assistantChats/{docId} {
-      allow read, delete: if hasPerm('inbox');
+      allow read: if hasPerm('inbox');
+      allow delete: if hasPerm('inbox') && canDelete();
       allow update: if hasPerm('inbox') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewed', 'adminNote']) &&
         request.resource.data.get('reviewed', false) is bool &&
@@ -543,6 +573,12 @@ service cloud.firestore {
     // v12.5: yêu cầu nâng hạng — chỉ máy chủ tạo/duyệt (api/site, api/admin/upgrade-requests); người dùng xem yêu cầu của mình
     match /upgradeRequests/{docId} {
       allow read: if hasPerm('upgrade') || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+    // v13: xin thêm trang dịch thử (một yêu cầu / tài khoản, id = uid) — chỉ máy chủ ghi (api/site, api/admin/trial-requests);
+    // chủ tài khoản xem yêu cầu của mình; quản trị có quyền Tài khoản hoặc Duyệt nâng hạng xem hàng chờ
+    match /trialRequests/{uid} {
+      allow read: if hasPerm('users') || hasPerm('upgrade') || isOwner(uid);
       allow write: if false;
     }
     // v12.20: nhóm quản trị — chỉ máy chủ ghi (/api/admin/admin-roles); quản trị đọc được để biết quyền
@@ -574,7 +610,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /feedback/{docId} {
-      allow read, delete: if hasPerm('inbox');
+      allow read: if hasPerm('inbox');
+      allow delete: if hasPerm('inbox') && canDelete();
       allow update: if hasPerm('inbox') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'handledBy', 'handledAt']) &&
         request.resource.data.get('status', 'new') in ['new', 'seen', 'done'] &&
@@ -584,7 +621,7 @@ service cloud.firestore {
 
     // Collection Group for Shared Documents
     match /{path=**}/documents/{docId} {
-      allow list: if isSharedWithMe(resource.data) || isAdmin();
+      allow list: if isSharedWithMe(resource.data) || hasPerm('docs');
     }
 
     // System/Debug

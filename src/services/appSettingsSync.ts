@@ -28,7 +28,7 @@ export function subscribeAppSettings(onUpdate?: (cfg: AppSettingsConfig) => void
   return unsub;
 }
 
-export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string): Promise<AppSettingsConfig> {
+export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string, opts: { keepBank?: boolean } = {}): Promise<AppSettingsConfig> {
   // v11.21: giữ phần "Ra mắt & thông báo" mới nhất (đồng bộ trực tiếp) để hai màn hình quản trị không ghi đè lẫn nhau
   const live = getAppSettings();
   const normalized = normalizeAppSettings({
@@ -41,7 +41,11 @@ export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string
   const path = 'appConfig/settings';
   try {
     const before = getAppSettings();
-    await setDoc(doc(db, 'appConfig', 'settings'), normalized, { merge: true });
+    // v12.23: chỉ Quản trị viên chính đổi tài khoản nhận tiền → người khác lưu thì không gửi bankTransfer (giữ nguyên bản đang lưu)
+    if (opts.keepBank) normalized.bankTransfer = before.bankTransfer;
+    const payload: any = { ...normalized };
+    if (opts.keepBank) delete payload.bankTransfer;
+    await setDoc(doc(db, 'appConfig', 'settings'), payload, { merge: true });
     const changed = (['level1Limits', 'trial', 'pricing', 'bankTransfer', 'launch', 'announcements'] as const)
       .filter(k => JSON.stringify((before as any)[k]) !== JSON.stringify((normalized as any)[k]));
     const NAMES: Record<string, string> = { level1Limits: 'giới hạn Level 1', trial: 'dịch thử miễn phí', pricing: 'bảng giá', bankTransfer: 'thông tin chuyển khoản', launch: 'chạy thử / khuyến mãi', announcements: 'thông báo' };
@@ -84,7 +88,10 @@ export async function saveLaunchSettings(
   });
   try {
     const before = getAppSettings();
-    await setDoc(doc(db, 'appConfig', 'settings'), normalized, { merge: true });
+    // v12.23: phần này không đổi tài khoản nhận tiền → không gửi bankTransfer (quy tắc chỉ cho Quản trị viên chính đổi)
+    const payload: any = { ...normalized };
+    delete payload.bankTransfer;
+    await setDoc(doc(db, 'appConfig', 'settings'), payload, { merge: true });
     const changed = (['level1Limits', 'trial', 'pricing', 'bankTransfer', 'launch', 'announcements'] as const)
       .filter(k => JSON.stringify((before as any)[k]) !== JSON.stringify((normalized as any)[k]));
     const NAMES: Record<string, string> = { level1Limits: 'giới hạn Level 1', trial: 'dịch thử miễn phí', pricing: 'bảng giá', bankTransfer: 'thông tin chuyển khoản', launch: 'chạy thử / khuyến mãi', announcements: 'thông báo' };

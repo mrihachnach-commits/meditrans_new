@@ -107,3 +107,12 @@
     });
   });
 })();
+
+// v13: menu điện thoại đóng khi chạm ra ngoài / bấm Esc / bấm mục
+(function(){
+  var m=document.querySelector('details.mnav'); if(!m) return;
+  document.addEventListener('click',function(e){ if(m.open && !m.contains(e.target)) m.open=false; });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && m.open){ m.open=false; var s=m.querySelector('summary'); if(s) s.focus(); } });
+  m.addEventListener('click',function(e){ var a=e.target.closest&&e.target.closest('a'); if(a) m.open=false; });
+  m.addEventListener('toggle',function(){ var s=m.querySelector('summary'); if(s) s.setAttribute('aria-label', m.open?'Đóng menu':'Mở menu'); });
+})();

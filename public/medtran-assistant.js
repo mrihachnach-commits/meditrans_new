@@ -65,12 +65,22 @@
     return t;
   }
   function render(md) {
-    var lines = String(md || "").replace(/\r/g, "").split("\n"), out = [], list = null;
-    function close() { if (list) { out.push("</" + list + ">"); list = null; } }
+    // v13: hỗ trợ danh sách lồng nhau (theo số dấu cách đầu dòng)
+    var lines = String(md || "").replace(/\r/g, "").split("\n"), out = [], stack = [];
+    function popOne() { var t = stack.pop(); out.push("</li></" + t.type + ">"); }
+    function close() { while (stack.length) popOne(); }
+    function item(type, indent, html) {
+      while (stack.length && stack[stack.length - 1].indent > indent) popOne();
+      var top = stack[stack.length - 1];
+      if (top && top.indent === indent && top.type !== type) { popOne(); top = stack[stack.length - 1]; }
+      if (top && top.indent === indent) out.push("</li>");
+      else { out.push("<" + type + ">"); stack.push({ type: type, indent: indent }); }
+      out.push("<li>" + html);
+    }
     lines.forEach(function (l) {
       var m;
-      if ((m = l.match(/^\s*(\d+)[.)]\s+(.*)$/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push("<li>" + inline(m[2]) + "</li>"); }
-      else if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); }
+      if ((m = l.match(/^(\s*)(\d+)[.)]\s+(.*)$/))) item("ol", m[1].length, inline(m[3]));
+      else if ((m = l.match(/^(\s*)[-*•]\s+(.*)$/))) item("ul", m[1].length, inline(m[2]));
       else if ((m = l.match(/^\s*#{1,6}\s+(.*)$/))) { close(); out.push("<p><strong>" + inline(m[1]) + "</strong></p>"); }
       else if (!l.trim()) { close(); }
       else { close(); out.push("<p>" + inline(l) + "</p>"); }
@@ -111,7 +121,7 @@
     "@keyframes b{0%,80%,100%{opacity:.3}40%{opacity:1}}",
     ".foot{border-top:1px solid #e8edf4;padding:10px 12px 12px}",
     ".row{display:flex;gap:8px;align-items:flex-end}",
-    "textarea{flex:1;resize:none;min-height:42px;max-height:120px;padding:10px 12px;border:1px solid #c5d0de;border-radius:12px;font:14px/1.45 Inter,system-ui,sans-serif;color:#172033;outline:none}",
+    "textarea{flex:1;resize:none;min-height:42px;max-height:120px;padding:10px 12px;border:1px solid #c5d0de;border-radius:12px;font:16px/1.45 Inter,system-ui,sans-serif;color:#172033;outline:none}",
     "textarea:focus{border-color:#2642a8;box-shadow:0 0 0 3px rgba(38,66,168,.15)}",
     ".send{width:42px;height:42px;flex:none;border:0;border-radius:12px;background:#2642a8;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     ".send:disabled{background:#93a0b4;cursor:default}.send svg{width:18px;height:18px}",
@@ -124,7 +134,7 @@
     ".fb h3{margin:0;font-size:15px}.fb p{margin:0;color:#4d5970;font-size:13px}",
     ".fb label{display:block;font-size:12px;font-weight:500;color:#4d5970;margin-bottom:4px}",
     ".fb textarea{width:100%;min-height:120px;max-height:240px;resize:vertical}",
-    ".fb input{width:100%;height:40px;padding:0 12px;border:1px solid #c5d0de;border-radius:10px;font:14px Inter,system-ui,sans-serif;color:#172033;outline:none}",
+    ".fb input{width:100%;height:40px;padding:0 12px;border:1px solid #c5d0de;border-radius:10px;font:16px Inter,system-ui,sans-serif;color:#172033;outline:none}",
     ".fb input:focus{border-color:#2642a8;box-shadow:0 0 0 3px rgba(38,66,168,.15)}",
     ".fb .acts{display:flex;gap:8px;justify-content:flex-end}",
     ".btn{height:40px;padding:0 16px;border-radius:10px;border:1px solid #c5d0de;background:#fff;color:#172033;font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}",

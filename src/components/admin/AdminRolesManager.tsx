@@ -1,20 +1,15 @@
-/** v12.20: Nhóm quản trị — quản trị viên chính tạo nhóm, giao quyền theo nhiệm vụ, gán quản trị vào nhóm, rà soát quyền */
+/** v12.20 (v12.23: mẫu nhanh theo 4 nhóm mới): Nhóm quản trị — quản trị viên chính tạo nhóm, giao quyền theo nhiệm vụ, gán quản trị vào nhóm, rà soát quyền */
 import React from 'react';
 import { KeyRound, Loader2, Plus, Edit2, Trash2, X, Check, ShieldCheck, RefreshCw, Lock } from 'lucide-react';
 import { readApiJson } from '../../lib/apiError';
 import { askConfirm } from '../ConfirmDialog';
-import { PERMS, PRIMARY_ONLY, FULL_ROLE_NAME, type PermDef } from '../../services/adminPerms';
+import { PERMS, PRIMARY_ONLY, FULL_ROLE_NAME, ROLE_PRESETS, type PermDef } from '../../services/adminPerms';
 
 interface Role { id: string; name: string; desc: string; perms: string[]; members: number }
 interface AdminAcc { uid: string; email: string; name: string; role: string; adminRole: string; isBlocked: boolean }
 interface Props { showToast: (m: string, t: 'success' | 'error' | 'info') => void; getIdToken: () => Promise<string> }
 
-const TEMPLATES: Array<{ name: string; desc: string; perms: string[] }> = [
-  { name: 'Hỗ trợ người dùng', desc: 'Trả lời người dùng, duyệt nâng hạng, xem tài khoản và nhật ký tài liệu', perms: ['users', 'upgrade', 'inbox', 'docs'] },
-  { name: 'Biên tập nội dung', desc: 'Bài viết, trang, SEO, báo lỗi trang', perms: ['site', 'seo', 'reports'] },
-  { name: 'Kỹ thuật', desc: 'Kiểm tra hệ thống, key hệ thống, thống kê và nhật ký', perms: ['system', 'syskeys', 'stats', 'logs', 'reports'] },
-  { name: 'Kế toán', desc: 'Duyệt chuyển khoản, bảng giá và khuyến mãi', perms: ['upgrade', 'settings'] },
-];
+const TEMPLATES = ROLE_PRESETS;
 const AREAS = [...new Set(PERMS.map(p => p.area))];
 
 export const AdminRolesManager: React.FC<Props> = ({ showToast, getIdToken }) => {
@@ -172,7 +167,7 @@ function RoleEditor({ value, onChange, onClose, onSave, busy }: { value: Partial
         <div className="p-5 space-y-4 overflow-y-auto">
           {!value.id && (
             <div className="flex flex-wrap gap-1.5 items-center"><span className="text-xs text-slate-500 mr-1">Mẫu nhanh:</span>
-              {TEMPLATES.map(t => <button key={t.name} type="button" onClick={() => onChange({ ...value, name: t.name, desc: t.desc, perms: t.perms })} className="h-7 px-2.5 rounded-full border border-slate-200 text-xs text-slate-700 hover:bg-slate-50">{t.name}</button>)}
+              {TEMPLATES.map(t => <button key={t.name} type="button" onClick={() => onChange({ ...value, name: t.name, desc: t.desc, perms: [...t.perms] })} className="h-7 px-2.5 rounded-full border border-slate-200 text-xs text-slate-700 hover:bg-slate-50">{t.name}</button>)}
             </div>
           )}
           <label className="block"><span className="text-xs text-slate-500">Tên nhóm</span>

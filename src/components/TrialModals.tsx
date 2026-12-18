@@ -2,10 +2,11 @@
  * v12.22: Dịch thử miễn phí (key Gemini của hệ thống, N trang/tài khoản).
  *  - TrialIntroModal: hiện 1 lần khi tài khoản mới / chưa có key mở ứng dụng.
  *  - TrialEndedModal: hiện khi dùng hết số trang dịch thử → hướng dẫn tự thêm key Gemini miễn phí.
+ *  - v13 TrialRequestModal: xin thêm trang dịch thử cho riêng tài khoản này (quản trị duyệt).
  * Không bao giờ hiện số key hay thông tin key của hệ thống.
  */
 import React from 'react';
-import { X, Sparkles, KeyRound, Info, ShieldAlert, Check } from 'lucide-react';
+import { X, Sparkles, KeyRound, Info, ShieldAlert, Check, Clock, Loader2, PlusCircle } from 'lucide-react';
 
 interface Limits { normal: number; layout: number; summary: number }
 
@@ -58,7 +59,9 @@ export function TrialIntroModal({ total, left, limits, onTry, onGuide }: { total
   );
 }
 
-export function TrialEndedModal({ total, limits, onClose, onGuide, onAddKey }: { total: number; limits: Limits; onClose: () => void; onGuide: () => void; onAddKey: () => void }) {
+export type TrialRequestState = { status: 'pending' | 'approved' | 'rejected'; pages?: number } | undefined;
+
+export function TrialEndedModal({ total, limits, onClose, onGuide, onAddKey, request, onRequestMore }: { total: number; limits: Limits; onClose: () => void; onGuide: () => void; onAddKey: () => void; request?: TrialRequestState; onRequestMore?: () => void }) {
   return (
     <Shell onClose={onClose} label="Đã dùng hết lượt dịch thử">
       <div className="p-5 sm:p-6 space-y-4">
@@ -74,9 +77,86 @@ export function TrialEndedModal({ total, limits, onClose, onGuide, onAddKey }: {
         </p>
         <LimitList l={limits} />
         <p className="text-[11px] text-slate-500 flex gap-1.5"><Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />Key chỉ lưu trong tài khoản của bạn; quản trị viên cũng không đọc được.</p>
+        {onRequestMore && (request?.status === 'pending'
+          ? <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex gap-1.5"><Clock className="w-3.5 h-3.5 shrink-0 mt-0.5" />Yêu cầu thêm trang dịch thử của bạn đang chờ quản trị viên duyệt.</p>
+          : <button type="button" onClick={onRequestMore} className="w-full text-left text-[12px] text-indigo-700 bg-indigo-50/60 border border-indigo-100 rounded-xl p-2.5 flex gap-1.5 hover:bg-indigo-50"><PlusCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /><span>Chưa cài được key? <b>Xin thêm trang dịch thử</b> cho tài khoản của bạn.</span></button>)}
         <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-1">
           <button type="button" onClick={onAddKey} className="h-10 px-4 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50">Tôi đã có key</button>
           <button type="button" onClick={onGuide} className="h-10 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 inline-flex items-center justify-center gap-1.5"><Info className="w-4 h-4" />Xem hướng dẫn có ảnh</button>
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
+const REASONS: Array<[string, string]> = [
+  ['evaluate', 'Cần dịch thêm để đánh giá trước khi cài key'],
+  ['key_trouble', 'Chưa cài được key Gemini'],
+  ['urgent', 'Cần dịch gấp cho công việc hoặc học tập'],
+  ['other', 'Lý do khác'],
+];
+
+/** v13: xin thêm trang dịch thử cho RIÊNG tài khoản này. Quản trị duyệt số trang thêm hoặc từ chối; kết quả về chuông thông báo. */
+export function TrialRequestModal({ used, total, request, onClose, onSubmit, onGuide }: {
+  used: number; total: number; request?: TrialRequestState; onClose: () => void;
+  onSubmit: (reason: string, note: string) => Promise<void>; onGuide: () => void;
+}) {
+  const [reason, setReason] = React.useState('');
+  const [note, setNote] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const pending = request?.status === 'pending';
+  const submit = async () => {
+    setErr('');
+    if (!reason) { setErr('Bạn chọn một lý do nhé.'); return; }
+    if (reason === 'other' && note.trim().length < 3) { setErr('Bạn ghi ngắn lý do vào ô ghi chú nhé.'); return; }
+    setBusy(true);
+    try { await onSubmit(reason, note.trim()); }
+    catch (e: any) { setErr(e?.message || 'Chưa gửi được yêu cầu. Bạn thử lại sau ít phút.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Shell onClose={onClose} label="Xin thêm trang dịch thử">
+      <div className="p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><PlusCircle className="w-5 h-5" /></span>
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">Xin thêm trang dịch thử</h3>
+            <p className="text-xs text-slate-500">Bạn đã dùng <b className="tabular-nums">{Math.min(used, total)}/{total}</b> trang · chỉ áp dụng cho tài khoản của bạn</p>
+          </div>
+        </div>
+        {pending ? (
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3 flex gap-2"><Clock className="w-4 h-4 shrink-0 mt-0.5" />Yêu cầu của bạn đang chờ quản trị viên duyệt. Kết quả sẽ hiện ở chuông thông báo.</p>
+        ) : (
+          <>
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium text-slate-800 mb-1.5">Vì sao bạn cần thêm trang?</legend>
+              {REASONS.map(([id, label]) => (
+                <label key={id} className={`flex items-center gap-2.5 min-h-[40px] px-3 rounded-xl border cursor-pointer text-[13px] ${reason === id ? 'border-indigo-300 bg-indigo-50/60 text-slate-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+                  <input type="radio" name="trial-reason" value={id} checked={reason === id} onChange={() => setReason(id)} className="accent-indigo-600" />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <div>
+              <label htmlFor="trial-note" className="text-sm font-medium text-slate-800">Ghi chú <span className="font-normal text-slate-400">{reason === 'other' ? '(bắt buộc)' : '(không bắt buộc)'}</span></label>
+              <textarea id="trial-note" value={note} onChange={e => setNote(e.target.value.slice(0, 500))} rows={3}
+                placeholder="Ví dụ: tài liệu bao nhiêu trang, cần trong bao lâu"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none resize-none" />
+              <div className="text-[11px] text-slate-400 text-right tabular-nums">{note.length}/500</div>
+            </div>
+            {request?.status === 'rejected' && <p className="text-[12px] text-slate-500">Yêu cầu trước chưa được duyệt; lý do nằm ở chuông thông báo. Bạn vẫn gửi lại được.</p>}
+            {err && <p role="alert" className="text-[12px] text-rose-700">{err}</p>}
+          </>
+        )}
+        <p className="text-[11px] text-slate-500 flex gap-1.5"><Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />Cách lâu dài là thêm key Gemini miễn phí của bạn, khoảng 2 phút.<button type="button" onClick={onGuide} className="text-indigo-700 font-medium hover:underline whitespace-nowrap">Xem hướng dẫn</button></p>
+        <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-1">
+          <button type="button" onClick={onClose} className="h-10 px-4 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50">{pending ? 'Đóng' : 'Để sau'}</button>
+          {!pending && (
+            <button type="button" onClick={submit} disabled={busy} className="h-10 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}Gửi yêu cầu
+            </button>
+          )}
         </div>
       </div>
     </Shell>

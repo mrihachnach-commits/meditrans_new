@@ -30,6 +30,8 @@ export interface RunStyle {
   bold: boolean;
   italic: boolean;
   color: RGB | null;
+  /** v13: gạch chân (nét vẽ dưới chữ trong PDF) */
+  underline?: boolean;
 }
 
 interface NormItem {
@@ -48,6 +50,8 @@ interface NormItem {
   dropCap?: boolean;
   /** v11: cỡ chữ GHI TRONG PDF (trước khi hiệu chỉnh theo mực trên ảnh) */
   pdfSize?: number;
+  /** v13: chữ nằm trên nét gạch chân */
+  underline?: boolean;
 }
 
 interface Run extends RunStyle { text: string; }
@@ -193,7 +197,7 @@ function sameColor(a: RGB | null, b: RGB | null): boolean {
 }
 
 function sameStyle(a: RunStyle, b: RunStyle): boolean {
-  return a.bold === b.bold && a.italic === b.italic && sameColor(a.color, b.color);
+  return a.bold === b.bold && a.italic === b.italic && !!a.underline === !!b.underline && sameColor(a.color, b.color);
 }
 
 const SUPERSCRIPT_MAP: Record<string, string> = {
@@ -1136,7 +1140,7 @@ function makeSegment(items: NormItem[]): Segment {
       !/^[,.;:!?)\]}%]/.test(piece) && !/[([{]$/.test(runs[runs.length - 1].text);
     const style: RunStyle = isSup && lastStyle
       ? lastStyle
-      : { bold: it.bold, italic: it.italic, color: it.color };
+      : { bold: it.bold, italic: it.italic, color: it.color, underline: !!it.underline };
     // Item không có chữ cái (dấu câu, số) kế thừa kiểu chữ trước để tránh vỡ vụn
     // (số trích dẫn màu xanh "6, 7" có chữ số → giữ màu riêng; trước đây bị kế thừa màu đen của chữ trước)
     const effective: RunStyle = !/[\p{L}\p{N}]/u.test(piece) && lastStyle ? lastStyle : style;
@@ -1395,13 +1399,34 @@ export function isUnderlineRule(r: HRule, items: NormItem[]): boolean {
     r.x0 >= minX - 0.5 * size && maxGap < 2.5 * size;
 }
 
+/** v13: gạch chân là nét vẽ, không nằm trong font → đánh dấu phần chữ nằm trên nét gạch (tách mẩu chữ nếu chỉ gạch một phần). */
+function markUnderlines(items: NormItem[], ul: HRule[]): NormItem[] {
+  if (!ul.length) return items;
+  const out: NormItem[] = [];
+  for (const it of items) {
+    const hits = it.str.trim() ? ul.filter(r => r.y > it.y && r.y < it.y + 0.32 * it.size && r.x0 < it.x + it.w && r.x1 > it.x) : [];
+    if (!hits.length) { out.push(it); continue; }
+    const n = it.str.length, cw = it.w / Math.max(1, n);
+    const on = (i: number) => { const cx = it.x + (i + 0.5) * cw; return hits.some(r => cx >= r.x0 - 0.3 * cw && cx <= r.x1 + 0.3 * cw); };
+    let s = 0;
+    for (let i = 1; i <= n; i++) {
+      if (i < n && on(i) === on(s)) continue;
+      out.push({ ...it, str: it.str.slice(s, i), x: it.x + s * cw, w: (i - s) * cw, underline: on(s) });
+      s = i;
+    }
+  }
+  return out;
+}
+
 export function buildBlocks(
   items: NormItem[], pageWidth: number, pageHeight = pageWidth * 1.414, gutterOverride?: number[], rules: HRule[] = [], boxes: TextBox[] = [],
 ): LayoutBlock[] {
   const gutters = gutterOverride ?? defaultGutters(splitLeadingBullets(items));
   // v10.6: gạch chân chữ (nằm sát dưới đường chân chữ, chữ phủ gần kín chiều dài) không phải đường kẻ bảng.
   // Trước đây gạch chân các mục "Selection of the best cardiac phase:" làm cả cột văn bản bị coi là bảng có kẻ.
-  rules = rules.filter(r => !isUnderlineRule(r, items));
+  const ulRules = rules.filter(r => isUnderlineRule(r, items));
+  rules = rules.filter(r => !ulRules.includes(r));
+  items = markUnderlines(items, ulRules);
   const segments = buildSegments(items, gutters, rules).filter(s => s.text.length > 0);
   segments.sort((a, b) => a.y - b.y || a.x0 - b.x0);
   // v10.8: khung chữ (ô lưu đồ) chứa dòng — khung nhỏ nhất bao trọn dòng. Khung có ≥ 2 mẩu chữ đứng cạnh nhau cùng hàng
@@ -1751,6 +1776,21 @@ export function buildBlocks(
     }
     return fb;
   });
+  // v13: ô gộp / hàng có ô trống không còn "hai ô cùng hàng" → khối bị coi là chữ thường, vẽ cỡ riêng.
+  // Khối nằm gọn trong khung của một bảng đã nhận ra → gán cùng mã bảng.
+  const tFrames = new Map<string, { x0: number; x1: number; top: number; bottom: number }>();
+  for (const b of blocks) {
+    if (!b.tableId) continue;
+    const f = tFrames.get(b.tableId);
+    if (!f) tFrames.set(b.tableId, { x0: b.x0, x1: b.x1, top: b.top, bottom: b.bottom });
+    else { f.x0 = Math.min(f.x0, b.x0); f.x1 = Math.max(f.x1, b.x1); f.top = Math.min(f.top, b.top); f.bottom = Math.max(f.bottom, b.bottom); }
+  }
+  for (const b of blocks) {
+    if (b.tableId || b.box) continue;
+    for (const [id, f] of tFrames) {
+      if (b.x0 >= f.x0 - 0.5 * b.size && b.x1 <= f.x1 + 0.5 * b.size && b.top >= f.top - 0.3 * b.size && b.bottom <= f.bottom + 0.3 * b.size) { b.tableId = id; break; }
+    }
+  }
   attachDropCaps(blocks, items);
   // Khối 1 dòng nằm sát lề phải của vùng nội dung (tiêu đề chạy, số trang…) → căn phải
   const rightEdge = Math.max(...blocks.map(b => b.x1));
@@ -1901,8 +1941,8 @@ function finalizeBlock(b: WorkBlock, pageWidth: number): LayoutBlock {
   // Kiểu chủ đạo theo số chữ cái
   const tally = new Map<string, { style: RunStyle; n: number }>();
   for (const r of runs) {
-    const key = `${r.bold}|${r.italic}|${isDark(r.color) ? 'dark' : `${Math.round((r.color!.r) / 40)},${Math.round(r.color!.g / 40)},${Math.round(r.color!.b / 40)}`}`;
-    const e = tally.get(key) || { style: { bold: r.bold, italic: r.italic, color: r.color }, n: 0 };
+    const key = `${r.bold}|${r.italic}|${!!r.underline}|${isDark(r.color) ? 'dark' : `${Math.round((r.color!.r) / 40)},${Math.round(r.color!.g / 40)},${Math.round(r.color!.b / 40)}`}`;
+    const e = tally.get(key) || { style: { bold: r.bold, italic: r.italic, color: r.color, underline: !!r.underline }, n: 0 };
     e.n += Math.max(0.5, letterCount(r.text));
     tally.set(key, e);
   }
@@ -1918,7 +1958,7 @@ function finalizeBlock(b: WorkBlock, pageWidth: number): LayoutBlock {
     plain += r.text;
     if (sameStyle(r, baseStyle) || !/[\p{L}\p{N}]/u.test(r.text)) { text += r.text; continue; }
     let k = styles.findIndex(s => sameStyle(s, r));
-    if (k < 0) { styles.push({ bold: r.bold, italic: r.italic, color: r.color }); k = styles.length - 1; }
+    if (k < 0) { styles.push({ bold: r.bold, italic: r.italic, color: r.color, underline: !!r.underline }); k = styles.length - 1; }
     // Dấu câu/khoảng trắng ở hai đầu để ngoài thẻ
     const mm = r.text.match(/^([^\p{L}\p{N}]*)([\s\S]*?[\p{L}\p{N}])([^\p{L}\p{N}]*)$/u);
     if (!mm) { text += r.text; continue; }
@@ -2437,9 +2477,17 @@ function drawLaidOut(
         ctx.font = font;
         ctx.fillStyle = p.style.color ? rgbCss(p.style.color) : '#1a1a1a';
         put(p.text, x, y);
-        x += m.width(p.text, font) * hs;
+        const pw = m.width(p.text, font) * hs;
+        // v13: vẽ lại gạch chân cho chữ dịch
+        if (p.style.underline && /\S/.test(p.text)) ctx.fillRect(x, y + 0.12 * size, pw, Math.max(1, 0.06 * size));
+        x += pw;
       }
-      if (wi < line.length - 1) x += gap;
+      if (wi < line.length - 1) {
+        // gạch liền qua khoảng trắng giữa hai từ cùng gạch chân
+        const nx = line[wi + 1];
+        if (w[w.length - 1]?.style.underline && nx?.[0]?.style.underline) ctx.fillRect(x, y + 0.12 * size, gap, Math.max(1, 0.06 * size));
+        x += gap;
+      }
     });
     if (textSink && line.length) {
       const text = line.map(w => w.map(p => p.text).join('')).join(' ').trim();
@@ -2817,21 +2865,24 @@ export function paintTranslatedPage(
     if (xb <= xa || yb <= ya) return;
     if (cleanOk && !both) { // nhãn trong ảnh: bản không-chữ vẫn còn nguyên nhãn (chữ nằm trong ảnh) → không dùng
       const d = img.data, c = clean!.data;
-      let inkOrig = 0, removed = 0, samples = 0;
+      let inkOrig = 0, removed = 0, samples = 0, diffAll = 0;
       for (let yy = ya; yy < yb; yy += 2) {
         for (let xx = xa; xx < xb; xx += 2) {
           const i = (yy * W + xx) * 4;
           samples++;
+          // v13: đo thêm phần khác biệt với bản không-chữ, không phụ thuộc màu nền (nền đo sai vẫn chép đúng nền thật)
+          const gone = Math.abs(d[i] - c[i]) + Math.abs(d[i + 1] - c[i + 1]) + Math.abs(d[i + 2] - c[i + 2]) > 60;
+          if (gone) diffAll++;
           const ink = Math.abs(d[i] - bg.r) + Math.abs(d[i + 1] - bg.g) + Math.abs(d[i + 2] - bg.b) > 90;
           if (!ink) continue;
           inkOrig++;
-          if (Math.abs(d[i] - c[i]) + Math.abs(d[i + 1] - c[i + 1]) + Math.abs(d[i + 2] - c[i + 2]) > 60) removed++;
+          if (gone) removed++;
         }
       }
       // Có chữ vector bị bỏ trong bản không-chữ → chép nền thật: chỉ chữ biến mất, logo/ảnh/khung trong vùng vẫn giữ
       // v10.2: chữ trên nền ảnh/gradient: "mực" đo theo màu nền phổ biến gồm cả vân ảnh → tỉ lệ cũ không đạt, rơi xuống
       // cách lấp từ viền → vệt chữ kéo dọc. Chữ thật sự biến mất trong bản không-chữ (≥ 1,5% vùng) là đủ tin.
-      if (inkOrig === 0 || removed >= 0.15 * inkOrig || removed >= Math.max(4, 0.015 * samples)) {
+      if (inkOrig === 0 || removed >= 0.15 * inkOrig || removed >= Math.max(4, 0.015 * samples) || diffAll >= Math.max(6, 0.03 * samples)) {
         ctx.putImageData(clean!, 0, 0, xa, ya, xb - xa, yb - ya);
         return;
       }
@@ -3037,6 +3088,11 @@ export function paintTranslatedPage(
   for (const b of targets) {
     const padX = 0.15 * b.size;
     const stats = regionStats(img, b.x0 - padX, b.top - 0.05 * b.size, b.x1 + padX, b.bottom + 0.1 * b.size);
+    // v13: chữ to sáng màu trên nền ảnh / dải màu chuyển (trang bìa): màu "phổ biến nhất" có thể là chính màu chữ → đo nền trên bản không-chữ
+    if (cleanOk) {
+      const cs = regionStats(clean!, b.x0 - padX, b.top - 0.05 * b.size, b.x1 + padX, b.bottom + 0.1 * b.size);
+      if (colorDist(cs.bg, stats.bg) > 60) stats.bg = cs.bg;
+    }
     let limit = b.bottom < H * 0.93 ? Math.min(H * 0.985, Math.max(b.bottom, contentBottom + 0.5 * b.size)) : H * 0.985;
     for (const o of blocks) {
       if (o === b || o.top <= b.bottom - 1) continue;
@@ -3665,8 +3721,9 @@ export function paintTranslatedPage(
     erase(left, top, right - left, bottom - top, inf.stats.bg, b.size, !!b.figLabel);
     // v10.6: gạch chân của bản gốc (đường vector) còn nguyên trong nền "không chữ" → sau khi chữ dịch chảy lại, nét gạch
     // nằm giữa dòng mới trông như gạch ngang chữ. Xoá các nét ngang mảnh nằm gọn trong khối (không chạy ra ngoài như kẻ bảng).
-    if (!b.tableId && !b.figLabel && !b.rotate && !b.fromOcr && b.translatable) {
-      const bx = { b, x0: Math.max(left, b.x0 - 0.3 * b.size), y0: top, x1: Math.min(right, b.x1 + 0.3 * b.size), y1: Math.max(bottom, b.bottom + 0.35 * b.size), bg: inf.stats.bg };
+    // v13: cả ô bảng — đường kẻ hàng/cột chạy ra ngoài vùng ô nên vẫn được giữ nhờ kiểm tra "beyond" trong scrubUnderlines
+    if (!b.figLabel && !b.rotate && !b.fromOcr && b.translatable) {
+      const bx = { b, x0: Math.max(left, b.x0 - 0.3 * b.size), y0: top, x1: Math.min(right, b.x1 + 0.3 * b.size), y1: b.tableId ? b.bottom + 0.3 * b.size : Math.max(bottom, b.bottom + 0.35 * b.size), bg: inf.stats.bg };
       scrubJobs.push(() => scrubUnderlines(bx.b, bx.x0, bx.y0, bx.x1, bx.y1, bx.bg)); // chạy sau khi xoá hết (khối kề chép lại nền)
     }
     if (b.dropCap) {

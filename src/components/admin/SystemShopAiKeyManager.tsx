@@ -5,6 +5,7 @@ import {
   ChevronLeft, ChevronRight, ListPlus, FlaskConical,
 } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
+import { staffCan } from '../../services/staffAccess';
 
 /** Key hệ thống như máy chủ trả về: KHÔNG có giá trị key, chỉ bản che 4 ký tự cuối. */
 type Scope = 'none' | 'all' | 'users';
@@ -390,7 +391,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
           <button disabled={bulkOpBusy} onClick={() => runBulk('scope', { scope: 'all', minLevel: 4 })} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Toàn hệ thống (L4+)</button>
           <button disabled={bulkOpBusy} onClick={() => runBulk('trial', { trial: true })} className="h-7 px-2.5 rounded-md bg-violet-500/70 hover:bg-violet-500 disabled:opacity-50">Vào nhóm dịch thử</button>
           <button disabled={bulkOpBusy} onClick={() => runBulk('trial', { trial: false })} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Bỏ khỏi dịch thử</button>
-          <button disabled={bulkOpBusy} onClick={() => runBulk('delete')} className="h-7 px-2.5 rounded-md bg-rose-500/80 hover:bg-rose-500 disabled:opacity-50">Xoá</button>
+          {staffCan('delete') && <button disabled={bulkOpBusy} onClick={() => runBulk('delete')} className="h-7 px-2.5 rounded-md bg-rose-500/80 hover:bg-rose-500 disabled:opacity-50">Xoá</button>}
           {bulkOpBusy && <Loader2 className="w-4 h-4 animate-spin" />}
           <button onClick={() => setSelected(new Set())} className="ml-auto h-7 px-2.5 rounded-md hover:bg-white/10">Bỏ chọn</button>
         </div>
@@ -453,7 +454,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                         <button onClick={() => setSharing(k)} className="h-7 px-2.5 rounded-md text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 inline-flex items-center gap-1"><Share2 className="w-3.5 h-3.5" />Chia sẻ</button>
                         <button onClick={() => handleTestSingleKey(k)} disabled={testingId === k.id} className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-md" title="Chạy thử" aria-label={`Chạy thử ${k.name}`}>{testingId === k.id ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" /> : <Play className="w-3.5 h-3.5" />}</button>
                         <button onClick={() => { setEditingId(k.id); setEditData({ name: k.name, value: '', provider: k.provider || 'shopaikey', baseUrl: k.baseUrl || '', isActive: k.isActive }); }} className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-md" title="Chỉnh sửa" aria-label={`Sửa ${k.name}`}><Edit2 className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => handleDelete(k)} className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-md" title="Xoá" aria-label={`Xoá ${k.name}`}><Trash2 className="w-3.5 h-3.5" /></button>
+                        {staffCan('delete') && <button onClick={() => handleDelete(k)} className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-md" title="Xoá" aria-label={`Xoá ${k.name}`}><Trash2 className="w-3.5 h-3.5" /></button>}
                       </>
                     )}
                   </div>

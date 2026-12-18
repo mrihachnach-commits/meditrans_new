@@ -28,7 +28,28 @@ function permFor(action: string, req: any): string | string[] | null {
     case "diagnostics": return "system";
     case "system-keys": return "syskeys";
     case "posts": return m === "GET" ? ["site", "seo"] : a === "saveSeo" ? "seo" : "site";
+    case "revenue": return "revenue";
+    case "trial-requests": return ["users", "upgrade"]; // v13: xin thêm trang dịch thử
     default: return null;
+  }
+}
+
+/**
+ * v12.23: thao tác XOÁ cần thêm quyền "delete" (ngoài quyền của chức năng).
+ * Nhóm không có quyền này (vd. "Quản trị chung") chỉ thêm và sửa. Quản trị viên chính và Level 5 Toàn quyền luôn xoá được.
+ */
+function isDeleteOp(action: string, req: any): boolean {
+  if (String(req.method || "GET").toUpperCase() !== "POST") return false;
+  const b = req.body || {};
+  const a = String(b.action || ""), op = String(b.op || "");
+  switch (action) {
+    case "delete-user": return true;
+    case "user-keys": return a === "delete";
+    case "system-keys": return a === "delete" || (a === "bulk" && op === "delete");
+    case "posts": return a === "deleteComment" || a === "deleteMessage";
+    case "page-reports": return op === "delete";
+    case "diagnostics": return a === "purgeOrphan" || a === "purgeLogs";
+    default: return false;
   }
 }
 const ROUTES: Record<string, () => Promise<Handler>> = {
@@ -48,6 +69,8 @@ const ROUTES: Record<string, () => Promise<Handler>> = {
   "doc-activity": async () => (await import("../../lib/docs/docActivity.js")).default,
   "admin-roles": async () => (await import("../../lib/admin/admin-roles.js")).default,
   "payments": async () => (await import("../../lib/pay/sepay.js")).paymentsAdminHandler,
+  "revenue": async () => (await import("../../lib/stats/revenue.js")).default,
+  "trial-requests": async () => (await import("../../lib/trial/trialRequests.js")).default,
 };
 
 export default async function handler(req: any, res: any) {
@@ -72,8 +95,10 @@ export default async function handler(req: any, res: any) {
   const need = permFor(action, req);
   if (need) {
     try {
-      const { requirePerm } = await import("../../lib/admin/perms.js");
-      (req as any).staff = await requirePerm(req, need);
+      const { requirePerm, assertPerm } = await import("../../lib/admin/perms.js");
+      const staff = await requirePerm(req, need);
+      if (isDeleteOp(action, req)) assertPerm(staff, "delete");
+      (req as any).staff = staff;
     } catch (e: any) {
       const status = Number(e?.status) || 500;
       return res.status(status).json({ error: e?.error || String(e?.message || e).slice(0, 300) });

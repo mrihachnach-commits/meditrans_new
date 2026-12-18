@@ -104,6 +104,19 @@ export default async function handler(req: CustomRequest, res: any) {
       }
       const owner = await db.collection("users").doc(uid).get();
       if (!owner.exists) return res.status(404).json({ error: "Không tìm thấy tài khoản." });
+      // v13: không thêm trùng key; Level 1–2 chỉ dùng 1 key (key cũ nhất) → không thêm key thứ hai bị khoá
+      const existing = await col.where("ownerId", "==", uid).get();
+      if (existing.docs.some(d => String(d.data()?.value || "").trim() === value)) {
+        return res.status(409).json({ error: "Tài khoản này đã có đúng key này rồi." });
+      }
+      const ownerLevel = getEffectiveUserLevel(owner.data() as any, false);
+      const ownCount = existing.docs.filter(d => String(d.data()?.value || "").trim()).length;
+      if (ownerLevel <= 2 && ownCount >= 1 && body.replace !== true) {
+        return res.status(409).json({ error: `Tài khoản Level ${ownerLevel} chỉ dùng 1 key. Xoá key cũ của họ trước rồi thêm lại.`, code: "LEVEL_KEY_CAP" });
+      }
+      if (ownerLevel <= 2 && body.replace === true) {
+        await Promise.all(existing.docs.map(d => d.ref.delete()));
+      }
       const gem = body.engine === "gemini" || value.startsWith("AIza") || value.startsWith("AQ.");
       const ref = await col.add({
         ownerId: uid,

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { UserProfile } from '../../types';
 import { X, Plus, Key, KeyRound, Trash2, CheckCircle2, AlertCircle, Loader2, Shield, Lock, Eye, EyeOff, Copy } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
+import { staffCan } from '../../services/staffAccess';
 
 interface UserKeysManagerModalProps {
   user: UserProfile;
@@ -263,7 +264,7 @@ export const UserKeysManagerModal: React.FC<UserKeysManagerModalProps> = ({ user
                       </span>
                       <span className="font-semibold text-slate-800 text-xs">{String(k.name || '').replace(/\s*\((?:Gemini\s*)?\d+(?:\.\d+)?\s*Flash[- ]?Lite\)\s*$/i, '')}</span>
                     </div>
-                    {isFull && (
+                    {isFull && staffCan('delete') && (
                       <button
                         onClick={() => handleDeleteKey(k.id)}
                         disabled={busyId === k.id}

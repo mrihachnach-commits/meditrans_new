@@ -2,6 +2,7 @@ import { redactKeys } from "../../src/utils/redactKeys.js";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { verifyUserToken, isPrimaryAdminToken } from "../_utils.js";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
+import { serverQuotaEnabled, bucketOfKind, cleanPageId, isLevel1, level1Limits, claimLevel1Page, refundLevel1Page } from "../../lib/quota/level1Pages.js";
 
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
 // v12.21.1: người dùng chọn được model Gemini (Cấu hình Proxy Engine); máy chủ chỉ nhận các model trong danh sách
@@ -70,12 +71,16 @@ export default async function handler(req: any, res: any) {
   }
 
   // Kiểm tra tài khoản có bị khóa hay không (nếu có Admin SDK)
+  let adminDb: any = null;
+  let userDoc: any = null;
   try {
     const adminApp = getAdminApp();
     if (adminApp && uid && !isPrimaryAdmin && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
       const dbId = firebaseConfig.firestoreDatabaseId || "ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b";
-      const snap = await getAdminFirestore(adminApp, dbId).collection("users").doc(uid).get();
-      if (snap.exists && snap.data()?.isBlocked) {
+      adminDb = getAdminFirestore(adminApp, dbId);
+      const snap = await adminDb.collection("users").doc(uid).get();
+      userDoc = snap.exists ? snap.data() || {} : null;
+      if (userDoc?.isBlocked) {
         return res.status(403).json({ error: "Tài khoản của bạn đã bị khóa." });
       }
     }
@@ -114,6 +119,24 @@ export default async function handler(req: any, res: any) {
       : undefined;
   const responseSchema =
     body?.responseSchema && typeof body.responseSchema === "object" ? body.responseSchema : undefined;
+  // v12.22.2: Level 1 — đếm trang ở máy chủ theo ngày giờ Việt Nam (xem lib/quota/level1Pages.ts)
+  let pageClaim: { bucket: any; pageId: string; day: string } | null = null;
+  if (adminDb && serverQuotaEnabled() && isLevel1(userDoc)) {
+    const bucket = bucketOfKind(body?.kind);
+    const rawPage = req.headers["x-mt-page"];
+    const pageId = cleanPageId(Array.isArray(rawPage) ? rawPage[0] : rawPage);
+    if (bucket && pageId) {
+      const ticket = await claimLevel1Page(adminDb, String(uid), bucket, pageId, await level1Limits(adminDb));
+      if (ticket.ok === false) {
+        const deny = ticket as { status: number; error: string; reason: string };
+        // 409 (không phải 429): trình duyệt không xoay key / thử lại khi hết hạn mức ngày
+        return res.status(deny.status).json({ error: deny.error, reason: deny.reason });
+      }
+      const okTicket = ticket as { newPage: boolean; day: string };
+      if (okTicket.newPage) pageClaim = { bucket, pageId, day: okTicket.day };
+    }
+  }
+
   const thinkingLevelKey = String(body?.thinkingLevel || "LOW").toUpperCase();
   const resolvedThinkingLevel = THINKING_LEVEL_MAP[thinkingLevelKey] ?? ThinkingLevel.LOW;
 
@@ -242,8 +265,10 @@ export default async function handler(req: any, res: any) {
     }
     const text = response?.text ?? "";
     const finishReason = response?.candidates?.[0]?.finishReason || null;
-    return res.status(200).json({ text, finishReason, model: requestedModel });
+    return res.status(200).json({ text, finishReason });
   } catch (err: any) {
+    // Trang mới mà lượt gọi lỗi / bị huỷ → trả lại trang (trình duyệt cũng không tính trang này)
+    if (pageClaim && adminDb) await refundLevel1Page(adminDb, String(uid), pageClaim.bucket, pageClaim.pageId, pageClaim.day);
     if (err?.name === "AbortError" || abortController.signal.aborted) {
       if (!res.headersSent) return res.status(499).end();
       if (!res.writableEnded) return res.end();
@@ -258,7 +283,6 @@ export default async function handler(req: any, res: any) {
       return res.status(httpStatus).json({
         error: safeMsg,
         upstreamStatus: status,
-        model: requestedModel,
       });
     }
     if (!res.writableEnded) {

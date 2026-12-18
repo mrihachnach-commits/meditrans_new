@@ -5,6 +5,7 @@ import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, RefreshCcw, Da
 import { listOutbox, retryOutbox, clearPermanent, removeOutbox, OUTBOX_EVENT, OutboxItem } from '../../services/syncOutbox';
 import { isMysqlStore, browserConnectionTest, type ConnStep } from '../../services/translationStore';
 import { askConfirm } from '../ConfirmDialog';
+import { staffCan } from '../../services/staffAccess';
 
 /**
  * v11.16: Kiểm tra hệ thống (Quản trị viên Level 5)
@@ -204,9 +205,9 @@ export const SystemHealthPanel: React.FC<{
                 {(sync.orphans || []).map((o: any) => (
                   <div key={o.uid} className="flex items-center gap-2 mt-2 text-xs">
                     <span className="font-mono flex-1 truncate">{o.uid}</span><span>{o.rows} dòng</span>
-                    <button onClick={() => purgeOrphan(o.uid)} disabled={busy !== ''} className="h-7 px-2 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                    {staffCan('delete') && <button onClick={() => purgeOrphan(o.uid)} disabled={busy !== ''} className="h-7 px-2 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-50">
                       {busy === o.uid ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Xoá dữ liệu'}
-                    </button>
+                    </button>}
                   </div>
                 ))}
               </div>

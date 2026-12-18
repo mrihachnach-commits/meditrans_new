@@ -133,12 +133,25 @@ export async function sepayWebhookHandler(req: any, res: any) {
     const reqRef = a.requestId ? db.collection("upgradeRequests").doc(a.requestId) : null;
     if (reqRef && ["approved", "paid_waiting", "underpaid", "disabled"].includes(a.outcome)) {
       // ghi nhận tiền vào yêu cầu; người dùng chưa bấm "Tôi đã chuyển khoản" thì coi như đã báo
-      await db.runTransaction(async (tx: any) => {
+      // v12.22.2: mỗi mã giao dịch SePay chỉ cộng tiền MỘT lần (payTxIds) — lần xử lý trước lỗi giữa chừng rồi SePay
+      // gửi lại thì không cộng trùng. Số tiền đã nhận đọc trong transaction → hai giao dịch về cùng lúc không đọc lệch.
+      const paid: number = await db.runTransaction(async (tx: any) => {
         const s = await tx.get(reqRef); const r = s.data() || {};
-        const patch: any = { paidAmount: FieldValue.increment(t.amount), paySource: "sepay", payRef: txId, paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() };
+        const before = Math.max(0, Number(r.paidAmount) || 0);
+        const seen: string[] = Array.isArray(r.payTxIds) ? r.payTxIds.map(String) : [];
+        if (seen.includes(txId)) return before; // giao dịch này đã được cộng ở lần xử lý trước
+        const patch: any = { paidAmount: FieldValue.increment(t.amount), payTxIds: FieldValue.arrayUnion(txId), paySource: "sepay", payRef: txId, paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() };
         if (r.status === "awaiting") { patch.status = "pending"; patch.reportedAt = FieldValue.serverTimestamp(); }
         tx.update(reqRef, patch);
+        return before + t.amount;
       });
+      // Tính lại kết quả theo tổng tiền thật sự đã ghi nhận
+      if (paid < a.due) {
+        a.outcome = "underpaid"; a.note = `Đã nhận ${vnd(paid)}, cần ${vnd(a.due)}`;
+      } else if (a.outcome === "underpaid") {
+        a.outcome = !cfg.enabled ? "disabled" : !cfg.autoApprove ? "paid_waiting" : "approved";
+        a.note = a.outcome === "disabled" ? "Tự động đang tắt" : a.outcome === "paid_waiting" ? "Chế độ chỉ báo, không tự duyệt" : "";
+      }
     }
 
     let summary = "";

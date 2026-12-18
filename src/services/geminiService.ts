@@ -203,6 +203,11 @@ function trialHeaders(isSystemProxy: boolean, signal?: AbortSignal): Record<stri
   const id = trialPageIdOfSignal(signal);
   return id ? { 'X-MT-Page': id } : {};
 }
+/** v12.22.2: mã trang gửi kèm lượt gọi key Gemini riêng (máy chủ đếm hạn mức trang/ngày của Level 1) */
+function pageIdHeader(signal?: AbortSignal): Record<string, string> {
+  const id = trialPageIdOfSignal(signal);
+  return id ? { 'X-MT-Page': id } : {};
+}
 /** v12.22: báo số trang dịch thử còn lại / đã hết cho giao diện (sự kiện cửa sổ) */
 function noteTrialResponse(response: Response) {
   if (typeof window === 'undefined') return;
@@ -850,11 +855,13 @@ export class GeminiService implements TranslationService {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
           'x-gemini-api-key': key.trim(),
+          ...pageIdHeader(signal),
         },
         body: JSON.stringify({
           prompt: opts.prompt,
           systemInstruction: opts.systemInstruction,
           imageBase64: opts.imageBase64,
+          kind: opts.kind,
           thinkingLevel: opts.thinkingLevel || 'LOW',
           model: gModel,
           stream: true,
@@ -952,11 +959,13 @@ export class GeminiService implements TranslationService {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
           'x-gemini-api-key': key.trim(),
+          ...pageIdHeader(signal),
         },
         body: JSON.stringify({
           prompt: opts.prompt,
           systemInstruction: opts.systemInstruction,
           imageBase64: opts.imageBase64,
+          kind: opts.kind,
           thinkingLevel: opts.thinkingLevel || 'LOW',
           responseMimeType: opts.responseMimeType,
           responseSchema: opts.responseSchema,
@@ -1770,8 +1779,14 @@ Example of the expected shape:
   }
 
   async *summarizeContent(content: string, type: 'page' | 'document' | 'chapter', signal?: AbortSignal): AsyncGenerator<string> {
-    const systemInstruction = `BÁC SĨ CHUYÊN KHOA: Tóm tắt nội dung y khoa Markdown.`;
-    const prompt = `Tóm tắt (${type}):\n\n${content}`;
+    // v13: lời nhắc rõ ràng hơn (không thêm thông tin ngoài trang, không chào hỏi), dùng cùng bảng thuật ngữ và văn phong với bản dịch
+    const systemInstruction = `Bạn tóm tắt tài liệu y khoa tiếng Anh thành tiếng Việt cho bác sĩ.
+Quy tắc:
+1. Chỉ dùng thông tin có trong nội dung được gửi. Không thêm kiến thức ngoài, không suy đoán mục đích, đối tượng độc giả hay nội dung các trang khác.
+2. Không chào hỏi, không giới thiệu bản thân, không câu kết. Bắt đầu ngay bằng nội dung.
+3. Định dạng Markdown: một dòng ý chính, sau đó gạch đầu dòng các ý quan trọng (số liệu, chỉ định, chống chỉ định, tiêu chuẩn chẩn đoán giữ nguyên con số và đơn vị).
+4. Nếu trang ít chữ (trang bìa, mục lục, trang trống) thì chỉ nêu đó là trang gì và các thông tin có trên trang (tên sách, tác giả, chương), tối đa 3 dòng.\n` + VI_MEDICAL_STYLE_SHORT + glossaryPrompt(content);
+    const prompt = `Tóm tắt ${type === 'page' ? 'trang này' : type === 'chapter' ? 'chương này' : 'tài liệu này'}:\n\n${content}`;
 
     let key: string;
     try { ({ key } = await this.acquireKeyAndInstance()); } catch (e) { throw new Error("API Key error."); }
@@ -1894,7 +1909,7 @@ Return ONLY JSON: {"t":[{"id":"1","v":"thuật ngữ tiếng Việt"}, ...]} —
       for (const it of arr) {
         const i = Number(it?.id) - 1;
         const v = String(it?.v ?? '').replace(/\s+/g, ' ').trim();
-        if (!(i >= 0 && i < candidates.length) || !v || v.includes('=') || v.length > 80) continue;
+        if (!(i >= 0 && i < candidates.length) || !v || /[=~|]/.test(v) || v.length > 80) continue;
         if (v.toLowerCase() === candidates[i].term.toLowerCase()) continue;
         out.push({ en: candidates[i].term, vi: v });
       }

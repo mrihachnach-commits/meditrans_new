@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Save, Plus, Trash2, Check, EyeOff, Mail, RefreshCcw, ExternalLink } from 'lucide-react';
 import { PostsManager, loadAuthors, AuthorRow } from './PostsManager';
 import { askConfirm } from '../ConfirmDialog';
+import { staffCan } from '../../services/staffAccess';
 
 /**
  * Nội dung trang web công khai: Bài viết · Trang (Nâng cấp, Liên hệ) · Tác giả · Bình luận · Tin nhắn liên hệ.
@@ -224,7 +225,7 @@ const CommentsModeration: React.FC<Props> = ({ showToast, getIdToken, staffLevel
             <div className="flex flex-wrap gap-2">
               <button disabled={busy === c.id} onClick={() => act(c, 'approveComment')} className={btnPrimary.replace('h-10', 'h-9')}><Check className="w-4 h-4" />{c.status === 'approved' ? 'Lưu trả lời' : 'Duyệt'}</button>
               {c.status !== 'hidden' && <button disabled={busy === c.id} onClick={() => act(c, 'hideComment')} className={btnQuiet}><EyeOff className="w-4 h-4" />Ẩn</button>}
-              {staffLevel >= 5 && <button disabled={busy === c.id} onClick={() => act(c, 'deleteComment')} className={`${btnQuiet} text-rose-700 border-rose-200`}><Trash2 className="w-4 h-4" />Xoá</button>}
+              {staffLevel >= 5 && staffCan('delete') && <button disabled={busy === c.id} onClick={() => act(c, 'deleteComment')} className={`${btnQuiet} text-rose-700 border-rose-200`}><Trash2 className="w-4 h-4" />Xoá</button>}
             </div>
           </div>
         ))}
@@ -274,7 +275,7 @@ const MessagesInbox: React.FC<Props> = ({ showToast, getIdToken }) => {
             <div className="flex gap-2">
               <a href={`mailto:${m.email}?subject=${encodeURIComponent('Re: ' + (m.topic || 'Liên hệ MedTran'))}`} className={btnQuiet}><Mail className="w-4 h-4" />Trả lời qua email</a>
               {!m.read && <button onClick={() => act(m, 'readMessage')} className={btnQuiet}><Check className="w-4 h-4" />Đánh dấu đã đọc</button>}
-              <button onClick={() => act(m, 'deleteMessage')} className={`${btnQuiet} text-rose-700 border-rose-200`}><Trash2 className="w-4 h-4" />Xoá</button>
+              {staffCan('delete') && <button onClick={() => act(m, 'deleteMessage')} className={`${btnQuiet} text-rose-700 border-rose-200`}><Trash2 className="w-4 h-4" />Xoá</button>}
             </div>
           </div>
         ))}

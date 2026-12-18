@@ -38,13 +38,21 @@ export default async function handler(req: any, res: any) {
     // v12.20: chỉ báo "có / không" — người dùng không biết mình được chia sẻ bao nhiêu key
     const available = mine.length + pool.length > 0;
     // v12.22: dịch thử — chỉ báo số trang còn lại, không báo số key
-    let trial: { left: number; total: number } | undefined;
+    let trial: { left: number; total: number; request?: any } | undefined;
     if (!available) {
       const cfgSnap = await db.collection("appConfig").doc("settings").get().catch(() => null);
       const cfg = trialConfigFrom(cfgSnap?.data?.());
-      if (cfg.enabled && cfg.pages > 0 && trialKeys(docs).length && !(await hasOwnKey(db, decoded.uid))) {
+      if (cfg.enabled && trialKeys(docs).length && !(await hasOwnKey(db, decoded.uid))) {
         const u = await readTrialUsage(db, decoded.uid);
-        trial = { left: Math.max(0, cfg.pages - u.pages.length), total: cfg.pages };
+        const total = cfg.pages + u.bonus; // v13: trang chung + trang được duyệt thêm riêng cho tài khoản này
+        if (total > 0) {
+          // v13: yêu cầu xin thêm trang gần nhất (chỉ trạng thái, không trả ghi chú của quản trị)
+          const rq = await db.collection("trialRequests").doc(decoded.uid).get().catch(() => null);
+          const r: any = rq?.exists ? rq.data() : null;
+          const request = r && ["pending", "approved", "rejected"].includes(r.status)
+            ? { status: r.status, ...(r.status === "approved" ? { pages: Number(r.grantedPages) || 0 } : {}) } : undefined;
+          trial = { left: Math.max(0, total - u.pages.length), total, ...(request ? { request } : {}) };
+        }
       }
     }
     return res.status(200).json({ available, ...(trial ? { trial } : {}), ...(level >= 5 ? { activeCount: mine.length + pool.length } : {}) });

@@ -100,6 +100,10 @@ export default async function handler(req: any, res: any) {
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "upgradeRequest") {
     return upgradeRequestHandler(req, res);
   }
+  if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "trialRequest") {
+    const { trialRequestSubmitHandler } = await import("../lib/trial/trialRequests.js"); // v13: xin thêm trang dịch thử
+    return trialRequestSubmitHandler(req, res);
+  }
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "docact") {
     const { docActivityHandler } = await import("../lib/docs/docActivity.js"); // v12.19: nhật ký tài liệu + thông báo chia sẻ
     return docActivityHandler(req, res);

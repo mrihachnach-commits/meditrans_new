@@ -131,7 +131,8 @@ export function repairMangledMarkdownTables(text: string): string {
 
   // 2. Separate concatenated table rows:
   // Detect row indicators like " 2 | ", " 3 | ", " 4 | ", " 10 | ", " 11 | "
-  res = res.replace(/([^\n|]+)\s+(\d+\s*\|)/g, '$1\n$2');
+  // v13: chỉ tách dòng bị dính khi dòng đó chưa phải hàng bảng (dòng bắt đầu bằng "|" đã đúng định dạng; "4 – 6", "≥ 7" giữ nguyên)
+  res = res.split('\n').map(l => l.trim().startsWith('|') ? l : l.replace(/([^\n|]+)\s+(\d+\s*\|)/g, '$1\n$2')).join('\n');
   // Detect acronyms starting next row cell, e.g. " SA | ", " SCCT | ", " SMT | ", " VSD | ", " RV | ", " LAD | "
   res = res.replace(/([^\n|]+)\s+((?:SA|SCCT|SMT|VSD|RV|LV|RA|LA|LAD|LCx|RCA)\s*\|)/g, '$1\n$2');
 
@@ -309,7 +310,7 @@ export function prepareMedicalContent(content: string): string {
   text = normalizeMarkdownLists(text);
 
   // Step 6: Protect comparison operators (< and >) so rehype-raw doesn't swallow them as invalid HTML tags
-  text = text.replace(/<(?!\/?(?:br|p|b|i|strong|em|sub|sup|table|thead|tbody|tr|td|th|ul|ol|li|span|div|code|pre)\b)/gi, '&lt;');
+  text = text.replace(/<(?!\/?(?:br|p|b|i|u|s|del|ins|mark|small|strong|em|sub|sup|table|thead|tbody|tr|td|th|ul|ol|li|span|div|code|pre)\b)/gi, '&lt;');
 
   return text;
 }

@@ -470,7 +470,7 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
           <table className="w-full text-xs">
             <thead className="bg-slate-50/70 text-[11px] text-slate-500 border-y border-slate-100">
               <tr>
-                <th className="px-4 py-2 font-medium text-left">Người dùng</th>
+                <th className="px-4 py-2 font-medium text-left sticky left-0 z-10 bg-slate-50">Người dùng</th>
                 <Th k="total">Tổng</Th>
                 {STAT_KINDS.map(k => <Th key={k} k={k}><span title={KIND_LABEL[k]}>{SHORT_KIND[k]}</span></Th>)}
                 <Th k="fail">Lỗi</Th>
@@ -482,7 +482,7 @@ export const TranslationStatsManager: React.FC<Props> = ({ showToast, level1Limi
             <tbody className="divide-y divide-slate-100">
               {rows.slice(0, 300).map(u => (
                 <tr key={u.uid} className="hover:bg-slate-50/60">
-                  <td className="px-4 py-2.5 min-w-[200px]">
+                  <td className="px-4 py-2.5 min-w-[200px] sticky left-0 z-10 bg-white">
                     <div className="flex items-center gap-2">
                       <span className={`shrink-0 inline-flex items-center h-5 px-1.5 rounded text-[10px] font-semibold ${u.level === 1 ? 'bg-slate-100 text-slate-600' : u.level >= 5 ? 'bg-amber-50 text-amber-700' : 'bg-indigo-50 text-indigo-700'}`}>L{u.level}</span>
                       <div className="min-w-0">

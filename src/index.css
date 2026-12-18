@@ -280,6 +280,9 @@
   button, [role="button"], select { min-height: 36px; }
   button:has(> svg:only-child), [role="button"]:has(> svg:only-child) { min-width: 36px; }
   input[type="number"], input[type="text"], input[type="search"], input[type="email"], input:not([type]) { min-height: 36px; }
+  /* v13: nút bật/tắt giữ đúng hình viên thuốc; vùng chạm mở rộng bằng lớp phủ vô hình */
+  button[role="switch"] { min-height: 0 !important; min-width: 0 !important; position: relative; }
+  button[role="switch"]::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 
 /* v12.16: điện thoại — thanh công cụ khung dịch thu gọn: chỉ còn 3 chế độ + nút Công cụ (.mt-keep) */
@@ -294,3 +297,6 @@
 @media (pointer: coarse) and (min-width: 768px) {
   .tbar button, .tbar [role="button"], .tbar select, .tbar input { min-height: 0 !important; min-width: 0 !important; }
 }
+
+/* v13: iPhone không tự phóng to khi chạm vào ô nhập (chữ ô nhập < 16px) */
+@media (pointer:coarse) and (max-width:767px){input,textarea,select{font-size:16px}}

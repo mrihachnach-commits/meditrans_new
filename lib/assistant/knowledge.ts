@@ -46,6 +46,9 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 2. Thêm 1 key Google Gemini miễn phí: biểu tượng **chìa khoá** trên thanh trên cùng → **Quản lý API Keys** → **Thêm Key mới** → đặt tên,
    dán key bắt đầu bằng "AIza" → **Dịch thử 1 đoạn** → **Lưu vào Vault**. Lấy key miễn phí tại aistudio.google.com (Get API key),
    hướng dẫn: /bai-viet/lay-api-key-google-gemini-mien-phi/ .
+   Chưa có key: tài khoản được dịch thử một số trang miễn phí (mặc định 5). Hết trang mà chưa cài được key → bấm **Xin thêm trang dịch thử**
+   (cửa sổ báo hết lượt, Quản lý API Keys, hoặc menu tài khoản), chọn lý do, gửi; quản trị viên duyệt thêm trang cho riêng tài khoản đó,
+   kết quả hiện ở chuông thông báo.
 3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
 4. Bảng dịch tự mở bên phải (máy tính). Hàng chế độ đầu bảng dịch xếp theo thứ tự: **Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt**.
    Bấm **Dịch trang này**, hoặc **Dịch toàn bộ** để dịch cả tệp. Biểu tượng **文A** trên thanh trên cùng ẩn / hiện bảng dịch.

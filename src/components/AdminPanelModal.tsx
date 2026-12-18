@@ -10,6 +10,7 @@ import { LaunchManager } from './admin/LaunchManager';
 import { AssistantManager } from './admin/AssistantManager';
 import { AssistantInbox } from './admin/AssistantInbox';
 import { UpgradeRequestsManager } from './admin/UpgradeRequestsManager';
+import { TrialRequestsManager } from './admin/TrialRequestsManager';
 import { TelegramManager } from './admin/TelegramManager';
 import { AdminLogViewer } from './admin/AdminLogViewer';
 import { PaymentAutoManager } from './admin/PaymentAutoManager';
@@ -19,10 +20,11 @@ import { PageReportsManager } from './admin/PageReportsManager';
 import { DocActivityManager } from './admin/DocActivityManager';
 import { PurgeLogsPanel } from './admin/PurgeLogsPanel';
 import { AdminRolesManager } from './admin/AdminRolesManager';
+import { RevenueManager } from './admin/RevenueManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag, History, KeyRound } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, CreditCard, Send, ScrollText, Zap, Search, BarChart3, Flag, History, KeyRound, LineChart, ChevronDown, FlaskConical } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -75,10 +77,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const isFull = staffLevel >= 5;
   const can = (p: string) => isFull && (isPrimaryAdmin || !staffPerms || staffPerms.primary || staffPerms.perms.includes(p));
   // v11.20: gom 6 mục thành 4 nhóm; mục con chỉ hiện trong nhóm của nó
-  type Group = 'users' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
+  type Group = 'users' | 'trial' | 'revenue' | 'roles' | 'stats' | 'docs' | 'reports' | 'upgrade' | 'pricing' | 'payments' | 'launch' | 'assistant' | 'inbox' | 'notify' | 'logs' | 'site' | 'seo' | 'system';
   type SysTab = 'health' | 'keys' | 'danger';
   const [group, setGroup] = useState<Group>(() => {
-    const ok = ['users', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
+    const ok = ['users', 'trial', 'revenue', 'roles', 'stats', 'docs', 'reports', 'upgrade', 'pricing', 'payments', 'launch', 'assistant', 'inbox', 'notify', 'logs', 'site', 'seo', 'system'];
     return (initialGroup && ok.includes(initialGroup) ? initialGroup : 'users') as Group;
   });
   const [pendingUpgrades, setPendingUpgrades] = useState(0);
@@ -88,6 +90,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       .then(s => setPendingUpgrades(s.data().count)).catch(() => { /* chưa đăng quy tắc v12.5 */ });
   }, [isFull, staffPerms, isPrimaryAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { refreshPending(); }, [refreshPending]);
+  // v13: yêu cầu xin thêm trang dịch thử đang chờ (quyền Tài khoản hoặc Duyệt nâng hạng)
+  const canTrial = can('users') || can('upgrade');
+  const [pendingTrial, setPendingTrial] = useState(0);
+  const refreshPendingTrial = React.useCallback(() => {
+    if (!canTrial) return;
+    getCountFromServer(query(collection(db, 'trialRequests'), where('status', '==', 'pending')))
+      .then(s => setPendingTrial(s.data().count)).catch(() => { /* chưa đăng quy tắc v13 */ });
+  }, [canTrial]);
+  React.useEffect(() => { refreshPendingTrial(); }, [refreshPendingTrial]);
   const [sysTab, setSysTab] = useState<SysTab>('health');
 
   // v12.7: xếp theo công việc — Người dùng → Doanh thu → Nội dung & hỗ trợ → Vận hành
@@ -98,6 +109,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'stats', section: 'people', label: 'Thống kê dịch', hint: 'Số trang theo loại, người dùng, lỗi', icon: BarChart3, show: can('stats') },
     { id: 'docs', section: 'people', label: 'Nhật ký tài liệu', hint: 'Ai xem, lưu, chia sẻ, nhận tài liệu nào', icon: History, show: can('docs') },
     { id: 'upgrade', section: 'people', label: 'Yêu cầu nâng hạng', hint: 'Duyệt chuyển khoản, tìm theo mã', icon: CreditCard, show: can('upgrade'), badge: pendingUpgrades },
+    { id: 'trial', section: 'people', label: 'Xin thêm trang dịch thử', hint: 'Duyệt thêm trang cho từng tài khoản', icon: FlaskConical, show: canTrial, badge: pendingTrial },
+    { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
     { id: 'payments', section: 'revenue', label: 'Thanh toán tự động', hint: 'SePay: tiền về là tự nâng cấp', icon: Zap, show: isPrimaryAdmin },
     { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, thông báo', icon: Megaphone, show: can('settings') },
@@ -136,33 +149,52 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          {/* Nhóm */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+          {/* v13: điện thoại + máy tính bảng — ô chọn có nhóm (thấy hết mục và tên nhóm, không phải vuốt dải tab) */}
+          <div className="lg:hidden shrink-0 bg-slate-50 border-b border-slate-200 px-4 py-3">
+            <label htmlFor="admin-group" className="sr-only">Nhóm quản trị</label>
+            <div className="relative">
+              {(() => { const G = groups.find(x => x.id === current); return G ? <G.icon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-600 pointer-events-none" /> : null; })()}
+              <select id="admin-group" value={current} onChange={e => setGroup(e.target.value as Group)}
+                className="w-full h-11 pl-9 pr-9 appearance-none rounded-xl border border-slate-200 bg-white text-[15px] font-medium text-slate-900 focus:ring-2 focus:ring-indigo-500 outline-none">
+                {(Object.keys(SECTION_LABEL) as Section[]).map(sec => {
+                  const items = groups.filter(g => g.show && g.section === sec);
+                  if (!items.length) return null;
+                  return (
+                    <optgroup key={sec} label={SECTION_LABEL[sec]}>
+                      {items.map(g => <option key={g.id} value={g.id}>{g.label}{g.badge ? ` (${g.badge} chờ)` : ''}</option>)}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">{groups.find(g => g.id === current)?.hint}</p>
+          </div>
+
+          {/* Máy tính: thanh bên như cũ */}
           <nav role="tablist" aria-label="Nhóm quản trị"
-            className="shrink-0 md:w-60 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto">
+            className="hidden lg:flex shrink-0 w-60 bg-slate-50 border-r border-slate-200 p-2 flex-col gap-0.5 overflow-y-auto">
             {groups.filter(g => g.show).map((g, i, arr) => (
               <React.Fragment key={g.id}>
                 {(i === 0 || arr[i - 1].section !== g.section) && (
-                  <>
-                    {i > 0 && <span aria-hidden="true" className="md:hidden shrink-0 w-px my-2 bg-slate-200" />}
-                    <span className={`hidden md:block px-3 text-[11px] font-medium text-slate-400 ${i === 0 ? 'pt-1' : 'pt-3'} pb-1`}>{SECTION_LABEL[g.section]}</span>
-                  </>
+                  <span className={`block px-3 text-[11px] font-medium text-slate-400 ${i === 0 ? 'pt-1' : 'pt-3'} pb-1`}>{SECTION_LABEL[g.section]}</span>
                 )}
-              <button type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
-                className={`shrink-0 text-left rounded-xl px-3 py-2 transition-colors flex items-start gap-2.5 border ${
-                  current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
-                <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
-                <span className="min-w-0">
-                  <span className={`flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap ${current === g.id ? 'text-slate-900' : 'text-slate-700'}`}>{g.label}{!!g.badge && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">{g.badge}</span>}</span>
-                  <span className="hidden md:block text-[11px] text-slate-500 leading-snug">{g.hint}</span>
-                </span>
-              </button>
+                <button type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
+                  className={`text-left rounded-xl px-3 py-2 transition-colors flex items-start gap-2.5 border ${
+                    current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
+                  <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
+                  <span className="min-w-0">
+                    <span className={`flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap ${current === g.id ? 'text-slate-900' : 'text-slate-700'}`}>{g.label}{!!g.badge && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">{g.badge}</span>}</span>
+                    <span className="block text-[11px] text-slate-500 leading-snug">{g.hint}</span>
+                  </span>
+                </button>
               </React.Fragment>
             ))}
           </nav>
 
           {/* Nội dung */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6 bg-white">
+          <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 bg-white">
             {current === 'system' && (
               <div className="mb-5 inline-flex bg-slate-100 rounded-xl p-1" role="tablist" aria-label="Hệ thống">
                 {sysTabs.filter(t => t.show).map(t => (
@@ -195,15 +227,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               />
             )}
             {current === 'pricing' && (
-              <SystemConfigManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
+              <SystemConfigManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />
             )}
             {current === 'launch' && (
               <LaunchManager settings={appSettings} currentUserEmail={currentUserEmail} showToast={showToast} />
             )}
             {current === 'inbox' && isFull && <AssistantInbox showToast={showToast} />}
+            {current === 'trial' && isFull && <TrialRequestsManager showToast={showToast} getIdToken={getIdToken} trialPages={appSettings.trial?.pages} trialEnabled={appSettings.trial?.enabled} onChanged={refreshPendingTrial} />}
             {current === 'upgrade' && isFull && <UpgradeRequestsManager showToast={showToast} getIdToken={getIdToken} onChanged={() => { refreshPending(); onRefresh(); }} />}
             {current === 'reports' && isFull && <PageReportsManager showToast={showToast} />}
             {current === 'docs' && isFull && <DocActivityManager showToast={showToast} />}
+            {current === 'revenue' && isFull && <RevenueManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'roles' && isPrimaryAdmin && <AdminRolesManager showToast={showToast} getIdToken={getIdToken} />}
             {current === 'stats' && isFull && <TranslationStatsManager showToast={showToast} level1Limits={appSettings?.level1Limits} />}
             {current === 'logs' && isFull && <AdminLogViewer showToast={showToast} isPrimaryAdmin={isPrimaryAdmin} />}

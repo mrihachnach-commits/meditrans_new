@@ -645,7 +645,7 @@ const bt = { ...defBank, ...(appCfg?.bankTransfer || {}) };
 const initPricing = {
   level2: { ...defPricing.level2, ...(appCfg?.pricing?.level2 || {}) },
   level3: { ...defPricing.level3, ...(appCfg?.pricing?.level3 || {}) },
-  level4: { m1: 118000, m3: 318000, y1: 1058000, ...(appCfg?.pricing?.level4 || {}) }, // v11.20: Quản trị đặt; mặc định ≈ 2 × Level 3
+  level4: { m1: 119000, m3: 319000, y1: 1059000, ...(appCfg?.pricing?.level4 || {}) }, // v11.20: Quản trị đặt; mặc định ≈ 2 × Level 3
   storage: { ...defPricing.storage, ...(appCfg?.pricing?.storage || {}) },
 };
 const fmtVnd = (n) => `${Math.max(0, Math.round(Number(n) || 0)).toLocaleString("vi-VN")}đ`;

@@ -18,7 +18,7 @@ import { UploadStatus, UploadTask } from './components/UploadStatus';
 import { GoogleDrivePickerModal } from './components/GoogleDrivePickerModal';
 import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, clearGoogleOAuthToken, connectGoogleDrive, clearCachedMedTranFolderId, DriveFileMetadata, hasDriveAccess } from './services/googleDriveService';
 import { KeyGuideModal } from './components/KeyGuideModal';
-import { TrialIntroModal, TrialEndedModal } from './components/TrialModals';
+import { TrialIntroModal, TrialEndedModal, TrialRequestModal, type TrialRequestState } from './components/TrialModals';
 import { setActiveDocKey } from './services/aiTelemetry';
 import { DriveConsentModal, type DriveConsentReason } from './components/DriveConsentModal';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
@@ -28,8 +28,7 @@ import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, g
 import * as docStore from './services/docStore';
 import { startErrorReporting } from './services/errorReport';
 import { startOutboxAutoRetry, listOutbox, retryOutbox } from './services/syncOutbox';
-import { getGlossaryText, setGlossaryText, DEFAULT_GLOSSARY_TEXT, setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
-import { clearLayoutTranslationMemory, layoutTranslationMemorySize } from './services/layoutTranslationService';
+import { setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
 import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
@@ -49,6 +48,7 @@ import { usePinchZoom, PINCH_TOUCH_CLASS } from './hooks/usePinchZoom';
 import { buildPageMarkdown } from './services/layoutTranslationService';
 import { splitMarkdownForParallel, fixUntranslatedLines, splitReferenceSegments } from './utils/translateBoost';
 import { maskKey, capsFor, levelName, detectProviderFromKey, cloudPageKey } from './services/levels';
+import { setStaffAccess } from './services/staffAccess';
 import { subscribeAppSettings, useAppSettings } from './services/appSettingsSync';
 import { UserProfile, ApiKeyItem, SystemShopAiKey, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration, shiftExpiration, ProxyEngineConfig, DEFAULT_PROXY_ENGINE_CONFIG } from './types';
 
@@ -161,6 +161,8 @@ import {
   SlidersHorizontal,
   MoveHorizontal,
   Flag,
+  Clock,
+  PlusCircle,
 } from 'lucide-react';
 import {
   canTranslatePages,
@@ -215,6 +217,7 @@ import {
 } from './firebase';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { askConfirm, ConfirmHost } from './components/ConfirmDialog';
+import { GlossaryEditor } from './components/GlossaryEditor';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -660,6 +663,13 @@ export default function App() {
   const [isBulkAdding, setIsBulkAdding] = useState(false);
   const [showProxyModal, setShowProxyModal] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  // v13: phím Esc đóng menu tài khoản
+  useEffect(() => {
+    if (!showUserDropdown) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowUserDropdown(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showUserDropdown]);
   const [proxyMaxConcurrentInput, setProxyMaxConcurrentInput] = useState<string>(String(DEFAULT_PROXY_ENGINE_CONFIG.maxConcurrent));
   useEffect(() => {
     if (showProxyModal) {
@@ -810,7 +820,9 @@ export default function App() {
   const keyLabel = (k: any) => k.id === 'system_proxy' ? k.name : `${keyDisplayName(k.name)} (${maskKey(k.value)})`;
 
   const renderActiveKeyInfo = () => {
-    const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()));
+    const usable = userKeys.filter(k => isKeyAllowedForLevel(k, effectiveUserLevel) && !k.disabled && (k.id === 'system_proxy' || k.value?.trim()))
+      // v13: key trùng giá trị chỉ đếm một lần
+      .filter((k, i, arr) => k.id === 'system_proxy' || arr.findIndex(x => x.id !== 'system_proxy' && (x.value || '').trim() === (k.value || '').trim()) === i);
     const sysOff = userKeys.find(k => k.id === 'system_proxy' && k.disabled);
     const lockedProxyCount = effectiveUserLevel < 4 ? userKeys.filter(k => !k.isSystem && k.value?.trim() && isKeyShopAIKey(k)).length : 0;
     const errors = usable.filter(k => k.status === 'error').length;
@@ -1030,7 +1042,7 @@ export default function App() {
         if (!res?.length) { if (force) showToast('AI không trả về thuật ngữ nào.', 'info'); return; }
         // giữ các dòng người dùng đã tự sửa (không bị ghi đè)
         const prev = getDocGlossaryText(glossaryDocKey);
-        const have = new Set(prev.split('\n').map(l => l.split('=')[0].trim().toLowerCase()).filter(Boolean));
+        const have = new Set(prev.split('\n').filter(l => !l.trim().startsWith('#')).map(l => l.split(/[=~]/)[0].trim().toLowerCase()).filter(Boolean)); // v13: tính cả dòng "~"
         const lines = res.filter((r: any) => !have.has(r.en.toLowerCase())).map((r: any) => `${r.en} = ${r.vi}`);
         const head = prev.trim() ? prev.trim() : `# Thuật ngữ riêng của "${currentFileName || 'tài liệu'}" — AI lập ${new Date().toLocaleDateString('vi-VN')} từ ${cands.length} cụm lặp lại. Sửa / xoá dòng sai rồi bấm Lưu. Bảng chung luôn được ưu tiên.`;
         const text = lines.length ? `${head}\n${lines.join('\n')}` : head;
@@ -1466,7 +1478,7 @@ export default function App() {
   // v12.20: quyền theo nhóm quản trị (máy chủ quyết định; chưa tải xong thì coi như đủ quyền để không khoá nhầm)
   const [staffPerms, setStaffPerms] = useState<{ primary: boolean; perms: string[]; roleName: string } | null>(null);
   useEffect(() => {
-    if (!user || !isStaff) { setStaffPerms(null); return; }
+    if (!user || !isStaff) { setStaffPerms(null); setStaffAccess(null); return; }
     let alive = true;
     (async () => {
       try {
@@ -1474,7 +1486,11 @@ export default function App() {
         const r = await fetch('/api/admin/admin-roles?me=1', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
         if (!r.ok) return;
         const j = await r.json();
-        if (alive) setStaffPerms({ primary: j.primary === true, perms: Array.isArray(j.perms) ? j.perms : [], roleName: String(j.roleName || '') });
+        if (alive) {
+          const v = { primary: j.primary === true, perms: Array.isArray(j.perms) ? j.perms : [], roleName: String(j.roleName || '') };
+          setStaffPerms(v);
+          setStaffAccess({ primary: v.primary, perms: v.perms });
+        }
       } catch { /* giữ mặc định */ }
     })();
     return () => { alive = false; };
@@ -1539,20 +1555,34 @@ export default function App() {
   const [showAnnouncements, setShowAnnouncements] = useState(false);
   // v12.5.2: có kết quả duyệt nâng cấp chưa đọc → tự mở chuông thông báo (một lần mỗi thông báo)
   const noticeShownRef = useRef<Set<string>>(new Set());
+  const noticeToastRef = useRef(false);
   useEffect(() => {
     const fresh = personalNotices.unread.filter(n => n.status !== 'pending' && !noticeShownRef.current.has(n.id));
     if (!fresh.length) return;
+    // v13: đang mở tài liệu → không bật hộp lớn giữa chừng, chỉ báo nhỏ; hộp lớn mở khi về trang chủ
+    if (pdfDoc) {
+      if (!noticeToastRef.current) { noticeToastRef.current = true; showToast('Bạn có thông báo mới. Bấm chuông để xem.', 'info'); }
+      return;
+    }
     fresh.forEach(n => noticeShownRef.current.add(n.id));
     setShowAnnouncements(true);
+  }, [personalNotices.unread, pdfDoc]);
+  // v13: có kết quả xin thêm trang dịch thử → hỏi lại máy chủ số trang còn lại (một lần mỗi thông báo)
+  const trialNoticeRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = personalNotices.unread.filter(n => (n as any).kind === 'trial' && n.status !== 'pending' && !trialNoticeRef.current.has(n.id));
+    if (!fresh.length) return;
+    fresh.forEach(n => trialNoticeRef.current.add(n.id));
+    window.dispatchEvent(new Event('meditrans:system-pool-changed'));
   }, [personalNotices.unread]);
   const annAutoShownRef = useRef(false);
   useEffect(() => {
-    if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current) return;
+    if (!user?.uid || !isUserProfileLoaded || annAutoShownRef.current || pdfDoc) return;
     if (announcements.unread.some(a => a.popup)) {
       annAutoShownRef.current = true;
       setShowAnnouncements(true);
     }
-  }, [user?.uid, isUserProfileLoaded, announcements.unread]);
+  }, [user?.uid, isUserProfileLoaded, announcements.unread, pdfDoc]);
   const unreadAnnouncementKeys = useMemo(() => new Set(announcements.unread.map(announcementSeenKey)), [announcements.unread]);
   const closeAnnouncements = () => { announcements.markAllSeen(); void personalNotices.markAllRead(); setShowAnnouncements(false); };
 
@@ -1603,6 +1633,8 @@ export default function App() {
   useEffect(() => {
     const onLimit = (e: Event) => {
       const limit = (e as CustomEvent).detail?.limit ?? capsFor(1).cloudSavePages;
+      // v13: chỉ báo 1 lần mỗi phiên (trước đây hiện lại mỗi lần đổi chế độ / dịch xong)
+      try { if (sessionStorage.getItem('mt_cloud_cap_told')) return; sessionStorage.setItem('mt_cloud_cap_told', '1'); } catch { /* */ }
       showToast(`Tài khoản chưa kích hoạt gói Lưu trữ bản dịch và đã dùng hết ${limit} trang lưu online dùng thử. Trang mới vẫn dịch bình thường nhưng chỉ lưu trên máy này. Hãy nâng cấp gói Lưu trữ bản dịch để đồng bộ không giới hạn.`, 'info');
     };
     window.addEventListener('meditran:cloud-limit', onLimit);
@@ -1887,7 +1919,7 @@ export default function App() {
     window.addEventListener(PENDING_DELETES_EVENT, sync);
     return () => window.removeEventListener(PENDING_DELETES_EVENT, sync);
   }, []);
-  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number; trial?: { left: number; total: number } }>({ state: 'unknown' });
+  const [systemPool, setSystemPool] = useState<{ state: 'unknown' | 'on' | 'off'; activeCount?: number; trial?: { left: number; total: number; request?: TrialRequestState } }>({ state: 'unknown' });
   useEffect(() => {
     if (!user) {
       setSystemPool({ state: 'unknown' });
@@ -1903,7 +1935,11 @@ export default function App() {
         const j = await r.json();
         if (alive && typeof j?.available === 'boolean') setSystemPool({
           state: j.available ? 'on' : 'off', activeCount: Number(j.activeCount) || 0,
-          ...(j?.trial && Number(j.trial.total) > 0 ? { trial: { left: Math.max(0, Number(j.trial.left) || 0), total: Number(j.trial.total) } } : {}),
+          ...(j?.trial && Number(j.trial.total) > 0 ? { trial: {
+            left: Math.max(0, Number(j.trial.left) || 0), total: Number(j.trial.total),
+            // v13: trạng thái yêu cầu xin thêm trang dịch thử gần nhất
+            ...(j.trial.request && ['pending', 'approved', 'rejected'].includes(j.trial.request.status) ? { request: { status: j.trial.request.status, pages: Number(j.trial.request.pages) || undefined } } : {}),
+          } } : {}),
         });
       } catch { /* mạng lỗi → giữ trạng thái cũ */ }
     };
@@ -1921,6 +1957,18 @@ export default function App() {
   const trialEligible = systemPool.state === 'off' && !!systemPool.trial && !hasOwnKeyValue;
   const [trialIntro, setTrialIntro] = useState(false);
   const [trialEnded, setTrialEnded] = useState(false);
+  // v13: xin thêm trang dịch thử cho riêng tài khoản này (quản trị duyệt ở Quản trị → Xin thêm trang dịch thử)
+  const [showTrialRequest, setShowTrialRequest] = useState(false);
+  const submitTrialRequest = useCallback(async (reason: string, note: string) => {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) throw new Error('Bạn đăng nhập lại rồi thử nhé.');
+    const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ type: 'trialRequest', reason, note }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error || 'Chưa gửi được yêu cầu. Bạn thử lại sau ít phút.');
+    setSystemPool(p => (p.trial ? { ...p, trial: { ...p.trial, request: { status: 'pending' } } } : p));
+    setShowTrialRequest(false);
+    showToast('Đã gửi yêu cầu thêm trang dịch thử. Kết quả sẽ hiện ở chuông thông báo.', 'success');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const openAddKeyForm = useCallback(() => { setShowApiSettings(true); setIsAddingKey(true); }, []);
   useEffect(() => {
     const onLeft = (e: Event) => {
@@ -1942,6 +1990,8 @@ export default function App() {
     setTrialIntro(true);
   }, [user?.uid, trialActive]);
   useEffect(() => { setActiveDocKey((pdfDoc as any)?.fingerprints?.[0] || (pdfDoc as any)?.fingerprint || ''); }, [pdfDoc]);
+  // v13: máy tính bảng / máy tính — tài liệu được mở lại sau khi tải lại trang cũng mở sẵn khung dịch (trước đây chỉ khi chọn tệp)
+  useEffect(() => { if (pdfDoc && typeof window !== 'undefined' && window.innerWidth >= 768) setShowTranslationPanel(true); }, [pdfDoc]);
 
   const userKeys = useMemo(() => {
     // v12.21.4: kho chỉ hiện key CỦA MÌNH; key hệ thống chỉ hiện khi đang được chia sẻ / dùng được
@@ -3445,6 +3495,12 @@ export default function App() {
   };
 
   const handleSummarize = async (type: 'page' | 'document' | 'chapter') => {
+    // v13: dịch thử chỉ dùng cho dịch trang → chỉ đường thêm key thay vì báo lỗi đỏ
+    if (trialEligible) {
+      showToast('Tóm tắt cần key Gemini riêng của bạn. Dịch thử chỉ dùng cho dịch trang.', 'info');
+      openAddKeyForm();
+      return;
+    }
     if (!translationService.current) return;
     
     let contentToSummarize = "";
@@ -3506,6 +3562,7 @@ export default function App() {
       const q = canTranslatePages('summary', summaryPages, user?.uid, effectiveUserLevel);
       if (!q.allowed || q.maxAllowed < summaryPages) {
         showToast(q.message || `Hạn mức tóm tắt hôm nay không đủ cho ${summaryPages} trang.`, 'error');
+        setShowUpgradeModal(true); // v13: mở bảng giá để thấy lựa chọn (không tự mua)
         return;
       }
     }
@@ -3648,6 +3705,8 @@ export default function App() {
     getTarget: () => canvasRef.current,
   });
   const [textScrollEl, setTextScrollEl] = useState<HTMLDivElement | null>(null);
+  // v13: lật trang thì bản dịch cuộn về đầu
+  useEffect(() => { if (textScrollEl && translationPanelMode !== 'layout') textScrollEl.scrollTop = 0; }, [currentPage]); // eslint-disable-line react-hooks/exhaustive-deps
   usePinchZoom(textScrollEl, {
     enabled: translationPanelMode !== 'layout',
     getValue: () => fontSizeRef.current,
@@ -4590,6 +4649,7 @@ export default function App() {
         const quotaCheck = canTranslatePages(usageType, 1, user?.uid, effectiveUserLevel);
         if (!quotaCheck.allowed) {
           showToast(quotaCheck.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày. Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+          setShowUpgradeModal(true); // v13
           setIsTranslating(false);
           setActiveTranslation(null);
           translatingPagesRef.current.delete(targetPage);
@@ -4811,6 +4871,7 @@ export default function App() {
         setIsBulkTranslating(false);
         setBulkTranslateStatus('idle');
         showToast(quotaCheck.message || 'Tài khoản Level 1 đã đạt giới hạn dịch trong ngày. Hạn mức sẽ được làm mới vào 0h ngày mai.', 'error');
+        setShowUpgradeModal(true); // v13
         return;
       }
       if (quotaCheck.maxAllowed < pagesToTranslate.length) {
@@ -5577,17 +5638,37 @@ export default function App() {
                 <div className="rounded-xl bg-slate-50 p-2"><div className="text-slate-500">Tóm tắt</div><div className="font-semibold text-slate-800 tabular-nums">{dailyQuota.summaryRemaining}/{dailyQuota.summaryLimit}</div></div>
               </div>
             )}
-            <div className="mt-3 flex flex-col">
-              <button type="button" onClick={() => { setShowMobileAccount(false); setShowAnnouncements(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Bell className="w-4 h-4 text-slate-400" />Thông báo{bellCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{bellCount}</span>}</button>
-              {assistantOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.open(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageCircleQuestion className="w-4 h-4 text-slate-400" />Hỏi MedTran (trợ lý)</button>}
-              <a href="/huong-dan/" target="_blank" rel="noopener" onClick={() => setShowMobileAccount(false)} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><BookOpen className="w-4 h-4 text-slate-400" />Hướng dẫn sử dụng</a>
-              {feedbackOn && <button type="button" onClick={() => { setShowMobileAccount(false); (window as any).MedTranAssistant?.openFeedback(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><MessageSquarePlus className="w-4 h-4 text-slate-400" />Góp ý cho MedTran</button>}
-              <button type="button" onClick={() => { setShowMobileAccount(false); setShowSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Settings className="w-4 h-4 text-slate-400" />Cài đặt hệ thống</button>
-              <button type="button" onClick={() => { setShowMobileAccount(false); setShowApiSettings(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><Key className="w-4 h-4 text-slate-400" />Quản lý API Key</button>
-              <button type="button" onClick={() => { setShowMobileAccount(false); setShowDrivePickerModal(true); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-slate-700"><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
-              {isStaff && <button type="button" onClick={() => { setShowMobileAccount(false); setShowAdminPanel(true); fetchAllUsers(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm text-amber-700"><ShieldCheck className="w-4 h-4" />Quản trị người dùng</button>}
-              <button type="button" onClick={() => { setShowMobileAccount(false); handleLogout(); }} className="min-h-[44px] flex items-center gap-3 px-2 text-sm font-medium text-rose-600 border-t border-slate-100 mt-1"><LogOut className="w-4 h-4" />Đăng xuất</button>
-            </div>
+            {/* v13: nút Nâng cấp ở đầu, menu chia nhóm Công cụ / Hỗ trợ / Quản trị, Đăng xuất tách cuối */}
+            {effectiveUserLevel < 5 && (
+              <button type="button" onClick={() => { setShowMobileAccount(false); setShowUpgradeModal(true); }}
+                className="mt-3 w-full h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm">
+                <Sparkles className="w-4 h-4" />Nâng cấp &amp; Lưu trữ
+              </button>
+            )}
+            {(() => {
+              const row = "min-h-[44px] w-full flex items-center gap-3 px-2 text-sm text-slate-700 rounded-lg active:bg-slate-50";
+              const head = "px-2 pt-3 pb-1 text-[11px] font-medium text-slate-400";
+              const go = (fn: () => void) => () => { setShowMobileAccount(false); fn(); };
+              return (
+                <div className="mt-1 flex flex-col">
+                  <p className={head}>Công cụ</p>
+                  <button type="button" onClick={go(() => setShowApiSettings(true))} className={row}><Key className="w-4 h-4 text-slate-400" />API Key</button>
+                  {trialEligible && systemPool.trial && <button type="button" onClick={go(() => setShowTrialRequest(true))} className={row}><PlusCircle className="w-4 h-4 text-slate-400" />Xin thêm trang dịch thử{systemPool.trial.request?.status === 'pending' && <span className="ml-auto text-[11px] text-amber-700">chờ duyệt</span>}</button>}
+                  <button type="button" onClick={go(() => setShowDrivePickerModal(true))} className={row}><HardDrive className="w-4 h-4 text-slate-400" />Google Drive</button>
+                  <button type="button" onClick={go(() => setShowSettings(true))} className={row}><Settings className="w-4 h-4 text-slate-400" />Cài đặt</button>
+                  <p className={head}>Hỗ trợ</p>
+                  <button type="button" onClick={go(() => setShowAnnouncements(true))} className={row}><Bell className="w-4 h-4 text-slate-400" />Thông báo{bellCount > 0 && <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold leading-5 text-center">{bellCount}</span>}</button>
+                  {assistantOn && <button type="button" onClick={go(() => (window as any).MedTranAssistant?.open())} className={row}><MessageCircleQuestion className="w-4 h-4 text-slate-400" />Hỏi MedTran</button>}
+                  <a href="/huong-dan/" target="_blank" rel="noopener" onClick={() => setShowMobileAccount(false)} className={row}><BookOpen className="w-4 h-4 text-slate-400" />Hướng dẫn sử dụng</a>
+                  {feedbackOn && <button type="button" onClick={go(() => (window as any).MedTranAssistant?.openFeedback())} className={row}><MessageSquarePlus className="w-4 h-4 text-slate-400" />Góp ý</button>}
+                  {isStaff && <>
+                    <p className={head}>Quản trị</p>
+                    <button type="button" onClick={go(() => { setShowAdminPanel(true); fetchAllUsers(); })} className={cn(row, "text-amber-700")}><ShieldCheck className="w-4 h-4" />Quản trị</button>
+                  </>}
+                  <button type="button" onClick={go(handleLogout)} className={cn(row, "mt-2 border-t border-slate-100 font-medium text-rose-600")}><LogOut className="w-4 h-4" />Đăng xuất</button>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -5914,6 +5995,19 @@ export default function App() {
                       Quản lý API Key
                     </button>
 
+                    {trialEligible && systemPool.trial && (
+                      // v13: xin thêm trang dịch thử (tài khoản chưa có key riêng)
+                      <button
+                        type="button"
+                        onClick={() => { setShowUserDropdown(false); setShowTrialRequest(true); }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5 text-indigo-500" />
+                        <span className="flex-1 text-left">Xin thêm trang dịch thử</span>
+                        {systemPool.trial.request?.status === 'pending' && <span className="text-[10px] font-medium text-amber-700">chờ duyệt</span>}
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
@@ -5937,7 +6031,7 @@ export default function App() {
                         className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 rounded-xl transition-colors text-xs font-semibold cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-                        Quản trị người dùng
+                        Quản trị
                       </button>
                     )}
 
@@ -6124,7 +6218,7 @@ export default function App() {
                       onClick={handleDownloadOriginalPdf}
                       disabled={isDownloadingPdf}
                       className="p-1.5 hover:bg-emerald-50 text-emerald-600 hover:text-emerald-700 rounded transition flex items-center gap-1 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                      title="Tải về file PDF gốc từ Google Drive về máy tính"
+                      title="Tải PDF gốc"
                     >
                       {isDownloadingPdf ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
@@ -6200,7 +6294,9 @@ export default function App() {
                   ) : (
                     <div className={cn(
                       "inline-block text-left relative shadow-2xl bg-white overflow-hidden shrink-0 transition duration-300",
-                      isFullScreen ? "my-0 rounded-none border-none" : "my-8 rounded-lg border border-slate-200"
+                      isFullScreen ? "my-0 rounded-none border-none" : "my-8 rounded-lg border border-slate-200",
+                      // v13: chưa có trang PDF mà có lỗi (từ chối / tắt cửa sổ quyền Drive) → khung đủ chỗ cho thông báo và nút
+                      !pdfDoc && pdfError && "w-full max-w-md min-h-[24rem]"
                     )}>
                       {(isPdfLoading || isRendering) && (
                         <div className="absolute inset-0 flex items-center justify-center bg-slate-200/30 z-20">
@@ -6210,7 +6306,7 @@ export default function App() {
                         </div>
                       )}
                       {pdfError && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-white/95 z-30 p-4 text-center">
+                        <div className="absolute inset-0 flex items-center justify-center bg-white/95 z-30 p-4 text-center overflow-auto">
                           <div className="max-w-md bg-white p-6 rounded-2xl border border-rose-100 shadow-2xl flex flex-col items-center">
                             <AlertCircle className="w-12 h-12 text-rose-500 mb-3" />
                             <p className="text-sm font-semibold text-slate-800 mb-5 leading-relaxed">{pdfError}</p>
@@ -6858,6 +6954,7 @@ export default function App() {
                       onBulkStateChange={setLayoutBulkState}
                       zoomControl={pdfZoomControl}
                       canConfigureProxy={effectiveUserLevel >= 4}
+                      isPrimaryAdmin={isPrimaryAdminUser(user)}
                       effectiveUserLevel={effectiveUserLevel}
                       userId={user?.uid}
                       proxyReviewModel={proxyConfig.modelReview}
@@ -6950,7 +7047,7 @@ export default function App() {
                               className="mt-4 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-2 shadow-sm">
                               <Languages className="w-4 h-4" />Dịch trang này
                             </button>
-                            <p className="mt-2 text-xs text-slate-400 max-w-[260px]">Hoặc bấm <b>Dịch toàn bộ</b><span className="md:hidden"> (nút <Sparkles className="inline w-3 h-3 -mt-0.5" /> ở thanh dưới cùng)</span><span className="hidden md:inline"> trên thanh công cụ</span> để dịch cả tài liệu.</p>
+                            <p className="mt-2 text-xs text-slate-400 max-w-[260px]">Hoặc bấm <span className="md:hidden"><b>Toàn bộ</b> ở thanh dưới cùng</span><span className="hidden md:inline"><b>Dịch toàn bộ</b> trên thanh công cụ</span> để dịch cả tài liệu.</p>
                           </>
                         ) : (
                           <div className="mt-4 max-w-[300px] text-slate-600">
@@ -7346,7 +7443,7 @@ export default function App() {
                   setShowToolbarBulkMenu(v => !v);
                 }}
                 className={cn(
-                  "p-1.5 rounded-full transition",
+                  "min-w-[46px] h-9 px-1 rounded-xl inline-flex flex-col items-center justify-center gap-0.5 transition",
                   (isBulkTranslating || layoutBulkState.running)
                     ? "text-amber-600 bg-amber-50"
                     : showToolbarBulkMenu
@@ -7359,6 +7456,7 @@ export default function App() {
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
+                <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">{isBulkTranslating ? `${bulkTranslateProgress}%` : layoutBulkState.running ? `${layoutBulkState.done}/${layoutBulkState.total}` : 'Toàn bộ'}</span>
               </button>
               {/* v12.15: nút dịch trang này theo ĐÚNG chế độ đang mở — đang ở "Giữ định dạng" thì dịch giữ định dạng
                   (trước đây luôn gọi dịch thường) */}
@@ -7370,9 +7468,10 @@ export default function App() {
                     handleSummarize('page');
                   }}
                   disabled={isSummarizing}
-                  className={cn("p-1.5 rounded-full transition", isSummarizing ? "text-slate-300" : "text-fn-summary active:bg-amber-50")}
+                  className={cn("min-w-[46px] h-9 px-1 rounded-xl inline-flex flex-col items-center justify-center gap-0.5 transition", isSummarizing ? "text-slate-300" : "text-fn-summary active:bg-amber-50")}
                 >
                   <RefreshCcw className={cn("w-4 h-4", isSummarizing && "animate-spin")} />
+                  <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">Tóm tắt</span>
                 </button>
               ) : translationPanelMode === 'layout' ? (
                 <button aria-label={`Dịch giữ định dạng trang ${currentPage}`} title={`Dịch giữ định dạng trang ${currentPage}`}
@@ -7382,22 +7481,24 @@ export default function App() {
                     setLayoutBulkRequest({ id: Date.now(), docKey: layoutDocKey, pages: [currentPage], force: true });
                   }}
                   disabled={layoutBulkState.running}
-                  className={cn("p-1.5 rounded-full transition", layoutBulkState.running ? "text-slate-300" : "text-fn-layout active:bg-emerald-50")}
+                  className={cn("min-w-[46px] h-9 px-1 rounded-xl inline-flex flex-col items-center justify-center gap-0.5 transition", layoutBulkState.running ? "text-slate-300" : "text-fn-layout active:bg-emerald-50")}
                 >
                   <RefreshCcw className={cn("w-4 h-4", layoutBulkState.running && "animate-spin")} />
+                  <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">Trang này</span>
                 </button>
               ) : (
                 <button aria-label="Dịch lại trang này" title="Dịch lại trang này"
                   onClick={() => translateCurrentPage(currentPage, true)}
                   disabled={isTranslating}
                   className={cn(
-                    "p-1.5 rounded-full transition",
+                    "min-w-[46px] h-9 px-1 rounded-xl inline-flex flex-col items-center justify-center gap-0.5 transition",
                     isTranslating
                       ? "text-slate-300"
                       : "text-indigo-600 active:bg-indigo-50"
                   )}
                 >
                   <RefreshCcw className={cn("w-4 h-4", isTranslating && "animate-spin")} />
+                  <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">Trang này</span>
                 </button>
               )}
 
@@ -7519,20 +7620,21 @@ export default function App() {
                 </button>
               </div>
               <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-                <nav role="tablist" aria-label="Nhóm cài đặt" className="shrink-0 md:w-52 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-2 flex md:flex-col gap-1 overflow-x-auto no-scrollbar">
+                <nav role="tablist" aria-label="Nhóm cài đặt" className="shrink-0 md:w-52 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-1.5 md:p-2 grid grid-flow-col auto-cols-fr md:flex md:flex-col gap-1">
                   {([
                     { id: 'translate', label: 'Dịch', icon: Languages },
                     { id: 'glossary', label: 'Thuật ngữ', icon: BookOpen },
                     { id: 'display', label: 'Hiển thị', icon: ALargeSmall },
-                    ...(pdfDoc ? [{ id: 'document', label: 'Tài liệu đang mở', icon: FileText }] : []),
+                    ...(pdfDoc ? [{ id: 'document', label: 'Tài liệu đang mở', short: 'Tài liệu', icon: FileText }] : []),
                     { id: 'account', label: 'Tài khoản', icon: UserIcon },
                   ] as const).map(t => (
                     <button key={t.id} type="button" role="tab" aria-selected={settingsTab === t.id}
                       onClick={() => setSettingsTab(t.id as typeof settingsTabRaw)}
-                      className={cn("shrink-0 flex items-center gap-2 h-10 px-3 rounded-xl text-[13px] font-medium transition-colors text-left whitespace-nowrap",
+                      className={cn("min-w-0 flex flex-col md:flex-row items-center gap-0.5 md:gap-2 h-14 md:h-10 px-1 md:px-3 rounded-xl font-medium transition-colors md:text-left",
                         settingsTab === t.id ? "bg-white text-indigo-700 shadow-sm border border-slate-200" : "text-slate-600 hover:bg-white/70 hover:text-slate-900 border border-transparent")}>
-                      <t.icon className="w-4 h-4 shrink-0" />
-                      {t.label}
+                      <t.icon className="w-5 h-5 md:w-4 md:h-4 shrink-0" />
+                      <span className="text-[11px] leading-tight truncate max-w-full md:hidden">{('short' in t && t.short) || t.label}</span>
+                      <span className="hidden md:inline text-[13px] whitespace-nowrap">{t.label}</span>
                     </button>
                   ))}
                 </nav>
@@ -7686,52 +7788,10 @@ export default function App() {
                 {settingsTab === 'glossary' && (<>
                 <section className="space-y-3">
                   <div>
-                    <h4 className="text-sm font-semibold text-slate-900">Bảng thuật ngữ bắt buộc</h4>
+                    <h4 className="text-sm font-semibold text-slate-900">Bảng thuật ngữ</h4>
                     <p className="text-xs text-slate-500 mt-0.5">Dùng cho mọi tài liệu</p>
                   </div>
-                  <div>
-                    <p className="text-[10px] text-slate-500 leading-snug mt-2">
-                      Mỗi dòng: <code>thuật ngữ tiếng Anh = cách dịch tiếng Việt</code>. Khi dịch (dịch thường và giữ định dạng), web chỉ gửi kèm những thuật ngữ có trong trang để AI dùng đúng và thống nhất trên mọi trang. Lưu trên máy này.
-                    </p>
-                    <textarea
-                      id="meditrans-glossary"
-                      defaultValue={getGlossaryText()}
-                      rows={10}
-                      spellCheck={false}
-                      className="mt-2 w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-[11px] font-mono leading-snug outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const el = document.getElementById('meditrans-glossary') as HTMLTextAreaElement | null;
-                          if (el) { setGlossaryText(el.value); showToast('Đã lưu bảng thuật ngữ.', 'success'); }
-                        }}
-                        className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-semibold hover:bg-indigo-700"
-                      >Lưu bảng thuật ngữ</button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const el = document.getElementById('meditrans-glossary') as HTMLTextAreaElement | null;
-                          if (el) el.value = DEFAULT_GLOSSARY_TEXT;
-                          setGlossaryText(DEFAULT_GLOSSARY_TEXT);
-                          showToast('Đã khôi phục bảng thuật ngữ mặc định.', 'info');
-                        }}
-                        className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-semibold hover:bg-slate-100"
-                      >Khôi phục mặc định</button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const n = layoutTranslationMemorySize();
-                          clearLayoutTranslationMemory();
-                          showToast(`Đã xoá bộ nhớ dịch (${n} chuỗi). Tiêu đề, đầu trang sẽ được dịch lại theo bảng thuật ngữ mới.`, 'info');
-                        }}
-                        className="px-3 py-1.5 bg-white border border-amber-200 text-amber-700 rounded-lg text-[10px] font-semibold hover:bg-amber-50"
-                        title="Bộ nhớ dịch: tiêu đề đầu trang, tên sách, tên mục đã dịch được dùng lại y hệt ở mọi trang"
-                      >Xoá bộ nhớ dịch</button>
-                    </div>
-
-                    </div>
+                  <GlossaryEditor showToast={showToast} />
 
                 </section>
                 <section className="space-y-3">
@@ -8200,7 +8260,7 @@ export default function App() {
                 </button>
               </div>
               
-              <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
+              <div className="flex-1 overflow-y-auto overscroll-contain p-6 space-y-6 no-scrollbar">
                 {/* Button to open dedicated Proxy Engine Modal (Level 4+ Chuyên gia & Admin) */}
                 {user && effectiveUserLevel >= 4 && (
                   <div className="bg-sky-50 border border-sky-100 rounded-2xl p-4 flex items-center justify-between gap-3">
@@ -8417,7 +8477,7 @@ export default function App() {
                                 </label>
                               ) : (
                                 <p className="text-[10px] text-slate-500 self-end pb-1.5 leading-snug">
-                                  {newKey.provider === 'gemini' ? <>Key Google AI Studio (AIza…). Model Tự động: <span className="font-mono">gemini-3.1-flash-lite</span>, đổi được trong Cấu hình Proxy Engine.</> : <>Gọi tới <span className="font-mono">{AI_PROVIDERS.find(p => p.id === newKey.provider)?.baseUrl}</span>. Model Tự động: <span className="font-mono">{AUTO_MODELS[newKey.provider]?.normal || '—'}</span>.</>}
+                                  {newKey.provider === 'gemini' ? <>Key Google AI Studio (AIza…). MedTran tự chọn model Gemini phù hợp.</> : <>Gọi tới <span className="font-mono">{AI_PROVIDERS.find(p => p.id === newKey.provider)?.baseUrl}</span>. Model Tự động: <span className="font-mono">{AUTO_MODELS[newKey.provider]?.normal || '—'}</span>.</>}
                                 </p>
                               )}
                             </div>
@@ -8482,7 +8542,7 @@ export default function App() {
                         </motion.div>
                       )}
 
-                      {trialEligible && systemPool.trial && !isAddingKey && (
+                      {trialEligible && systemPool.trial && systemPool.trial.left > 0 && !isAddingKey && (
                         // v12.22: đang dùng / đã dùng hết lượt dịch thử
                         <div className="mb-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
                           <p className="text-sm font-semibold text-emerald-900">
@@ -8499,12 +8559,12 @@ export default function App() {
                           </div>
                         </div>
                       )}
-                      <div className="max-h-[300px] overflow-y-auto pr-2 space-y-2 no-scrollbar">
+                      <div className="space-y-2">
                         {userKeys.length === 0 ? (
                           effectiveUserLevel < 4 ? (
                             // v12.21.4: Level 1–3 chưa có key → chỉ dẫn rõ ràng thay vì một dòng chữ mờ
                             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
-                              <p className="text-sm font-semibold text-emerald-900">Bạn chưa có key để dịch</p>
+                              <p className="text-sm font-semibold text-emerald-900">{trialEligible && systemPool.trial && systemPool.trial.left <= 0 ? `Bạn đã dùng hết ${systemPool.trial.total} trang dịch thử` : 'Bạn chưa có key để dịch'}</p>
                               <ol className="text-[12px] text-emerald-900/90 space-y-1 list-decimal pl-4 leading-relaxed">
                                 <li>Mở <b>aistudio.google.com/apikey</b>, đăng nhập Gmail.</li>
                                 <li>Bấm <b>Create API key</b> rồi <b>Copy</b> key (bắt đầu bằng AIza…).</li>
@@ -8513,6 +8573,12 @@ export default function App() {
                               <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => setShowKeyGuide(true)} className="h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"><Info className="w-3.5 h-3.5" />Xem hướng dẫn có ảnh</button>
                                 <button type="button" onClick={() => setIsAddingKey(true)} className="h-9 px-3 rounded-xl border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold hover:bg-emerald-50">Tôi đã có key</button>
+                                {trialEligible && systemPool.trial && systemPool.trial.left <= 0 && (
+                                  // v13: hết trang dịch thử → xin thêm trang cho riêng tài khoản này
+                                  systemPool.trial.request?.status === 'pending'
+                                    ? <span className="h-9 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium inline-flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />Đã xin thêm trang, đang chờ duyệt</span>
+                                    : <button type="button" onClick={() => setShowTrialRequest(true)} className="h-9 px-3 rounded-xl border border-indigo-200 bg-white text-indigo-700 text-xs font-semibold hover:bg-indigo-50">Xin thêm trang dịch thử</button>
+                                )}
                               </div>
                             </div>
                           ) : (
@@ -8569,7 +8635,9 @@ export default function App() {
                                     )}
                                     {!allowed && !key.disabled && (
                                       <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700">
-                                        {isProxy ? 'Cần Level 4+' : 'Cần Level 3+'}
+                                        {isProxy ? 'Cần Level 4+'
+                                          : userKeys.some(k => k.id !== key.id && (k.value || '').trim() && (k.value || '').trim() === (key.value || '').trim()) ? 'Trùng key'
+                                          : effectiveUserLevel <= 2 ? `Level ${effectiveUserLevel} chỉ dùng 1 key` : 'Cần Level 3+'}
                                       </span>
                                     )}
                                     {allowed || key.disabled ? (
@@ -8620,7 +8688,7 @@ export default function App() {
                                     <button
                                       type="button"
                                       role="switch"
-                                      aria-checked={!key.disabled}
+                                      aria-checked={allowed && !key.disabled}
                                       aria-label={key.disabled ? `Bật ${keyDisplayName(key.name)}` : `Tắt ${keyDisplayName(key.name)}`}
                                       disabled={togglingKeyId === key.id}
                                       onClick={async (e) => {
@@ -8640,9 +8708,9 @@ export default function App() {
                                         finally { setTogglingKeyId(null); }
                                       }}
                                       title={key.disabled ? 'Đang tắt — bấm để bật' : 'Đang bật — bấm để tắt'}
-                                      className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50', key.disabled ? 'bg-slate-300' : 'bg-emerald-500')}
+                                      className={cn('relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50', !(allowed && !key.disabled) ? 'bg-slate-300' : 'bg-emerald-500')}
                                     >
-                                      <span className={cn('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', key.disabled ? 'translate-x-0.5' : 'translate-x-[18px]')} />
+                                      <span className={cn('inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', !(allowed && !key.disabled) ? 'translate-x-0.5' : 'translate-x-[18px]')} />
                                     </button>
                                   )}
                                   {!(key as any).trial && <button
@@ -9324,15 +9392,20 @@ export default function App() {
       {showKeyGuide && (
         <KeyGuideModal level={effectiveUserLevel} onClose={() => setShowKeyGuide(false)} onAddKey={openAddKeyForm} />
       )}
-      {trialIntro && systemPool.trial && (
+      {trialIntro && systemPool.trial && !showAnnouncements && (
         <TrialIntroModal total={systemPool.trial.total} left={systemPool.trial.left}
           limits={{ normal: appSettings.level1Limits.dailyNormalPages, layout: appSettings.level1Limits.dailyLayoutPages, summary: appSettings.level1Limits.dailySummaryPages }}
-          onTry={() => setTrialIntro(false)} onGuide={() => { setTrialIntro(false); setShowKeyGuide(true); }} />
+          onTry={() => { if (!pdfDoc) fileInputRef.current?.click(); setTrialIntro(false); }} onGuide={() => { setTrialIntro(false); setShowKeyGuide(true); }} />
       )}
       {trialEnded && !hasOwnKeyValue && (
         <TrialEndedModal total={systemPool.trial?.total || 5}
           limits={{ normal: appSettings.level1Limits.dailyNormalPages, layout: appSettings.level1Limits.dailyLayoutPages, summary: appSettings.level1Limits.dailySummaryPages }}
-          onClose={() => setTrialEnded(false)} onGuide={() => { setTrialEnded(false); setShowKeyGuide(true); }} onAddKey={() => { setTrialEnded(false); openAddKeyForm(); }} />
+          onClose={() => setTrialEnded(false)} onGuide={() => { setTrialEnded(false); setShowKeyGuide(true); }} onAddKey={() => { setTrialEnded(false); openAddKeyForm(); }}
+          request={systemPool.trial?.request} onRequestMore={systemPool.trial ? () => { setTrialEnded(false); setShowTrialRequest(true); } : undefined} />
+      )}
+      {showTrialRequest && systemPool.trial && !hasOwnKeyValue && (
+        <TrialRequestModal used={systemPool.trial.total - systemPool.trial.left} total={systemPool.trial.total} request={systemPool.trial.request}
+          onClose={() => setShowTrialRequest(false)} onSubmit={submitTrialRequest} onGuide={() => { setShowTrialRequest(false); setShowKeyGuide(true); }} />
       )}
 
       {showAdminPanel && (
@@ -9557,7 +9630,7 @@ export default function App() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 20, scale: 0.95 }}
           className={cn(
-            "fixed bottom-8 left-1/2 -translate-x-1/2 z-[9999] px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border backdrop-blur-md",
+            "fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-[9999] px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border backdrop-blur-md",
             toast.type === 'success' ? "bg-emerald-50/90 border-emerald-100 text-emerald-800" : 
             toast.type === 'error' ? "bg-rose-50/90 border-rose-100 text-rose-800" : 
             "bg-slate-800/90 border-slate-700 text-white"

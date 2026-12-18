@@ -13,6 +13,7 @@ import {
 import { MessagesSquare, MessageSquarePlus, ThumbsUp, ThumbsDown, Trash2, Loader2, CheckCircle2, Circle, ChevronDown, ChevronRight, RefreshCw, Globe, AppWindow } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { logAdminAction } from '../../services/adminLog';
+import { staffCan } from '../../services/staffAccess';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 const PAGE = 30;
@@ -114,7 +115,7 @@ const Chats: React.FC<{ showToast: Toast; focusId: string | null; onFocused: () 
         ))}
         <span className="flex-1" />
         <button type="button" onClick={() => load(true)} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50"><RefreshCw className="w-3.5 h-3.5" />Tải lại</button>
-        <button type="button" onClick={purgeOld} disabled={purging} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50">{purging ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}Xoá hội thoại cũ hơn 90 ngày</button>
+        {staffCan('delete') && <button type="button" onClick={purgeOld} disabled={purging} className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50">{purging ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}Xoá hội thoại cũ hơn 90 ngày</button>}
       </div>
       <p className="text-[11px] text-slate-500">Bộ lọc áp dụng trên các hội thoại đã tải. Mỗi hội thoại lưu tối đa 80 lượt hỏi–đáp; chuỗi giống key được ẩn trước khi lưu.</p>
 
@@ -171,7 +172,7 @@ const Chats: React.FC<{ showToast: Toast; focusId: string | null; onFocused: () 
                       {d.reviewed ? <Circle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}{d.reviewed ? 'Đánh dấu chưa xem' : 'Đánh dấu đã xem'}
                     </button>
                     <span className="flex-1" />
-                    <button type="button" onClick={() => remove(r.id)} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white text-xs text-rose-700 hover:bg-rose-50"><Trash2 className="w-3.5 h-3.5" />Xoá</button>
+                    {staffCan('delete') && <button type="button" onClick={() => remove(r.id)} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white text-xs text-rose-700 hover:bg-rose-50"><Trash2 className="w-3.5 h-3.5" />Xoá</button>}
                   </div>
                 </div>
               )}
@@ -268,7 +269,7 @@ const Feedback: React.FC<{ showToast: Toast; onOpenChat: (id: string) => void }>
                 value={notes[r.id] ?? r.adminNote ?? ''} onChange={e => setNotes(n => ({ ...n, [r.id]: e.target.value }))}
                 onBlur={() => { const v = (notes[r.id] ?? '').trim(); if (notes[r.id] !== undefined && v !== (r.adminNote || '')) patch(r.id, { adminNote: v }); }} />
               {r.chatId && <button type="button" onClick={() => onOpenChat(r.chatId)} className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-indigo-700 hover:bg-indigo-50">Xem hội thoại</button>}
-              <button type="button" onClick={() => remove(r.id)} aria-label="Xoá góp ý" className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50"><Trash2 className="w-3.5 h-3.5" /></button>
+              {staffCan('delete') && <button type="button" onClick={() => remove(r.id)} aria-label="Xoá góp ý" className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50"><Trash2 className="w-3.5 h-3.5" /></button>}
             </div>
           </li>
         ))}

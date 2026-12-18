@@ -4,7 +4,7 @@
  */
 import { pageScopedSignal } from './aiTelemetry';
 import { isReferenceLine, looksLikeProse } from '../utils/translateBoost';
-import { glossaryExact, getGlossaryText, glossaryLeftEnglish, applyGlossaryFixes, normalizeViTone, noteDocumentText } from './medicalGlossary';
+import { glossaryExact, getEffectiveGlossaryText, glossaryLeftEnglish, applyGlossaryFixes, normalizeViTone, noteDocumentText } from './medicalGlossary';
 import { findColumnChains, joinChainText, splitChainTranslation } from './columnChain';
 import { checkNumeric, describeNumericIssue } from './numericQa';
 import { dropFuzzySpill } from './spillRepair';
@@ -1770,7 +1770,7 @@ const tmNorm = (t: string) => t.replace(/\s+/g, ' ').trim();
 const TM_VER_KEY = 'mediTrans_layoutTM_glossary';
 let glossaryFpCache: { text: string; fp: string } | null = null;
 function glossaryFingerprint(): string {
-  const text = getGlossaryText();
+  const text = getEffectiveGlossaryText(); // v13: gồm cả thuật ngữ mặc định mới được gộp vào
   if (glossaryFpCache?.text === text) return glossaryFpCache.fp;
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }

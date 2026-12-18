@@ -7,6 +7,7 @@ import { Flag, Loader2, RefreshCw, Download, Trash2, Check, Eye, X } from 'lucid
 import { zipSync, strToU8 } from 'fflate';
 import { auth } from '../../firebase';
 import { readApiJson } from '../../lib/apiError';
+import { staffCan } from '../../services/staffAccess';
 
 interface Report {
   id: string; uid: string; email: string; name: string; page: number; totalPages: number; mode: string;
@@ -185,7 +186,7 @@ export const PageReportsManager: React.FC<Props> = ({ showToast }) => {
         {chosen.length > 0 && (
           <div className="ml-auto flex items-center gap-1.5">
             <button type="button" onClick={() => setStatus(chosen.map(r => r.id), 'fixed')} disabled={!!busy} className="h-7 px-2.5 rounded-lg text-xs border border-emerald-200 text-emerald-700 bg-emerald-50 inline-flex items-center gap-1"><Check className="w-3 h-3" />Đánh dấu đã sửa</button>
-            <button type="button" onClick={() => remove(chosen.map(r => r.id))} disabled={!!busy} className="h-7 px-2.5 rounded-lg text-xs border border-rose-200 text-rose-700 bg-rose-50 inline-flex items-center gap-1"><Trash2 className="w-3 h-3" />Xoá</button>
+            {staffCan('delete') && <button type="button" onClick={() => remove(chosen.map(r => r.id))} disabled={!!busy} className="h-7 px-2.5 rounded-lg text-xs border border-rose-200 text-rose-700 bg-rose-50 inline-flex items-center gap-1"><Trash2 className="w-3 h-3" />Xoá</button>}
           </div>
         )}
       </div>

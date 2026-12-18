@@ -13,7 +13,7 @@
 import type { LayoutPair, PageReview } from './layoutTranslationService';
 import { isOcrKey, rememberSourceTranslation, withReview } from './layoutTranslationService';
 import { checkNumeric } from './numericQa';
-import { getActiveGlossaryDoc, getDocGlossaryText, glossaryMatches, setDocGlossaryText } from './medicalGlossary';
+import { getActiveGlossaryDoc, getDocGlossaryText, glossaryHas, parseGlossaryLine, setDocGlossaryText } from './medicalGlossary';
 
 export interface Reviewer {
   reviewLayoutBlocks(items: { id: string; en: string; vi: string }[], signal?: AbortSignal): Promise<RawIssue[]>;
@@ -77,18 +77,18 @@ function acceptableFix(src: string, oldV: string, fix?: string): boolean {
 function learnTerm(en: string, vi: string, src: string, fix: string): boolean {
   const docKey = getActiveGlossaryDoc();
   en = en.replace(/\s+/g, ' ').trim(); vi = vi.replace(/\s+/g, ' ').trim();
-  if (!docKey || en.length < 3 || en.length > 60 || !vi || vi.length > 80 || /[=\n]/.test(en + vi)) return false;
+  if (!docKey || en.length < 3 || en.length > 60 || !vi || vi.length > 80 || /[=~|\n]/.test(en + vi)) return false;
   if (!src.toLowerCase().includes(en.toLowerCase()) || !fix.toLowerCase().includes(vi.toLowerCase())) return false;
   if (en.split(' ').length === 1 && en.length < 5) return false; // từ quá ngắn / mơ hồ: không ép cứng
   // bảng chung đã có thuật ngữ này → không ghi đè (bảng chung luôn được ưu tiên)
-  if (glossaryMatches(en).some(g => g.en.toLowerCase() === en.toLowerCase())) return false;
+  if (glossaryHas(en)) return false; // v13: nhận cả số nhiều, gạch nối, chính tả Anh / Mỹ
   const text = getDocGlossaryText(docKey);
   const lines = text.split('\n');
-  const idx = lines.findIndex(l => l.split('=')[0].trim().toLowerCase() === en.toLowerCase());
+  const idx = lines.findIndex(l => parseGlossaryLine(l)?.en.toLowerCase() === en.toLowerCase());
   const line = `${en} = ${vi}`;
   if (idx >= 0) { if (lines[idx].trim() === line) return false; lines[idx] = line; }
   else {
-    if (!lines.some(l => l.startsWith('# Học từ kiểm duyệt'))) lines.push('# Học từ kiểm duyệt (v11.5) — sửa / xoá được');
+    if (!lines.some(l => l.startsWith('# Học từ kiểm duyệt'))) lines.push('# Học từ kiểm duyệt — sửa / xoá được');
     lines.push(line);
   }
   setDocGlossaryText(docKey, lines.join('\n').replace(/^\n+/, ''));

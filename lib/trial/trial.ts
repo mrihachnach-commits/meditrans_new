@@ -7,6 +7,8 @@
  *  - Key nào: key hệ thống trong NHÓM DỊCH THỬ (trial === true, v12.22.1), nhà cung cấp Google Gemini, đang bật.
  *    Nhóm dịch thử độc lập với chia sẻ: một key có thể vừa chia sẻ vừa dịch thử. Mã key không bao giờ rời máy chủ.
  *  - Lượt dùng lưu ở trialUsage/{uid} — chỉ máy chủ (Admin SDK) đọc/ghi; luật Firestore chặn mọi truy cập từ trình duyệt.
+ *  - v13: trialUsage/{uid}.bonusPages = số trang được duyệt THÊM riêng cho tài khoản đó (yêu cầu "Xin thêm trang dịch thử",
+ *    lib/trial/trialRequests.ts). Tổng trang của tài khoản = trang chung (cài đặt) + bonusPages. Cài đặt chung không đổi.
  */
 import { isGoogleKeyValue, resolveSystemKeyBaseUrl, providerOfKey } from "../../api/_providers.js";
 
@@ -42,21 +44,28 @@ export async function hasOwnKey(db: any, uid: string): Promise<boolean> {
   } catch { return true; } // không đọc được → coi như đã có key (không phát dịch thử)
 }
 
-export async function readTrialUsage(db: any, uid: string): Promise<{ pages: string[]; calls: number; tokens: number }> {
+export const MAX_BONUS_PAGES = 500;
+/** Số trang được duyệt thêm riêng cho tài khoản (0 nếu chưa có / sai dữ liệu) */
+export const bonusOf = (d: any): number => {
+  const n = Math.floor(Number(d?.bonusPages));
+  return n > 0 ? Math.min(MAX_BONUS_PAGES, n) : 0;
+};
+
+export async function readTrialUsage(db: any, uid: string): Promise<{ pages: string[]; calls: number; tokens: number; bonus: number }> {
   try {
     const s = await db.collection("trialUsage").doc(uid).get();
     const d: any = s?.exists ? s.data() : {};
-    return { pages: Array.isArray(d?.pages) ? d.pages : [], calls: Number(d?.calls) || 0, tokens: Number(d?.tokens) || 0 };
-  } catch { return { pages: [], calls: 0, tokens: 0 }; }
+    return { pages: Array.isArray(d?.pages) ? d.pages : [], calls: Number(d?.calls) || 0, tokens: Number(d?.tokens) || 0, bonus: bonusOf(d) };
+  } catch { return { pages: [], calls: 0, tokens: 0, bonus: 0 }; }
 }
 
 export type TrialTicket = { ok: true; left: number; newPage: boolean } | { ok: false; status: number; reason: string; error: string };
 
 /** Giữ chỗ 1 lượt gọi cho trang pageId (nguyên tử). Trang mới chỉ được nhận khi còn lượt. */
 export async function claimTrial(db: any, uid: string, pageId: string, estTokens: number, cfg: TrialConfig): Promise<TrialTicket> {
-  const used = (msg?: string): TrialTicket => ({ ok: false, status: 403, reason: "trial_used",
-    error: msg || `Bạn đã dùng hết ${cfg.pages} trang dịch thử. Hãy thêm key Gemini miễn phí của bạn để dịch tiếp.` });
-  if (!cfg.enabled || cfg.pages <= 0) return used("Chức năng dịch thử đang tắt. Hãy thêm key Gemini miễn phí của bạn để dịch.");
+  const used = (total: number, msg?: string): TrialTicket => ({ ok: false, status: 403, reason: "trial_used",
+    error: msg || `Bạn đã dùng hết ${total} trang dịch thử. Hãy thêm key Gemini miễn phí của bạn để dịch tiếp.` });
+  if (!cfg.enabled) return used(0, "Chức năng dịch thử đang tắt. Hãy thêm key Gemini miễn phí của bạn để dịch.");
   if (!pageId) return { ok: false, status: 400, reason: "trial_page", error: "Dịch thử chỉ dùng để dịch trang tài liệu." };
   const ref = db.collection("trialUsage").doc(uid);
   try {
@@ -65,12 +74,14 @@ export async function claimTrial(db: any, uid: string, pageId: string, estTokens
       const d: any = s?.exists ? s.data() : {};
       const pages: string[] = Array.isArray(d?.pages) ? d.pages : [];
       const calls = Number(d?.calls) || 0, tokens = Number(d?.tokens) || 0;
+      const total = cfg.pages + bonusOf(d); // v13: cộng trang được duyệt thêm riêng cho tài khoản này
+      if (total <= 0) return used(0, "Chức năng dịch thử đang tắt. Hãy thêm key Gemini miễn phí của bạn để dịch.");
       const known = pages.includes(pageId);
-      if (!known && pages.length >= cfg.pages) return used();
-      if (calls + 1 > cfg.pages * CALLS_PER_PAGE || tokens + estTokens > cfg.pages * TOKENS_PER_PAGE) return used();
+      if (!known && pages.length >= total) return used(total);
+      if (calls + 1 > total * CALLS_PER_PAGE || tokens + estTokens > total * TOKENS_PER_PAGE) return used(total);
       const next = known ? pages : [...pages, pageId];
       tx.set(ref, { pages: next, calls: calls + 1, tokens: tokens + Math.max(0, Math.round(estTokens)), updatedAt: new Date().toISOString(), ...(s?.exists ? {} : { createdAt: new Date().toISOString() }) }, { merge: true });
-      return { ok: true, left: Math.max(0, cfg.pages - next.length), newPage: !known } as TrialTicket;
+      return { ok: true, left: Math.max(0, total - next.length), newPage: !known } as TrialTicket;
     });
   } catch {
     return { ok: false, status: 503, reason: "trial_busy", error: "Tạm thời không kiểm tra được lượt dịch thử. Vui lòng thử lại sau ít giây." };

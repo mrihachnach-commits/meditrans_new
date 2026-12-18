@@ -86,7 +86,12 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 }) => {
   const settings = useAppSettings();
   const [period, setPeriod] = useState<Period>(() => (['m1', 'm3', 'y1'].includes(String(initialPeriod)) ? initialPeriod : 'm1') as Period);
-  const [pkg, setPkg] = useState<Pkg>(() => (['level2', 'level3', 'level4', 'storage'].includes(String(initialPkg)) ? initialPkg : 'level2') as Pkg);
+  // v13: chọn sẵn gói cao hơn gói đang dùng (trước đây luôn chọn Level 2, kể cả khi đang dùng Level 2)
+  const [pkg, setPkg] = useState<Pkg>(() => {
+    if (['level2', 'level3', 'level4', 'storage'].includes(String(initialPkg))) return initialPkg as Pkg;
+    const lv = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
+    return (lv >= 4 ? 'storage' : lv === 3 ? 'level4' : lv === 2 ? 'level3' : 'level2') as Pkg;
+  });
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const transferRef = React.useRef<HTMLDivElement>(null);
   // v12.5: "Báo đã chuyển khoản" gửi yêu cầu ngay trong ứng dụng (máy chủ báo Telegram cho quản trị)
@@ -173,7 +178,10 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const PKG_NAME: Record<string, string> = { level2: 'Level 2', level3: 'Level 3', level4: 'Level 4', storage: 'Gói Lưu trữ' };
   const PERIOD_NAME: Record<string, string> = { m1: '1 tháng', m3: '3 tháng', y1: '1 năm' };
   // v12.5.2: một nút là gửi — trạng thái + ghi chú (tuỳ chọn, thu gọn) + nút chính, dùng chung cho chuyển khoản / chạy thử
-  const actionLabel = demo || !hasBank ? 'Gửi yêu cầu nâng cấp' : 'Tôi đã chuyển khoản';
+  // v13: chọn đúng gói đang dùng → là gia hạn, không phải nâng cấp
+  const renewing = (pkg === 'level2' && effLevel === 2) || (pkg === 'level3' && effLevel === 3) || (pkg === 'level4' && effLevel === 4) || (pkg === 'storage' && storageActive && effLevel < 5);
+  const requestWord = renewing ? 'Gửi yêu cầu gia hạn' : 'Gửi yêu cầu nâng cấp';
+  const actionLabel = demo || !hasBank ? requestWord : 'Tôi đã chuyển khoản';
   const requestStatusAndForm = (
     <div className="space-y-2">
       {justSent ? (
@@ -354,7 +362,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                 </p>
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className={`w-2 h-2 rounded-full ${pkgInfo.dot}`} aria-hidden="true" />
-                  {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label} · <span className="tabular-nums">{formatVnd(amount)}</span>
+                  {pkgInfo.level} · {pkgInfo.title} · {periodInfo.label} · <span className="tabular-nums whitespace-nowrap">{formatVnd(amount)}</span>
                 </div>
               </div>
               {requestStatusAndForm}
@@ -450,7 +458,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           <div className="min-w-0 text-xs text-slate-600 truncate">{pkgInfo.title} · {periodInfo.label}</div>
           <button type="button" onClick={() => transferRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="shrink-0 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold tabular-nums transition-colors">
-            {demo ? 'Gửi yêu cầu nâng cấp' : `Chuyển khoản ${formatVnd(amount)}`}
+            {demo ? requestWord : `Chuyển khoản ${formatVnd(amount)}`}
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import {
   hasCloudStorageAccess,
 } from '../../types';
 import { levelName } from '../../services/levels';
+import { staffCan } from '../../services/staffAccess';
 import { UserKeysManagerModal } from './UserKeysManagerModal';
 import { UserHistoryModal } from './UserHistoryModal';
 import {
@@ -650,7 +651,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                             </button>
                           )}
 
-                          {!isFull || !canManage ? null : pendingDeleteUid === u.uid ? (
+                          {!isFull || !canManage || !staffCan('delete') ? null : pendingDeleteUid === u.uid ? (
                             <button
                               onClick={() => {
                                 onDeleteUser(u.uid, u.email);

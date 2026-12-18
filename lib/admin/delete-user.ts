@@ -68,6 +68,7 @@ export default async function handler(req: CustomRequest, res: any) {
         await batch.commit();
       }
       try { await adminDb.collection("aiUsage").doc(uid).delete(); } catch { /* không có */ }
+      try { await adminDb.collection("trialRequests").doc(uid).delete(); } catch { /* v13: yêu cầu xin thêm trang dịch thử */ }
       dataDeleted = true;
     } else {
       await firestoreRest.deleteDoc("users", uid, req.idToken);

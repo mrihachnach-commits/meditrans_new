@@ -5,7 +5,7 @@
  * - Dịch thường (kể cả dịch chuyên sâu): 100 trang
  * - Dịch giữ nguyên định dạng (layout): 20 trang
  * - Tóm tắt: 20 trang
- * Tự đặt lại lúc 00:00. Level 2 trở lên: không giới hạn.
+ * Tự đặt lại lúc 00:00 giờ Việt Nam. Level 2 trở lên: không giới hạn.
  * Bộ đếm lưu trên máy + đồng bộ Firestore (rules chỉ cho TĂNG trong cùng ngày, không tự đặt lại được).
  */
 
@@ -59,12 +59,19 @@ export interface RemainingQuotaInfo {
   date: string;
 }
 
-/** Ngày hiện tại dạng YYYY-MM-DD theo giờ máy */
+/** v12.22.2: hạn mức đặt lại lúc 0 giờ theo GIỜ VIỆT NAM (UTC+7, không đổi giờ mùa hè), không theo giờ trên máy */
+const VN_OFFSET_MS = 7 * 3600_000;
+const DAY_MS = 86_400_000;
+
+/** Ngày hiện tại dạng YYYY-MM-DD theo giờ Việt Nam (khớp với máy chủ: api/_aiQuota.ts, lib/quota/level1Pages.ts) */
 export function getTodayDateString(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return new Date(date.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Số mili giây còn lại tới 0 giờ ngày mai theo giờ Việt Nam */
+export function msToNextVnMidnight(now: number = Date.now()): number {
+  const vn = now + VN_OFFSET_MS;
+  return (Math.floor(vn / DAY_MS) + 1) * DAY_MS - vn;
 }
 
 function getStorageKey(userId?: string, date: string = getTodayDateString()): string {
@@ -242,9 +249,8 @@ export function useDailyUsage(userId: string | undefined, effectiveUserLevel: nu
     // v11.20: hẹn lại mỗi nửa đêm (tab mở qua nhiều ngày vẫn tự làm mới hạn mức)
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
-      const now = new Date();
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-      timer = setTimeout(() => { handleUpdate(); schedule(); }, Math.max(1000, midnight.getTime() - now.getTime()));
+      // v12.22.2: hẹn tới 0:00:01 giờ Việt Nam (máy để múi giờ khác vẫn đặt lại đúng lúc)
+      timer = setTimeout(() => { handleUpdate(); schedule(); }, Math.max(1000, msToNextVnMidnight() + 1000));
     };
     schedule();
     return () => {

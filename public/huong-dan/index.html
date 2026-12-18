@@ -30,7 +30,7 @@
 <link rel="preload" href="/fonts/inter-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/fonts/newsreader-vietnamese-500-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/fonts/inter-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="/site.css?v=8542469d51" />
+<link rel="stylesheet" href="/site.css?v=201f6af06e" />
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -50,7 +50,7 @@
       "name": "Hướng dẫn sử dụng MedTran",
       "description": "Hướng dẫn dùng MedTran có ảnh thật: thêm key Gemini, mở PDF, dịch song song, giữ định dạng, tóm tắt, thuật ngữ, xuất Word và PDF.",
       "inLanguage": "vi-VN",
-      "dateModified": "2026-12-17",
+      "dateModified": "2026-12-18",
       "publisher": {
         "@id": "https://www.medtran.top/#org"
       }
@@ -183,8 +183,17 @@
 <p>Khi key đã lưu, thẻ key hiện nhãn <strong>Hoạt động</strong> và <strong>Ưu tiên</strong>. Ô xanh phía trên cho biết hạn mức còn lại trong ngày.</p>
 <figure class="shot"><img src="/huong-dan/anh/03-key-san-sang.webp?v=12165" alt="Danh sách key với một key Gemini Free đang hoạt động" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Key đã sẵn sàng. Level 1 và Level 2 dùng được 1 key Gemini miễn phí.</figcaption></figure>
 <blockquote>
-<p><strong>Mẹo:</strong> key chỉ hiện 4 ký tự cuối, được lưu trong tài khoản của bạn và không bao giờ hiển thị cho người khác. Muốn đổi key, xoá key cũ rồi thêm key mới.</p>
+<p><strong>Mẹo:</strong> key chỉ hiện 4 ký tự cuối, được lưu trong tài khoản của bạn và không bao giờ hiển thị cho người khác. Muốn đổi key, xoá key cũ rồi thêm key mới. Nếu dán lại một key đã có, MedTran báo <strong>Trùng key</strong> và không lưu thêm.</p>
 </blockquote>
+<h3 id="dich-thu-mien-phi-va-xin-them-trang">Dịch thử miễn phí và xin thêm trang</h3>
+<p>Khi chưa thêm key, tài khoản mới được <strong>dịch thử một số trang miễn phí</strong> (mặc định 5 trang) để xem MedTran làm việc thế nào. Số trang còn lại hiện trong <strong>Quản lý API Keys</strong>.</p>
+<p>Dùng hết trang dịch thử mà chưa cài được key, bạn có thể xin thêm trang cho <strong>riêng tài khoản của mình</strong>:</p>
+<ol>
+<li>Bấm <strong>Xin thêm trang dịch thử</strong> trong cửa sổ báo hết lượt, trong <strong>Quản lý API Keys</strong>, hoặc trong menu tài khoản (bấm ảnh đại diện).</li>
+<li>Chọn lý do, ghi chú thêm nếu cần, rồi bấm <strong>Gửi yêu cầu</strong>.</li>
+<li>Quản trị viên duyệt số trang thêm hoặc từ chối. Kết quả hiện ở <strong>chuông thông báo</strong>; được duyệt thì dịch tiếp như bình thường.</li>
+</ol>
+<p>Mỗi tài khoản chỉ có một yêu cầu đang chờ. Cách dùng lâu dài vẫn là thêm key Gemini miễn phí của bạn như các bước ở trên.</p>
 <h2 id="3-quan-ly-tai-lieu">3. Quản lý tài liệu</h2>
 <p>Sau khi đăng nhập, bạn vào màn hình <strong>Quản lý tài liệu</strong>. Từ đây có thể:</p>
 <ul>
@@ -240,16 +249,24 @@
 <blockquote>
 <p><strong>Dấu bản quyền:</strong> với Level 1, 2 và 3, mỗi trang giữ định dạng có logo MedTran rất mờ ở giữa trang (nằm dưới chữ, không che số liệu) và dòng chân trang “Bản dịch tạo bằng MedTran · <a href="http://www.medtran.top" target="_blank" rel="noopener">www.medtran.top</a> · Chỉ dùng cho mục đích cá nhân”. Bản dịch chỉ dùng cho học tập, nghiên cứu cá nhân; không in ấn hay bán lại khi chưa có phép của chủ sở hữu tài liệu gốc.</p>
 </blockquote>
-<p>Các nút <strong>Bố cục</strong> và <strong>Kiểm duyệt</strong> dùng để chỉnh vị trí khung chữ và nhờ AI rà soát lại bản dịch của trang.</p>
+<p>Các nút <strong>Bố cục</strong> và <strong>Kiểm duyệt</strong> dùng để chỉnh vị trí khung chữ và nhờ AI rà soát lại bản dịch của trang. Trang có chữ nằm trong hình (biểu đồ, ảnh chụp, sơ đồ): bấm <strong>Chữ trong hình</strong> trên thanh công cụ để MedTran đọc và dịch cả chữ trong hình của trang đó. Trên điện thoại, nút này nằm trong menu <strong>⋯</strong>.</p>
 <h2 id="8-tom-tat-tai-lieu">8. Tóm tắt tài liệu</h2>
-<p>Bấm <strong>Tóm tắt</strong> (mục cuối trên hàng chế độ) và chọn một trong ba cách: <strong>tóm tắt trang hiện tại</strong>, <strong>tóm tắt khoảng trang tuỳ chọn</strong> hoặc <strong>tóm tắt toàn bộ tài liệu</strong>. Tóm tắt dựa trên các trang đã dịch, nên hãy dịch trước.</p>
+<p>Bấm <strong>Tóm tắt</strong> (mục cuối trên hàng chế độ) và chọn một trong ba cách: <strong>tóm tắt trang hiện tại</strong>, <strong>tóm tắt khoảng trang tuỳ chọn</strong> hoặc <strong>tóm tắt toàn bộ tài liệu</strong>. Tóm tắt dựa trên các trang đã dịch, nên hãy dịch trước. Bản tóm tắt dùng cùng bảng thuật ngữ với bản dịch và chỉ nêu những gì có trong trang.</p>
 <figure class="shot"><img src="/huong-dan/anh/11b-tom-tat.webp?v=12165" alt="Bản tóm tắt tiếng Việt có ý chính và bảng" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Bản tóm tắt: chủ đề, ý chính, bảng số liệu quan trọng và kết luận.</figcaption></figure>
 <h2 id="9-thuat-ngu">9. Thuật ngữ</h2>
-<p>Vào <strong>Cài đặt → Thuật ngữ</strong> để xem và sửa <strong>bảng thuật ngữ bắt buộc</strong>: mỗi dòng một cặp <code>thuật ngữ tiếng Anh = cách dịch tiếng Việt</code>. MedTran luôn dịch đúng theo bảng này ở mọi tài liệu.</p>
-<figure class="shot"><img src="/huong-dan/anh/13-thuat-ngu.webp" alt="Thẻ Thuật ngữ trong Cài đặt với bảng thuật ngữ Anh – Việt" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Bảng thuật ngữ: sửa trực tiếp, bấm Lưu bảng thuật ngữ.</figcaption></figure>
+<p>Vào <strong>Cài đặt → Thuật ngữ</strong> để xem và sửa <strong>bảng thuật ngữ</strong> dùng cho mọi tài liệu. Đầu bảng hiện số thuật ngữ đang có. Cách ghi mỗi dòng:</p>
+<ul>
+<li><code>tiếng Anh = tiếng Việt</code>: <strong>bắt buộc</strong>. AI phải dùng đúng cách dịch này; nếu AI để nguyên tiếng Anh, MedTran tự thay.</li>
+<li><code>tiếng Anh ~ tiếng Việt</code>: <strong>theo ngữ cảnh</strong>, cho từ nhiều nghĩa. AI chỉ dùng khi đúng nghĩa.</li>
+<li>Thêm <code>| tránh: cách dịch 1; cách dịch 2</code> để cấm những cách dịch không muốn dùng. Thêm <code>| lĩnh vực: …</code> hoặc <code>| nguồn: …</code> để ghi chú cho mình (không gửi cho AI).</li>
+<li>Chỉ cần ghi một dạng: MedTran tự nhận số nhiều (nodule, nodules), gạch nối (fine-needle, fine needle) và chính tả Anh, Mỹ (tumour, tumor).</li>
+</ul>
+<p>Bấm <strong>Cách ghi thuật ngữ</strong> để xem lại hướng dẫn này ngay trong ứng dụng. Gõ vào <strong>ô tìm</strong> để tìm một thuật ngữ, bấm kết quả để nhảy tới dòng đó. Thêm nhanh bằng hai ô <strong>Tiếng Anh</strong>, <strong>Tiếng Việt</strong> và nút <strong>Thêm</strong>; dòng mới hiện ở cuối kèm chữ <strong>Chưa lưu</strong>, nhớ bấm <strong>Lưu bảng thuật ngữ</strong>. Nút <strong>Kiểm tra</strong> báo dòng trùng hoặc ghi sai cú pháp. <strong>Nhập tệp</strong> nhận bảng CSV, TSV hoặc TBX (2 cột tiếng Anh, tiếng Việt); <strong>Xuất</strong> tải bảng về máy dạng CSV, TSV hoặc TBX để mở bằng Excel hay chia sẻ cho đồng nghiệp.</p>
+<figure class="shot"><img src="/huong-dan/anh/13-thuat-ngu.webp" alt="Thẻ Thuật ngữ trong Cài đặt với bảng thuật ngữ Anh – Việt" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Bảng thuật ngữ: tìm, thêm, kiểm tra, nhập và xuất; sửa xong bấm Lưu bảng thuật ngữ.</figcaption></figure>
+<p>Hai nút <strong>Khôi phục mặc định</strong> và <strong>Xoá bộ nhớ dịch</strong> nằm riêng bên phải và luôn hỏi lại trước khi làm. Khôi phục mặc định xoá các thuật ngữ bạn tự thêm và không lấy lại được, nên hãy <strong>Xuất</strong> một bản trước. Thuật ngữ mặc định bạn đã xoá sẽ không tự quay lại.</p>
 <p>Phía dưới là <strong>thuật ngữ riêng của tài liệu đang mở</strong>, do MedTran tự lập khi dịch toàn bộ.</p>
 <h2 id="10-cai-dat">10. Cài đặt</h2>
-<p>Bấm biểu tượng <strong>bánh răng</strong> để mở Cài đặt. Cài đặt có bốn thẻ:</p>
+<p>Bấm biểu tượng <strong>bánh răng</strong> để mở Cài đặt. Cài đặt có bốn thẻ (thêm thẻ <strong>Tài liệu đang mở</strong> khi bạn đang mở một PDF). Trên điện thoại, các thẻ xếp thành một hàng, biểu tượng ở trên và tên thẻ ở dưới:</p>
 <ul>
 <li><strong>Dịch</strong>: chế độ dịch mặc định, tự động dịch trang kế tiếp, <strong>số luồng dịch cùng lúc</strong> (Level 1 và 2 tối đa 3; chọn <strong>Tự động</strong> nếu key hay báo hết lượt) và key đang dùng.</li>
 <li><strong>Thuật ngữ</strong>: xem mục 9.</li>
@@ -264,7 +281,7 @@
 <p>Đăng nhập <strong>không</strong> xin quyền Google Drive. MedTran chỉ hỏi khi bạn bấm <strong>Lưu lên Drive</strong>, <strong>Mở từ Drive</strong> hoặc chia sẻ tài liệu đã lưu. Tệp nằm trong thư mục &quot;MedTran&quot; trên Drive của chính bạn. Đang mở một tệp chưa lưu, bấm <strong>Lưu lên Drive</strong> ở thanh trên trang PDF (cạnh nhãn <strong>Chưa lưu</strong>).</p>
 <figure class="shot"><img src="/huong-dan/anh/18-google-drive.webp?v=12165" alt="Hộp thoại Google Drive với nút Kết nối và cấp quyền" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Kết nối Google Drive một lần, sau đó mở PDF trực tiếp từ Drive.</figcaption></figure>
 <h2 id="12-thong-bao">12. Thông báo</h2>
-<p>Biểu tượng <strong>chuông</strong> trên thanh trên cùng hiện số thông báo chưa đọc từ MedTran: chương trình ưu đãi, thời gian chạy thử, tính năng mới.</p>
+<p>Biểu tượng <strong>chuông</strong> trên thanh trên cùng hiện số thông báo chưa đọc từ MedTran: chương trình ưu đãi, thời gian chạy thử, tính năng mới, và kết quả yêu cầu của bạn (nâng cấp, xin thêm trang dịch thử).</p>
 <figure class="shot"><img src="/huong-dan/anh/17-thong-bao.webp" alt="Cửa sổ Thông báo với hai thông báo mới" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Cửa sổ Thông báo. Bấm Đã hiểu để đánh dấu đã đọc.</figcaption></figure>
 <h2 id="13-dung-tren-dien-thoai">13. Dùng trên điện thoại</h2>
 <p>MedTran chạy ngay trên trình duyệt điện thoại (Chrome, Safari), không cần cài ứng dụng. Các bước giống trên máy tính, chỉ khác vị trí nút. Nên xoay dọc màn hình và dùng Wi-Fi khi dịch tài liệu dài.</p>
@@ -291,29 +308,30 @@
 <ul>
 <li><strong>PDF / Đôi / Dịch</strong>: xem chỉ trang gốc, gốc phía trên và bản dịch phía dưới, hoặc chỉ bản dịch.</li>
 <li><strong>‹ 1/3 ›</strong>: lật trang.</li>
-<li><strong>✦</strong> (ngôi sao): <strong>Dịch toàn bộ</strong>, chọn <strong>Dịch toàn bộ (Cơ bản)</strong> cho cả tệp.</li>
-<li><strong>↻</strong> (mũi tên tròn): làm việc của chế độ đang chọn cho trang đang xem: dịch thường, dịch giữ định dạng hoặc tóm tắt. Màu nút đổi theo chế độ.</li>
+<li><strong>Toàn bộ</strong> (ngôi sao): <strong>Dịch toàn bộ</strong>, chọn <strong>Dịch toàn bộ (Cơ bản)</strong> cho cả tệp. Khi đang dịch, chữ dưới nút đổi thành tiến độ.</li>
+<li><strong>Trang này</strong> (mũi tên tròn): làm việc của chế độ đang chọn cho trang đang xem: dịch thường hoặc dịch giữ định dạng. Ở chế độ Tóm tắt, nút ghi <strong>Tóm tắt</strong>. Màu nút đổi theo chế độ.</li>
 </ul>
 <p>Ở chế độ <strong>Đôi</strong> hoặc <strong>Dịch</strong>, đầu khung bản dịch có <strong>hàng chế độ</strong> chỉ một dòng: <strong>Dịch thường · Giữ định dạng · Dịch toàn bộ · Tóm tắt</strong>. Nút <strong>thanh trượt</strong> ở cuối hàng mở thêm các nút của chế độ đang chọn (dịch chuyên sâu, tải Word, cỡ chữ, tự dịch khi lật trang, xuất PDF…); bấm lại để ẩn, nhường chỗ cho bản dịch.</p>
-<div class="shot-row"><figure class="shot phone"><img src="/huong-dan/anh/24-dt-dich-toan-bo.webp?v=12165" alt="Bảng Dịch toàn bộ trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>✦ hoặc Dịch toàn bộ: chọn cách dịch cả tệp</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/26-dt-song-song.webp?v=12165" alt="Chế độ Đôi trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Chế độ Đôi: gốc trên, bản dịch dưới</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/25-dt-ban-dich.webp?v=12165" alt="Bản dịch toàn màn hình trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Chế độ Dịch: chỉ bản dịch</figcaption></figure></div>
+<div class="shot-row"><figure class="shot phone"><img src="/huong-dan/anh/24-dt-dich-toan-bo.webp?v=12165" alt="Bảng Dịch toàn bộ trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Toàn bộ hoặc Dịch toàn bộ: chọn cách dịch cả tệp</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/26-dt-song-song.webp?v=12165" alt="Chế độ Đôi trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Chế độ Đôi: gốc trên, bản dịch dưới</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/25-dt-ban-dich.webp?v=12165" alt="Bản dịch toàn màn hình trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Chế độ Dịch: chỉ bản dịch</figcaption></figure></div>
 <h3 id="dich-giu-dinh-dang-va-tai-pdf-tren-dien-thoai">Dịch giữ định dạng và tải PDF trên điện thoại</h3>
 <ol>
 <li>Ở thanh dưới, chọn <strong>Đôi</strong> (hoặc <strong>Dịch</strong>).</li>
 <li>Trên hàng chế độ, bấm <strong>Giữ định dạng</strong>.</li>
-<li>Bấm <strong>Dịch trang này</strong> (hoặc <strong>✦ → Dịch toàn bộ giữ định dạng</strong> cho cả tệp).</li>
+<li>Bấm <strong>Trang này</strong> ở thanh dưới (hoặc <strong>Toàn bộ → Dịch toàn bộ giữ định dạng</strong> cho cả tệp).</li>
 <li>Bấm nút <strong>thanh trượt</strong> ở cuối hàng chế độ, rồi bấm nút xanh lá <strong>PDF</strong> để tải bản dịch giữ bố cục về máy.</li>
 </ol>
 <div class="shot-row"><figure class="shot phone"><img src="/huong-dan/anh/31-dt-giu-dinh-dang.webp?v=12165" alt="Chế độ Giữ định dạng trên điện thoại với nút Dịch trang này" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Giữ định dạng → Dịch trang này</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/32-dt-giu-dinh-dang-xong.webp?v=12165" alt="Trang dịch giữ định dạng trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Trang đã dịch, giữ bố cục</figcaption></figure><figure class="shot phone"><img src="/huong-dan/anh/33-dt-xuat-pdf.webp?v=12165" alt="Nút thanh trượt và nút PDF trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Bấm nút thanh trượt, rồi bấm PDF</figcaption></figure></div>
 <h3 id="tai-khoan-va-dang-xuat">Tài khoản và đăng xuất</h3>
-<p>Bấm <strong>ảnh đại diện</strong> (hoặc biểu tượng <strong>người</strong> khi đang mở tài liệu) để xem hạn mức hôm nay, Thông báo, Cài đặt, API Key, Google Drive, <strong>Hỏi MedTran</strong>, <strong>Góp ý</strong> và <strong>Đăng xuất</strong>. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.</p>
+<p>Bấm <strong>ảnh đại diện</strong> (hoặc biểu tượng <strong>người</strong> khi đang mở tài liệu) để xem hạn mức hôm nay. Khi đang mở tài liệu, bảng tài khoản có nút <strong>Nâng cấp &amp; Lưu trữ</strong> ở trên cùng (Level 1 đến 4), rồi chia nhóm: <strong>Công cụ</strong> (API Key, Xin thêm trang dịch thử khi chưa có key, Google Drive, Cài đặt), <strong>Hỗ trợ</strong> (Thông báo, Hỏi MedTran, Hướng dẫn sử dụng, Góp ý), và <strong>Đăng xuất</strong> ở cuối. Khi đăng xuất, bản dịch lưu tạm trên máy được xoá để bảo vệ dữ liệu.</p>
 <figure class="shot phone"><img src="/huong-dan/anh/27-dt-tai-khoan.webp?v=12165" alt="Bảng Tài khoản trên điện thoại" width="520" height="1125" loading="lazy" decoding="async" /><figcaption>Tài khoản</figcaption></figure>
 <h2 id="14-nang-cap-len-level-2">14. Nâng cấp lên Level 2</h2>
-<p>Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → <strong>Nâng cấp &amp; Lưu trữ</strong>. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm <strong>Tôi đã chuyển khoản</strong> (có thể bấm &quot;+ Thêm ghi chú&quot; trước nếu cần). Bạn nhận ngay thông báo &quot;Đã gửi yêu cầu nâng cấp, đang chờ duyệt&quot; ở biểu tượng <strong>chuông</strong>. Khi quản trị viên kích hoạt (thường trong ngày), chuông tự mở thông báo <strong>Nâng cấp thành công</strong> kèm ngày hết hạn, Level mới áp dụng ngay. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là <strong>Gửi yêu cầu nâng cấp</strong>, không cần chuyển tiền.</p>
+<p>Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → <strong>Nâng cấp &amp; Lưu trữ</strong>. Khi bạn dùng hết hạn mức trong ngày, cửa sổ này cũng tự mở. Gói cao hơn gói bạn đang dùng được chọn sẵn; nếu chọn lại đúng gói đang dùng, nút đổi thành <strong>Gửi yêu cầu gia hạn</strong>. Chọn gói và thời hạn (1 tháng, 3 tháng, 1 năm), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm <strong>Tôi đã chuyển khoản</strong> (có thể bấm &quot;+ Thêm ghi chú&quot; trước nếu cần). Bạn nhận ngay thông báo &quot;Đã gửi yêu cầu nâng cấp, đang chờ duyệt&quot; ở biểu tượng <strong>chuông</strong>. Khi quản trị viên kích hoạt (thường trong ngày), chuông tự mở thông báo <strong>Nâng cấp thành công</strong> kèm ngày hết hạn, Level mới áp dụng ngay. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là <strong>Gửi yêu cầu nâng cấp</strong>, không cần chuyển tiền.</p>
 <figure class="shot"><img src="/huong-dan/anh/21-nang-cap.webp" alt="Cửa sổ Nâng cấp tài khoản với các gói và mã QR minh hoạ" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Cửa sổ Nâng cấp. Mã QR và số tài khoản trong ảnh chỉ để minh hoạ; số thật hiện trong ứng dụng.</figcaption></figure>
 <p>Sau khi lên Level 2, ô trong <strong>Quản lý API Keys</strong> đổi thành &quot;không giới hạn lượt dịch mỗi ngày&quot;.</p>
 <figure class="shot"><img src="/huong-dan/anh/20-level2-key.webp?v=12165" alt="Quản lý API Keys của tài khoản Level 2" width="1200" height="750" loading="lazy" decoding="async" /><figcaption>Level 2: không giới hạn lượt dịch, vẫn 1 key Gemini.</figcaption></figure>
 <h2 id="cau-hoi-thuong-gap">Câu hỏi thường gặp</h2>
 <p><strong>Báo &quot;Không tìm thấy API Key khả dụng&quot;?</strong> Bạn chưa thêm key hoặc key bị Google khoá. Mở Quản lý API Keys, bấm Dịch thử; nếu lỗi, tạo key mới trên Google AI Studio.</p>
+<p><strong>Hết trang dịch thử mà chưa cài được key?</strong> Bấm <strong>Xin thêm trang dịch thử</strong> (trong Quản lý API Keys hoặc menu tài khoản), chọn lý do rồi gửi. Kết quả hiện ở chuông thông báo.</p>
 <p><strong>Dịch chậm hoặc báo key hết lượt?</strong> Key miễn phí của Google có giới hạn số yêu cầu mỗi phút. Vào Cài đặt → Dịch, chọn số luồng <strong>Tự động</strong> hoặc <strong>1</strong>, rồi dịch tiếp.</p>
 <p><strong>PDF là ảnh scan có dịch được không?</strong> Có. MedTran tự đọc chữ trên ảnh trang, nhưng chậm hơn trang có lớp chữ.</p>
 <p><strong>Bản dịch có chính xác tuyệt đối không?</strong> Không. Bản dịch do AI tạo, chỉ để tham khảo. Hãy đối chiếu bản gốc với liều thuốc, chỉ định và số liệu quan trọng.</p>
@@ -350,6 +368,6 @@
   </div>
 </footer>
 <a class="sticky-app" href="/app/">Dùng thử MedTran miễn phí</a>
-<script src="/medtran-assistant.js?v=10689ac592" defer data-where="landing"></script>
+<script src="/medtran-assistant.js?v=ce3c024af1" defer data-where="landing"></script>
 </body>
 </html>

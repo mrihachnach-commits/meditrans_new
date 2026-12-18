@@ -17,6 +17,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "posts": "Bài viết / bình luận / tin nhắn",
   "diagnostics": "Kiểm tra hệ thống",
   "upgrade-requests": "Yêu cầu nâng hạng",
+  "trial-requests": "Xin thêm trang dịch thử",
   "payments": "Thanh toán tự động",
   "notify": "Thông báo Telegram",
 };
