@@ -1466,7 +1466,7 @@ export default function App() {
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
   const [isUserProfileLoaded, setIsUserProfileLoaded] = useState(false);
   const [systemShopAiKeys, setSystemShopAiKeys] = useState<SystemShopAiKey[]>([]);
-  const [userKeysMap, setUserKeysMap] = useState<Record<string, { freeCount: number; shopAiCount: number }>>({});
+  const [userKeysMap, setUserKeysMap] = useState<Record<string, { freeCount: number; shopAiCount: number; supportCount?: number }>>({});
 
   // Level 6 = Quản trị viên chính, Level 5 = Quản trị, Level 1–4 = Thành viên / Gói dịch vụ (xem services/levels.ts)
   const effectiveUserLevel = useMemo(() => {

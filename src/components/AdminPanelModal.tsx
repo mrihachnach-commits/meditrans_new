@@ -29,7 +29,7 @@ import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesS
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
-  userKeysMap: Record<string, { freeCount: number; shopAiCount: number }>;
+  userKeysMap: Record<string, { freeCount: number; shopAiCount: number; supportCount?: number }>;
   onClose: () => void;
   onUpdateLevel: (uid: string, level: number, durationDays?: number | null) => Promise<void>;
   onUpdateCloudStorage: (uid: string, enabled: boolean, durationDays?: number | null) => Promise<void>;

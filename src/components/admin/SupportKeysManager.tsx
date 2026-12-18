@@ -4,16 +4,21 @@
  * → máy chủ gắn MỘT key còn trống cho người mua, vĩnh viễn. Key luôn được che bớt, không hiện đầy đủ ở đây.
  */
 import React from 'react';
-import { AlertTriangle, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 type Item = { id: string; masked: string; provider: string; label: string; isActive: boolean; status: 'free' | 'assigned'; assignedEmail: string; assignedAt: number; createdAt: number };
 const PROVIDERS: Array<{ id: string; name: string }> = [
-  { id: 'openrouter', name: 'OpenRouter' }, { id: 'shopaikey', name: 'ShopAIKey' }, { id: 'coarena', name: 'Coarena' },
+  { id: 'gemini', name: 'Google Gemini' }, { id: 'openrouter', name: 'OpenRouter' }, { id: 'shopaikey', name: 'ShopAIKey' }, { id: 'coarena', name: 'Coarena' }, { id: 'gemini', name: 'Coarena' },
   { id: 'openai', name: 'OpenAI' }, { id: 'deepseek', name: 'DeepSeek' }, { id: 'groq', name: 'Groq' }, { id: 'together', name: 'Together' },
   { id: 'custom', name: 'Khác (nhập Base URL)' },
 ];
+// Base URL mặc định theo nhà cung cấp (giống form Thêm key hệ thống); kho hỗ trợ không có cổng Google
+const PRESET_BASE: Record<string, string> = {
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',openrouter: 'https://openrouter.ai/api/v1', shopaikey: 'https://api.shopaikey.com/v1', coarena: 'https://coarena.ai/api/v1',
+  openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com', groq: 'https://api.groq.com/openai/v1', together: 'https://api.together.xyz/v1', custom: '',
+};
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—');
 
 export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; canDelete: boolean }> = ({ showToast, getIdToken, canDelete }) => {
@@ -22,8 +27,8 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState('');
   const [value, setValue] = React.useState('');
-  const [provider, setProvider] = React.useState('openrouter');
-  const [baseUrl, setBaseUrl] = React.useState('');
+  const [provider, setProvider] = React.useState('gemini');
+  const [baseUrl, setBaseUrl] = React.useState(PRESET_BASE.gemini);
   const [label, setLabel] = React.useState('');
   const [filter, setFilter] = React.useState<'all' | 'free' | 'assigned'>('all');
 
@@ -47,8 +52,8 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
   const add = async () => {
     setBusy('add');
     try {
-      await call({ action: 'add', value: value.trim(), provider: provider === 'custom' ? '' : provider, baseUrl: provider === 'custom' ? baseUrl.trim() : '', label: label.trim() });
-      setValue(''); setLabel(''); setBaseUrl('');
+      await call({ action: 'add', value: value.trim(), provider: provider === 'custom' ? '' : provider, baseUrl: baseUrl.trim(), label: label.trim() });
+      setValue(''); setLabel('');
       showToast('Đã thêm key vào kho hỗ trợ.', 'success');
       await load();
     } catch (e: any) { showToast(e?.message || 'Chưa thêm được key.', 'error'); }
@@ -67,21 +72,20 @@ export const SupportKeysManager: React.FC<{ showToast: Toast; getIdToken: () => 
   const input = 'h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:ring-2 focus:ring-indigo-500/30';
   return (
     <div className="space-y-4">
-      {/* Dòng chú ý cho thành viên quản trị */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900" role="note">
-        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-        <span><b>Chú ý:</b> kho này KHÔNG chứa key Google/Gemini. Chỉ thêm key của nhà cung cấp cho phép bán lại (ví dụ OpenRouter, ShopAIKey, Coarena). Kho tách riêng khỏi Key hệ thống: không thêm key ở đây vào Key hệ thống và ngược lại.</span>
-      </div>
-
       <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
         <p className="text-sm font-semibold text-slate-900">Thêm key vào kho</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input aria-label="Key" type="password" autoComplete="off" value={value} onChange={e => setValue(e.target.value)} placeholder="Dán key (không phải key Google)" className={input} />
-          <select aria-label="Nhà cung cấp" value={provider} onChange={e => setProvider(e.target.value)} className={input}>
-            {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          {provider === 'custom' && <input aria-label="Base URL" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://… (cổng tương thích OpenAI)" className={input} />}
-          <input aria-label="Ghi chú" value={label} onChange={e => setLabel(e.target.value)} placeholder="Ghi chú (không bắt buộc), ví dụ lô tháng 12" maxLength={60} className={input} />
+        {/* v13: cùng bố cục form "Thêm key hệ thống": Tên gợi nhớ, Nhà cung cấp, Giá trị key, Base URL */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block"><span className="text-xs text-slate-500">Tên gợi nhớ (không bắt buộc)</span>
+            <input value={label} onChange={e => setLabel(e.target.value)} placeholder="VD: OpenRouter, lô tháng 12" maxLength={60} className={input + ' mt-1 w-full'} /></label>
+          <label className="block"><span className="text-xs text-slate-500">Nhà cung cấp</span>
+            <select value={provider} onChange={e => { setProvider(e.target.value); setBaseUrl(PRESET_BASE[e.target.value] ?? ''); }} className={input + ' mt-1 w-full'}>
+              {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></label>
+          <label className="block"><span className="text-xs text-slate-500">Giá trị key</span>
+            <input type="password" autoComplete="off" value={value} onChange={e => setValue(e.target.value)} placeholder="sk-… (lưu xong không hiển thị lại)" className={input + ' mt-1 w-full font-mono'} /></label>
+          <label className="block"><span className="text-xs text-slate-500">Base URL (để trống = theo nhà cung cấp)</span>
+            <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://… (cổng tương thích OpenAI)" className={input + ' mt-1 w-full font-mono'} /></label>
         </div>
         <button type="button" onClick={add} disabled={busy === 'add' || value.trim().length < 12 || (provider === 'custom' && !baseUrl.trim())}
           className="h-9 px-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold">

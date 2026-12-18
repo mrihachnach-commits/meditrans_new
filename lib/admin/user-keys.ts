@@ -30,13 +30,23 @@ export default async function handler(req: CustomRequest, res: any) {
     if (req.method === "GET") {
       if (String(req.query?.summary || "") === "1") {
         const snap = await col.select("ownerId", "engine", "value").get();
-        const map: Record<string, { freeCount: number; shopAiCount: number }> = {};
+        const map: Record<string, { freeCount: number; shopAiCount: number; supportCount?: number }> = {};
         snap.docs.forEach((d: any) => {
           const x = d.data();
           if (!x?.ownerId) return;
           const m = (map[x.ownerId] ||= { freeCount: 0, shopAiCount: 0 });
           if (isGeminiRecord(x)) m.freeCount++; else m.shopAiCount++;
         });
+        // v13: key từ gói Hỗ trợ lấy key (kho riêng supportKeys)
+        try {
+          const sk = await db.collection("supportKeys").where("status", "==", "assigned").select("assignedUid").get();
+          sk.docs.forEach((d: any) => {
+            const u = String(d.data()?.assignedUid || "");
+            if (!u) return;
+            const m = (map[u] ||= { freeCount: 0, shopAiCount: 0 });
+            m.supportCount = (m.supportCount || 0) + 1;
+          });
+        } catch (e: any) { console.warn("[user-keys] support summary", e?.message); }
         return res.status(200).json({ map });
       }
       const uid = String(req.query?.uid || "");
@@ -68,7 +78,17 @@ export default async function handler(req: CustomRequest, res: any) {
           poolCount: pool.length,
         };
       } catch (e: any) { console.warn("[user-keys] system", e?.message); }
-      return res.status(200).json({ keys, system });
+      // v13: key từ gói Hỗ trợ lấy key đã cấp cho tài khoản này (che bớt)
+      let support: any[] = [];
+      try {
+        const sk = await db.collection("supportKeys").where("assignedUid", "==", uid).get();
+        support = sk.docs.map((d: any) => {
+          const x = d.data() || {};
+          return { id: d.id, name: String(x.label || "Key hỗ trợ"), masked: maskKeyServer(x.value), provider: String(x.provider || ""), active: x.isActive === true,
+            assignedAt: x.assignedAt?.toDate ? x.assignedAt.toDate().toISOString() : null };
+        });
+      } catch (e: any) { console.warn("[user-keys] support", e?.message); }
+      return res.status(200).json({ keys, system, support });
     }
 
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });

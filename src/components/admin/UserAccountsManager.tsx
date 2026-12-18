@@ -36,7 +36,7 @@ import {
 
 interface UserAccountsManagerProps {
   allUsers: UserProfile[];
-  userKeysMap: Record<string, { freeCount: number; shopAiCount: number }>;
+  userKeysMap: Record<string, { freeCount: number; shopAiCount: number; supportCount?: number }>;
   onUpdateLevel: (uid: string, level: number, durationDays?: number | null) => Promise<void>;
   onUpdateCloudStorage: (uid: string, enabled: boolean, durationDays?: number | null) => Promise<void>;
   onToggleBlock: (uid: string, email: string, isBlocked: boolean) => Promise<void>;
@@ -550,6 +550,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                     <button onClick={() => setManagedKeyUser(u)} className="group inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-h-7 max-w-full px-2 py-1 rounded-md border border-slate-200 bg-white hover:border-indigo-300 text-xs text-slate-700 text-left" title="Quản lý key của tài khoản này">
                       <span className="tabular-nums whitespace-nowrap"><b className="font-semibold text-emerald-700">{keyCounts.freeCount}</b> Gemini</span>
                       {keyCounts.shopAiCount > 0 && <span className="tabular-nums whitespace-nowrap text-slate-400">· <b className="font-semibold text-purple-700">{keyCounts.shopAiCount}</b> proxy</span>}
+                      {(keyCounts.supportCount || 0) > 0 && <span className="tabular-nums whitespace-nowrap text-slate-400">· <b className="font-semibold text-amber-700">{keyCounts.supportCount}</b> hỗ trợ</span>}
                     </button>
                   </div>
 

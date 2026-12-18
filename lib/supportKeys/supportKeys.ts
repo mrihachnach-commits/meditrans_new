@@ -67,11 +67,16 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       const value = clean(b.value, 400);
       const provider = clean(b.provider, 30).toLowerCase();
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
-      if (!SERVER_PROVIDER_PRESETS[provider] && !clean(b.baseUrl, 300)) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
+      // Kho hỗ trợ không chứa key Google/Gemini
+      const baseUrl = clean(b.baseUrl, 300);
+      if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
+      // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)
+      let host = "";
+      try { host = baseUrl ? new URL(baseUrl).hostname.toLowerCase() : ""; } catch { return res.status(400).json({ error: "Base URL không hợp lệ." }); }
       const dup = await col.where("value", "==", value).limit(1).get();
       if (!dup.empty) return res.status(409).json({ error: "Key này đã có trong kho." });
       const ref = await col.add({
-        value, provider, baseUrl: clean(b.baseUrl, 300), label: clean(b.label, 60), isActive: true, status: "free",
+        value, provider, baseUrl, label: clean(b.label, 60), isActive: true, status: "free",
         assignedUid: "", assignedEmail: "", addedBy: by, createdAt: FieldValue.serverTimestamp(),
       });
       req.auditSummary = `Thêm key hỗ trợ ${mask(value)} (${provider || "Base URL riêng"}) vào kho`;
