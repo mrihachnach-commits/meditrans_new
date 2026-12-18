@@ -2,7 +2,7 @@ import { readApiJson } from '../../lib/apiError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Plus, Trash2, Edit2, Loader2, Play, RefreshCcw, EyeOff, Zap, Power, Lock, Eye, Copy, Share2, Search, X, Users, Globe2, Archive, AlertTriangle, Check,
-  ChevronLeft, ChevronRight, ListPlus,
+  ChevronLeft, ChevronRight, ListPlus, FlaskConical,
 } from 'lucide-react';
 import { askConfirm } from '../ConfirmDialog';
 
@@ -13,6 +13,8 @@ interface SystemKeyView {
   id: string; name: string; engine: string; provider: string; baseUrl: string; isActive: boolean;
   status: 'active' | 'error'; latencyMs: number | null; masked: string; createdAt: string | null;
   scope: Scope; minLevel: number; assignees: Assignee[]; sharedAt: string | null; lastTestMessage?: string;
+  /** v12.22.1: nằm trong nhóm dịch thử (độc lập với chia sẻ) */
+  trial?: boolean;
 }
 interface UserLite { uid: string; email: string; name: string; level: number; blocked: boolean }
 
@@ -40,8 +42,18 @@ const LEVELS: Array<[number, string]> = [[1, 'Level 1 trở lên (mọi tài kho
 const PAGE_SIZES = [10, 20, 50, 100, 200];
 
 type Filter = 'all' | 'none' | 'global' | 'users' | 'dup' | 'off';
+/** v12.22.1: hai nhóm key — chia sẻ cho người dùng / dịch thử cho tài khoản chưa có key (một key có thể ở cả hai) */
+type Group = 'all' | 'share' | 'trial';
+const isGeminiKey = (k: { provider?: string }) => k.provider === 'gemini';
 type Sort = 'unshared' | 'newest' | 'name' | 'people';
 const FILTERS: Array<[Filter, string]> = [['all', 'Tất cả'], ['none', 'Chưa chia sẻ'], ['global', 'Toàn hệ thống'], ['users', 'Từng người'], ['dup', 'Dùng chung nhiều người'], ['off', 'Đã tắt / lỗi']];
+
+function TrialChip({ k, busy, onToggle }: { k: SystemKeyView; busy: boolean; onToggle: () => void }) {
+  if (!isGeminiKey(k)) return null;
+  return k.trial
+    ? <button type="button" disabled={busy} onClick={onToggle} title="Đang trong nhóm dịch thử — bấm để bỏ ra" className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-50 text-violet-700 border border-violet-200 whitespace-nowrap hover:bg-violet-100 disabled:opacity-50"><FlaskConical className="w-3 h-3" />Dịch thử<X className="w-3 h-3 opacity-60" /></button>
+    : <button type="button" disabled={busy} onClick={onToggle} title="Thêm key này vào nhóm dịch thử" className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-dashed border-slate-300 text-slate-500 whitespace-nowrap hover:border-violet-300 hover:text-violet-700 disabled:opacity-50"><Plus className="w-3 h-3" />Dịch thử</button>;
+}
 
 const inputCls = 'w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-200';
 
@@ -64,16 +76,18 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   const [loading, setLoading] = useState(true);
   const [panel, setPanel] = useState<'' | 'one' | 'bulk'>('');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [newKey, setNewKey] = useState({ name: '', value: '', provider: 'shopaikey', baseUrl: PRESET_BASE.shopaikey, isActive: true, scope: 'none' as 'none' | 'all' });
-  const [bulk, setBulk] = useState({ text: '', fallback: 'shopaikey', scope: 'none' as 'none' | 'all', isActive: true });
+  const [newKey, setNewKey] = useState({ name: '', value: '', provider: 'shopaikey', baseUrl: PRESET_BASE.shopaikey, isActive: true, scope: 'none' as 'none' | 'all', trial: false });
+  const [bulk, setBulk] = useState({ text: '', fallback: 'shopaikey', scope: 'none' as 'none' | 'all', isActive: true, trial: false });
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkResult, setBulkResult] = useState<Array<{ line: number; ok: boolean; name?: string; provider?: string; how?: string; masked?: string; reason?: string }> | null>(null);
+  const [bulkResult, setBulkResult] = useState<Array<{ line: number; ok: boolean; name?: string; provider?: string; how?: string; masked?: string; reason?: string; trial?: boolean }> | null>(null);
   const [editData, setEditData] = useState({ name: '', value: '', provider: 'shopaikey', baseUrl: '', isActive: true });
   const [testingId, setTestingId] = useState<string | null>(null);
   const [isTestingAll, setIsTestingAll] = useState(false);
   const [testResults, setTestResults] = useState<Record<string, { success: boolean; latencyMs?: number; message?: string; suggestProvider?: string }>>({});
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [group, setGroup] = useState<Group>('all');
+  const [trialBusy, setTrialBusy] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>('unshared');
   const [sharing, setSharing] = useState<SystemKeyView | null>(null);
   const [pageSize, setPageSize] = useState<number>(() => { try { const n = Number(localStorage.getItem('mt_syskeys_page')); return PAGE_SIZES.includes(n) ? n : 20; } catch { return 20; } });
@@ -139,9 +153,9 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   const handleAddKey = async () => {
     if (!newKey.value.trim()) { showToast('Vui lòng nhập giá trị API Key hệ thống', 'error'); return; }
     try {
-      await api('POST', { action: 'add', name: newKey.name.trim(), value: newKey.value.trim(), provider: newKey.provider, baseUrl: newKey.baseUrl.trim(), isActive: newKey.isActive, scope: newKey.scope });
+      await api('POST', { action: 'add', name: newKey.name.trim(), value: newKey.value.trim(), provider: newKey.provider, baseUrl: newKey.baseUrl.trim(), isActive: newKey.isActive, scope: newKey.scope, trial: newKey.trial && newKey.provider === 'gemini' });
       showToast(newKey.scope === 'none' ? 'Đã thêm key vào kho (chưa chia sẻ). Bấm "Chia sẻ" để giao cho người dùng.' : 'Đã thêm key hệ thống', 'success');
-      setNewKey({ name: '', value: '', provider: 'shopaikey', baseUrl: PRESET_BASE.shopaikey, isActive: true, scope: 'none' });
+      setNewKey({ name: '', value: '', provider: 'shopaikey', baseUrl: PRESET_BASE.shopaikey, isActive: true, scope: 'none', trial: false });
       setPanel('');
       changed(); reload();
     } catch (e: any) { showToast('Lỗi thêm key hệ thống: ' + e.message, 'error'); }
@@ -152,7 +166,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     if (bulkLines.length > 60) { showToast('Mỗi lần tối đa 60 key.', 'error'); return; }
     setBulkBusy(true); setBulkResult(null);
     try {
-      const j = await api('POST', { action: 'bulkAdd', lines: bulk.text.split(/\r?\n/), fallbackProvider: bulk.fallback, scope: bulk.scope, isActive: bulk.isActive });
+      const j = await api('POST', { action: 'bulkAdd', lines: bulk.text.split(/\r?\n/), fallbackProvider: bulk.fallback, scope: bulk.scope, isActive: bulk.isActive, trial: bulk.trial });
       setBulkResult(j.results || []);
       showToast(`Đã thêm ${j.added || 0} key${(j.results || []).length - (j.added || 0) ? `, bỏ qua ${(j.results || []).length - (j.added || 0)} dòng` : ''}.`, j.added ? 'success' : 'info');
       if (j.added) { setBulk(b => ({ ...b, text: '' })); changed(); reload(); }
@@ -162,6 +176,12 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
   const handleToggleActive = async (key: SystemKeyView) => {
     try { await api('POST', { action: 'toggle', id: key.id }); showToast(`Đã ${!key.isActive ? 'bật' : 'tắt'} key [${key.name}]`, 'info'); changed(); reload(); }
     catch (e: any) { showToast('Lỗi khi đổi trạng thái key: ' + e.message, 'error'); }
+  };
+  const handleToggleTrial = async (key: SystemKeyView) => {
+    setTrialBusy(key.id);
+    try { await api('POST', { action: 'trial', id: key.id, trial: !key.trial }); showToast(key.trial ? `Đã bỏ [${key.name}] khỏi nhóm dịch thử` : `Đã thêm [${key.name}] vào nhóm dịch thử`, 'success'); changed(); await reload(); }
+    catch (e: any) { showToast('Không đổi được nhóm dịch thử: ' + (e?.message || ''), 'error'); }
+    finally { setTrialBusy(null); }
   };
   const handleSaveEdit = async (id: string) => {
     try {
@@ -190,12 +210,12 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     setIsTestingAll(false);
     showToast('Đã chạy thử xong', 'success');
   };
-  const runBulk = async (op: 'enable' | 'disable' | 'delete' | 'scope', extra: any = {}) => {
+  const runBulk = async (op: 'enable' | 'disable' | 'delete' | 'scope' | 'trial', extra: any = {}) => {
     const ids = [...selected];
     if (!ids.length) return;
     if (op === 'delete' && !await askConfirm(`Xoá ${ids.length} key đã chọn? Người dùng mất key riêng cuối cùng sẽ được báo.`)) return;
     setBulkOpBusy(true);
-    try { const j = await api('POST', { action: 'bulk', op, ids, ...extra }); showToast(`Đã cập nhật ${j.count} key.`, 'success'); if (op === 'delete') setSelected(new Set()); changed(); await reload(); }
+    try { const j = await api('POST', { action: 'bulk', op, ids, ...extra }); showToast(`Đã cập nhật ${j.count} key.` + (j.skipped ? ` Bỏ qua ${j.skipped} key không phải Gemini (nhóm dịch thử chỉ nhận key Gemini).` : ''), 'success'); if (op === 'delete') setSelected(new Set()); changed(); await reload(); }
     catch (e: any) { showToast('Không thực hiện được: ' + (e?.message || ''), 'error'); }
     finally { setBulkOpBusy(false); }
   };
@@ -204,9 +224,13 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
     total: keys.length, active: keys.filter(k => k.isActive).length,
     none: keys.filter(k => k.scope === 'none').length, global: keys.filter(k => k.scope === 'all').length, users: keys.filter(k => k.scope === 'users').length,
     dup: keys.filter(k => k.scope === 'users' && k.assignees.length > 1).length, off: keys.filter(k => !k.isActive || k.status === 'error').length,
+    share: keys.filter(k => k.scope !== 'none').length,
+    trial: keys.filter(k => k.trial).length, trialOn: keys.filter(k => k.trial && k.isActive && k.status !== 'error').length,
+    gemini: keys.filter(isGeminiKey).length,
   };
   const needle = q.trim().toLowerCase();
   const shown = useMemo(() => keys
+    .filter(k => group === 'all' || (group === 'share' && k.scope !== 'none') || (group === 'trial' && (k.trial || isGeminiKey(k))))
     .filter(k => filter === 'all' || (filter === 'none' && k.scope === 'none') || (filter === 'global' && k.scope === 'all') || (filter === 'users' && k.scope === 'users')
       || (filter === 'dup' && k.scope === 'users' && k.assignees.length > 1) || (filter === 'off' && (!k.isActive || k.status === 'error')))
     .filter(k => !needle || [k.name, k.provider, provName(k.provider), k.masked, ...k.assignees.flatMap(a => [a.email, a.name])].some(v => String(v || '').toLowerCase().includes(needle)))
@@ -215,12 +239,13 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
       if (sort === 'newest') return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
       if (sort === 'people') return (b.scope === 'users' ? b.assignees.length : -1) - (a.scope === 'users' ? a.assignees.length : -1);
       const rank = (k: SystemKeyView) => (k.scope === 'none' ? 0 : k.scope === 'users' ? 1 : 2);
+      if (group === 'trial' && !!a.trial !== !!b.trial) return a.trial ? -1 : 1;
       return rank(a) - rank(b) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
-    }), [keys, filter, needle, sort]);
+    }), [keys, filter, needle, sort, group]);
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const curPage = Math.min(page, pages - 1);
   const pageRows = shown.slice(curPage * pageSize, curPage * pageSize + pageSize);
-  useEffect(() => { setPage(0); }, [filter, needle, sort, pageSize]);
+  useEffect(() => { setPage(0); }, [filter, needle, sort, pageSize, group]);
   const filterCount: Record<Filter, number> = { all: counts.total, none: counts.none, global: counts.global, users: counts.users, dup: counts.dup, off: counts.off };
   const allOnPage = pageRows.length > 0 && pageRows.every(k => selected.has(k.id));
   const toggleSel = (id: string, on: boolean) => setSelected(s => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; });
@@ -237,7 +262,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
               <span className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center"><Zap className="w-4 h-4" /></span>
               <h3 className="text-lg font-semibold text-slate-900">Kho key hệ thống</h3>
             </div>
-            <p className="text-xs text-slate-500 max-w-2xl">Chia sẻ từng key cho <b>toàn hệ thống</b> (từ Level bạn chọn) hoặc cho <b>từng người</b> ở bất kỳ Level nào. Người được chia sẻ dùng như key bình thường nhưng không bao giờ thấy giá trị key, và chỉ được báo "được chia sẻ key hệ thống" (không biết số key).</p>
+            <p className="text-xs text-slate-500 max-w-2xl">Hai nhóm độc lập, một key có thể ở cả hai: <b>nhóm chia sẻ</b> và <b>nhóm dịch thử</b> (key Gemini cho tài khoản mới chưa có key). Chia sẻ từng key cho <b>toàn hệ thống</b> (từ Level bạn chọn) hoặc cho <b>từng người</b> ở bất kỳ Level nào. Người được chia sẻ dùng như key bình thường nhưng không bao giờ thấy giá trị key, và chỉ được báo "được chia sẻ key hệ thống" (không biết số key).</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button onClick={() => testMany(keys)} disabled={isTestingAll || !keys.length} className="h-9 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-sm inline-flex items-center gap-1.5 disabled:opacity-50">
@@ -247,8 +272,8 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
             <button onClick={() => setPanel(p => (p === 'one' ? '' : 'one'))} className="h-9 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm inline-flex items-center gap-1.5"><Plus className="w-4 h-4" />Thêm key</button>
           </div>
         </div>
-        <div className="grid grid-cols-2 @lg:grid-cols-5 gap-2">
-          {([['Tổng / đang bật', `${counts.total} / ${counts.active}`, ''], ['Chưa chia sẻ', counts.none, 'text-amber-700'], ['Toàn hệ thống', counts.global, 'text-sky-700'], ['Từng người', counts.users, 'text-emerald-700'], ['Người có từ 2 key riêng', multiHolders.length, '']] as Array<[string, any, string]>).map(([l, v, c]) => (
+        <div className="grid grid-cols-2 @lg:grid-cols-3 @3xl:grid-cols-6 gap-2">
+          {([['Tổng / đang bật', `${counts.total} / ${counts.active}`, ''], ['Chưa chia sẻ', counts.none, 'text-amber-700'], ['Toàn hệ thống', counts.global, 'text-sky-700'], ['Từng người', counts.users, 'text-emerald-700'], ['Người có từ 2 key riêng', multiHolders.length, ''], ['Nhóm dịch thử / chạy được', `${counts.trial} / ${counts.trialOn}`, 'text-violet-700']] as Array<[string, any, string]>).map(([l, v, c]) => (
             <div key={l} className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-100"><span className="text-[11px] text-slate-500 block">{l}</span><span className={`text-lg font-medium tabular-nums ${c || 'text-slate-900'}`}>{v}</span></div>
           ))}
         </div>
@@ -268,6 +293,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
               <label className="inline-flex items-center gap-2 h-9"><input type="radio" checked={bulk.scope === 'none'} onChange={() => setBulk(b => ({ ...b, scope: 'none' }))} />Cất kho</label>
               <label className="inline-flex items-center gap-2 h-9"><input type="radio" checked={bulk.scope === 'all'} onChange={() => setBulk(b => ({ ...b, scope: 'all' }))} />Toàn hệ thống (Level 4+)</label>
               <label className="inline-flex items-center gap-2 h-9"><input type="checkbox" checked={bulk.isActive} onChange={e => setBulk(b => ({ ...b, isActive: e.target.checked }))} />Bật ngay</label>
+              <label className="inline-flex items-center gap-2 h-9" title="Chỉ key Google Gemini được đưa vào nhóm dịch thử"><input type="checkbox" checked={bulk.trial} onChange={e => setBulk(b => ({ ...b, trial: e.target.checked }))} />Key Gemini vào nhóm dịch thử</label>
             </div>
             <button onClick={handleBulkAdd} disabled={bulkBusy || !bulkLines.length} className="h-9 px-4 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 inline-flex items-center gap-1.5 disabled:opacity-50">
               {bulkBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ListPlus className="w-4 h-4" />}{bulkBusy ? 'Đang nhận diện…' : `Thêm ${bulkLines.length || ''} key`}
@@ -283,6 +309,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                     <span className="font-mono text-slate-500">{r.masked}</span>
                     <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">{provName(r.provider || '')}</span>
                     <span className="text-slate-500">{r.how}</span>
+                    {r.trial && <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">Dịch thử</span>}
                   </> : <span className="text-rose-600">{r.reason}</span>}
                 </div>
               ))}
@@ -306,6 +333,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
               <label className="inline-flex items-center gap-2"><input type="radio" checked={newKey.scope === 'none'} onChange={() => setNewKey({ ...newKey, scope: 'none' })} />Cất kho, chia sẻ sau</label>
               <label className="inline-flex items-center gap-2"><input type="radio" checked={newKey.scope === 'all'} onChange={() => setNewKey({ ...newKey, scope: 'all' })} />Toàn hệ thống (Level 4+)</label>
               <label className="inline-flex items-center gap-2"><input type="checkbox" checked={newKey.isActive} onChange={e => setNewKey({ ...newKey, isActive: e.target.checked })} />Bật ngay</label>
+              <label className={`inline-flex items-center gap-2 ${newKey.provider === 'gemini' ? '' : 'opacity-50'}`} title={newKey.provider === 'gemini' ? '' : 'Chỉ key Google Gemini vào được nhóm dịch thử'}><input type="checkbox" disabled={newKey.provider !== 'gemini'} checked={newKey.trial && newKey.provider === 'gemini'} onChange={e => setNewKey({ ...newKey, trial: e.target.checked })} />Nhóm dịch thử</label>
             </div>
             <div className="flex gap-2">
               <button onClick={() => setPanel('')} className="h-9 px-4 bg-slate-100 rounded-lg text-sm text-slate-600">Huỷ</button>
@@ -315,6 +343,25 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
         </div>
       )}
 
+      <div className="inline-flex p-1 rounded-xl bg-slate-100 gap-1" role="tablist" aria-label="Nhóm key">
+        {([['all', 'Tất cả key', counts.total], ['share', 'Nhóm chia sẻ', counts.share], ['trial', 'Nhóm dịch thử', counts.trial]] as Array<[Group, string, number]>).map(([id, label, n]) => (
+          <button key={id} role="tab" aria-selected={group === id} onClick={() => setGroup(id)}
+            className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${group === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+            {id === 'trial' ? <FlaskConical className="w-3.5 h-3.5" /> : id === 'share' ? <Share2 className="w-3.5 h-3.5" /> : null}{label}<span className="tabular-nums text-slate-400">{n}</span>
+          </button>
+        ))}
+      </div>
+      {group === 'share' && (
+        <p className="text-xs text-slate-500 -mt-1">Key đang chia sẻ cho người dùng (toàn hệ thống hoặc từng người). Key "Chưa chia sẻ" xem ở mục Tất cả key.</p>
+      )}
+      {group === 'trial' && (
+        <div className={`-mt-1 rounded-xl border p-3 text-xs leading-relaxed ${counts.trialOn ? 'border-violet-200 bg-violet-50/60 text-violet-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+          {counts.trialOn
+            ? <>Tài khoản chưa có key riêng và chưa được chia sẻ key được dịch thử bằng <b className="tabular-nums">{counts.trialOn}</b> key đang chạy được của nhóm này (Gemini 3.1 Flash-Lite). Số trang dịch thử chỉnh ở Quản trị → Gói & bảng giá.</>
+            : <><AlertTriangle className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Nhóm dịch thử chưa có key Gemini nào đang bật → tài khoản mới <b>không dịch thử được</b>. Bấm "+ Dịch thử" ở key Gemini bên dưới, hoặc chọn nhiều key rồi bấm "Vào nhóm dịch thử".</>}
+          <span className="block mt-1 opacity-80">Danh sách dưới đây gồm mọi key Gemini (key trong nhóm xếp trước). Nhóm này độc lập với chia sẻ: thêm vào đây không chia sẻ key cho ai. Hạn mức Gemini tính theo project, nên dùng key có bật thanh toán để Google không dùng nội dung của người dùng.</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -341,6 +388,8 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
           <button disabled={bulkOpBusy || isTestingAll} onClick={() => testMany(selectedKeys)} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Chạy thử</button>
           <button disabled={bulkOpBusy} onClick={() => runBulk('scope', { scope: 'none' })} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Cất kho</button>
           <button disabled={bulkOpBusy} onClick={() => runBulk('scope', { scope: 'all', minLevel: 4 })} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Toàn hệ thống (L4+)</button>
+          <button disabled={bulkOpBusy} onClick={() => runBulk('trial', { trial: true })} className="h-7 px-2.5 rounded-md bg-violet-500/70 hover:bg-violet-500 disabled:opacity-50">Vào nhóm dịch thử</button>
+          <button disabled={bulkOpBusy} onClick={() => runBulk('trial', { trial: false })} className="h-7 px-2.5 rounded-md bg-white/10 hover:bg-white/20 disabled:opacity-50">Bỏ khỏi dịch thử</button>
           <button disabled={bulkOpBusy} onClick={() => runBulk('delete')} className="h-7 px-2.5 rounded-md bg-rose-500/80 hover:bg-rose-500 disabled:opacity-50">Xoá</button>
           {bulkOpBusy && <Loader2 className="w-4 h-4 animate-spin" />}
           <button onClick={() => setSelected(new Set())} className="ml-auto h-7 px-2.5 rounded-md hover:bg-white/10">Bỏ chọn</button>
@@ -355,7 +404,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className={`hidden @3xl:grid ${COLS} gap-3 items-center px-4 py-2 bg-slate-50 text-xs font-medium text-slate-500 border-b border-slate-200`}>
             <input type="checkbox" aria-label="Chọn cả trang" checked={allOnPage} onChange={e => setSelected(s => { const n = new Set(s); pageRows.forEach(k => (e.target.checked ? n.add(k.id) : n.delete(k.id))); return n; })} />
-            <span>Tên · nhà cung cấp</span><span>Key</span><span>Chia sẻ</span><span>Trạng thái</span><span className="text-right">Thao tác</span>
+            <span>Tên · nhà cung cấp</span><span>Key</span><span>Chia sẻ · dịch thử</span><span>Trạng thái</span><span className="text-right">Thao tác</span>
           </div>
           {pageRows.map(k => {
             const isEditing = editingId === k.id;
@@ -381,6 +430,7 @@ export const SystemShopAiKeyManager: React.FC<SystemShopAiKeyManagerProps> = ({ 
                   </div>
                   <div className="flex flex-wrap items-center gap-1 min-w-0 order-4 @3xl:order-none">
                     <ScopeBadge k={k} />
+                    <TrialChip k={k} busy={trialBusy === k.id} onToggle={() => handleToggleTrial(k)} />
                     {k.scope === 'users' && k.assignees.slice(0, 2).map(a => {
                       const n = (perUser.get(a.uid) || []).length;
                       return <span key={a.uid} title={n > 1 ? `${a.name || a.email}: ${n} key riêng` : a.name} className="text-[11px] px-1.5 py-0.5 rounded-md border truncate max-w-[180px] bg-slate-50 border-slate-200 text-slate-700">{a.email || a.uid}</span>;

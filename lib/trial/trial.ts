@@ -4,7 +4,8 @@
  *  - Bao nhiêu: N trang mỗi tài khoản (mặc định 5, Quản trị đặt ở appConfig/settings.trial), tính một lần duy nhất.
  *  - Đếm theo TRANG (mã tài liệu + số trang, trình duyệt gửi kèm). Một trang dịch lại / gọi nhiều lượt (giữ định dạng)
  *    vẫn chỉ tính 1 trang; thêm trần số lượt gọi và token để chặn gửi mã trang giả.
- *  - Key nào: key hệ thống nhà cung cấp Google Gemini đang bật. Mã key không bao giờ rời máy chủ.
+ *  - Key nào: key hệ thống trong NHÓM DỊCH THỬ (trial === true, v12.22.1), nhà cung cấp Google Gemini, đang bật.
+ *    Nhóm dịch thử độc lập với chia sẻ: một key có thể vừa chia sẻ vừa dịch thử. Mã key không bao giờ rời máy chủ.
  *  - Lượt dùng lưu ở trialUsage/{uid} — chỉ máy chủ (Admin SDK) đọc/ghi; luật Firestore chặn mọi truy cập từ trình duyệt.
  */
 import { isGoogleKeyValue, resolveSystemKeyBaseUrl, providerOfKey } from "../../api/_providers.js";
@@ -24,7 +25,7 @@ export function trialConfigFrom(settings: any): TrialConfig {
 
 /** Key Gemini của hệ thống dùng cho dịch thử (đang bật, có giá trị, đúng cổng Google) */
 export function trialKeys<T extends { value?: string; isActive?: boolean }>(docs: T[]): T[] {
-  return docs.filter(d => d.isActive === true && String(d.value || "").trim() && !(d as any).disabled
+  return docs.filter(d => d.isActive === true && (d as any).trial === true && String(d.value || "").trim() && !(d as any).disabled
     && (isGoogleKeyValue(d.value) || providerOfKey(d, resolveSystemKeyBaseUrl(d)) === "gemini"));
 }
 

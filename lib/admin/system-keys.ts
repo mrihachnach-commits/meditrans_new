@@ -23,6 +23,9 @@ import { assertPerm } from "./perms.js";
  *   users = từng người cụ thể (mọi Level) — người nhận chỉ được báo "được chia sẻ key hệ thống", không biết số key hay giá trị
  *   Key cũ chưa có `scope` = 'all' từ Level 4 (giữ nguyên hành vi trước v12.20).
  */
+/** v12.22.1: nhóm dịch thử — chỉ key Google Gemini (dịch thử chạy Gemini Flash-Lite) */
+export const isGeminiKeyDoc = (d: any) => isGoogleKeyValue(d?.value) || String(d?.provider || "") === "gemini";
+export const keyTrial = (d: any) => d?.trial === true && isGeminiKeyDoc(d);
 export const keyScope = (d: any): "none" | "all" | "users" => (d?.scope === "none" || d?.scope === "users" ? d.scope : "all");
 export const keyMinLevel = (d: any): number => { const n = Math.floor(Number(d?.minLevel)); return n >= 1 && n <= 6 ? n : 4; };
 export const keyAssignees = (d: any): string[] => (Array.isArray(d?.assignees) ? d.assignees.map(String) : []);
@@ -123,6 +126,7 @@ const toPublic = (id: string, d: any) => ({
   masked: maskKeyServer(d?.value),
   lastTestMessage: String(d?.lastTestMessage || ""),
   scope: keyScope(d),
+  trial: keyTrial(d),
   minLevel: keyMinLevel(d),
   assignees: keyAssignees(d).map((uid: string) => ({ uid, email: String(d?.assigneeInfo?.[uid]?.e || ""), name: String(d?.assigneeInfo?.[uid]?.n || "") })),
   sharedAt: d?.sharedAt?.toDate ? d.sharedAt.toDate().toISOString() : null,
@@ -194,10 +198,11 @@ export default async function handler(req: CustomRequest, res: any) {
         const ref = await col.add({
           name, value: p.value, engine: "shopaikey", provider: p.provider, baseUrl: "",
           isActive: body.isActive !== false, scope, minLevel: 4, assignees: [], status: "active",
+          trial: body.trial === true && (p.provider === "gemini" || isGoogleKeyValue(p.value)),
           createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
         });
         have.add(p.value);
-        out.push({ line: p.line, ok: true, id: ref.id, name, provider: p.provider, how: how[p.line], masked: maskKeyServer(p.value) });
+        out.push({ line: p.line, ok: true, id: ref.id, name, provider: p.provider, how: how[p.line], masked: maskKeyServer(p.value), trial: body.trial === true && (p.provider === "gemini" || isGoogleKeyValue(p.value)) });
       }
       out.sort((a, b) => a.line - b.line);
       const added = out.filter(o => o.ok).length;
@@ -210,12 +215,24 @@ export default async function handler(req: CustomRequest, res: any) {
       const ids: string[] = Array.isArray(body.ids) ? [...new Set<string>(body.ids.map(String).filter((x: string) => ID_RE.test(x)))].slice(0, 500) : [];
       const op = String(body.op || "");
       if (!ids.length) return res.status(400).json({ error: "Chưa chọn key nào." });
-      if (!["enable", "disable", "delete", "scope"].includes(op)) return res.status(400).json({ error: "Thao tác không hợp lệ." });
+      if (!["enable", "disable", "delete", "scope", "trial"].includes(op)) return res.status(400).json({ error: "Thao tác không hợp lệ." });
       const all = (await col.get()).docs.map((d: any) => ({ id: d.id, d: d.data() || {} }));
       const target = all.filter(k => ids.includes(k.id));
       const before = countAssigned(all);
       const scope = body.scope === "all" ? "all" : "none";
       const minLevel = Math.min(6, Math.max(1, Math.floor(Number(body.minLevel)) || 4));
+      if (op === "trial") {
+        // v12.22.1: thêm / bỏ khỏi nhóm dịch thử — độc lập với chia sẻ; chỉ key Gemini vào được nhóm
+        const on = body.trial === true;
+        const ok = on ? target.filter(k => isGeminiKeyDoc(k.d)) : target;
+        for (let i = 0; i < ok.length; i += 400) {
+          const b = db.batch();
+          for (const k of ok.slice(i, i + 400)) b.update(col.doc(k.id), { trial: on, updatedAt: FieldValue.serverTimestamp() });
+          await b.commit();
+        }
+        (req as any).auditSummary = `${on ? "Thêm" : "Bỏ"} ${ok.length} key ${on ? "vào" : "khỏi"} nhóm dịch thử`;
+        return res.status(200).json({ success: true, count: ok.length, skipped: target.length - ok.length });
+      }
       for (let i = 0; i < target.length; i += 400) {
         const b = db.batch();
         for (const k of target.slice(i, i + 400)) {
@@ -254,6 +271,7 @@ export default async function handler(req: CustomRequest, res: any) {
         isActive: body.isActive !== false,
         // v12.20: key mới mặc định "chưa chia sẻ" để quản trị chia cho từng người, tránh nhiều người dùng chung một key
         scope: body.scope === "all" ? "all" : "none",
+        trial: body.trial === true && provider === "gemini",
         minLevel: Math.min(6, Math.max(1, Math.floor(Number(body.minLevel)) || 4)),
         assignees: [],
         status: "active",
@@ -300,6 +318,14 @@ export default async function handler(req: CustomRequest, res: any) {
       await ref.update({ lastRevealedAt: FieldValue.serverTimestamp(), lastRevealedBy: String(caller?.uid || "") });
       console.info(`[system-keys] Key ${id} được xem bởi ${caller?.uid || "?"}`);
       return res.status(200).json({ value: String(cur.value || "") });
+    }
+
+    if (action === "trial") {
+      const on = body.trial === true;
+      if (on && !isGeminiKeyDoc(cur)) return res.status(400).json({ error: "Chỉ key Google Gemini mới vào được nhóm dịch thử." });
+      await ref.update({ trial: on, updatedAt: FieldValue.serverTimestamp() });
+      (req as any).auditSummary = `${on ? "Thêm" : "Bỏ"} key "${String(cur.name || id)}" ${on ? "vào" : "khỏi"} nhóm dịch thử`;
+      return res.status(200).json({ success: true, trial: on });
     }
 
     if (action === "toggle") {
