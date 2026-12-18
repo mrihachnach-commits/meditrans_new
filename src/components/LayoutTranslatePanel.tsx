@@ -82,7 +82,8 @@ interface LayoutTranslatePanelProps {
 function friendlyError(err: any): string {
   const msg = String(err?.message || err || '');
   if (/level \d+/i.test(msg)) return msg.slice(0, 160);
-  if (/api key|key khả dụng/i.test(msg)) return 'Không có API Key khả dụng. Kiểm tra lại Key trong Cài đặt.';
+  // v14: không gộp mọi lỗi có chữ "API key" thành một câu (che mất lỗi thật: key sai, bị từ chối, chưa có key…)
+  if (/key khả dụng|key google gemini|từ chối|nhà cung cấp/i.test(msg)) return msg.slice(0, 220);
   if (/429|quota|resource_exhausted/i.test(msg)) return 'Key đang hết hạn mức (429). Thử lại sau ít phút.';
   if (/json|hợp lệ/i.test(msg)) return 'AI trả về dữ liệu không đúng định dạng. Hãy bấm "Dịch lại".';
   return msg.slice(0, 160) || 'Lỗi không xác định';
@@ -825,7 +826,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       if (scannedSkipped.length) problems.push(`• ${scannedSkipped.length} trang scan chưa dịch được (bị bỏ khỏi file): ${fmt(scannedSkipped)}`);
       if (failed.length) problems.push(`• ${failed.length} trang lỗi khi dựng lại (bị bỏ khỏi file): ${fmt(failed)}`);
       if (untranslatedPages.length || untranslatedRef.current) problems.push(`• Trang còn khối chưa có bản dịch (giữ chữ gốc): ${untranslatedPages.length ? fmt(untranslatedPages) : `${untranslatedRef.current} khối`}`);
-      if (numericPages.length) problems.push(`• ${numericPages.length} trang có khối lệch số liệu so với bản gốc, chưa duyệt: ${fmt(numericPages)}`);
+      if (numericPages.length) problems.push(`• ${numericPages.length} trang có khối nghi lệch số liệu hoặc nghĩa so với bản gốc, chưa duyệt: ${fmt(numericPages)}`);
       // v11: trang AI OCR không đọc ra chữ → đang giữ nguyên trang gốc (tiếng Anh); trước đây xuất PDF im lặng, không báo
       const noTextPages = pages.filter(r => r.noText).map(r => r.pageNumber);
       if (noTextPages.length) problems.push(`• ${noTextPages.length} trang AI không đọc được chữ, đang giữ nguyên bản gốc (trang có chữ thì nên dịch lại): ${fmt(noTextPages)}`);
@@ -1250,7 +1251,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
           const labels: string[] = [];
           if (notice && notice.tone !== 'error') labels.push((notice as any).tight ? `${current?.overflowCount || 0} khối chật` : 'Lưu ý trang');
           if (rvx?.status === 'issues') labels.push(`${rvx.issues?.length || 0} khối cần duyệt`);
-          if (numericHere > 0 && current && !running) labels.push(`${numericHere} lệch số liệu`);
+          if (numericHere > 0 && current && !running) labels.push(`${numericHere} cần kiểm tra`);
           if (missingHere > 0 && current && !running) labels.push(`${missingHere} chưa dịch`);
           if (!labels.length) return null;
           if (!noticeOpen) return (
@@ -1302,7 +1303,7 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
         {noticeOpen && numericHere > 0 && current && !running && (
           <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl shadow-md text-[11px] border bg-rose-50 text-rose-800 border-rose-100">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span className="flex-1">{numericHere} khối có số liệu / đơn vị / dấu khác bản gốc, cần duyệt</span>
+            <span className="flex-1">{numericHere} khối nghi lệch số liệu hoặc lệch nghĩa so với bản gốc, cần duyệt</span>
             <button onClick={() => openEditor(true)} className={`${iconBtn} h-6 px-2 bg-rose-600 text-white hover:bg-rose-700`} title="Mở bảng sửa, chỉ hiện các khối lệch số liệu (không tốn token)">
               Xem &amp; sửa
             </button>

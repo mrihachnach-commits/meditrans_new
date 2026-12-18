@@ -77,7 +77,7 @@ export function PageReportDialog({ open, page, totalPages, mode, docName, engine
           issues, note: note.trim().slice(0, 1000),
           orig: cap.orig || '', trans: cap.trans || '',
           origText: cap.origText.slice(0, 8000), transText: cap.transText.slice(0, 12000),
-          ver: '14.0.0', dev: window.innerWidth < 640 ? 'phone' : window.innerWidth < 1100 ? 'tablet' : 'pc',
+          ver: '15.0.0', dev: window.innerWidth < 640 ? 'phone' : window.innerWidth < 1100 ? 'tablet' : 'pc',
           ua: navigator.userAgent.slice(0, 200),
         }),
       });

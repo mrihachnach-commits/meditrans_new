@@ -25,6 +25,10 @@ export const PERMS: PermDef[] = [
   { id: 'delete', area: 'Vận hành', label: 'Được xoá dữ liệu', hint: 'Xoá tài khoản, key, bình luận, tin nhắn, hội thoại, góp ý, báo lỗi, tài liệu. Không có quyền này thì chỉ thêm và sửa' },
 ];
 export const PERM_IDS = PERMS.map(p => p.id);
+/** v14: chỉ không cho chặn Quản trị viên chính hoặc tài khoản ĐANG là Quản trị (xét vai trò hiện tại, không theo danh sách email cũ). '' = được chặn */
+export const blockRefusal = (t: { role?: string } | undefined, isPrimary: boolean): string =>
+  isPrimary ? 'Không thể chặn Quản trị viên chính.'
+  : (t?.role === 'admin' || t?.role === 'deputy') ? 'Tài khoản đang là Quản trị. Hãy đổi vai trò về Thành viên rồi mới chặn.' : '';
 export const PERM_LABEL: Record<string, string> = Object.fromEntries(PERMS.map(p => [p.id, p.label]));
 /** Việc chỉ quản trị viên chính (Level 6) làm được — không giao cho nhóm */
 export const PRIMARY_ONLY = [

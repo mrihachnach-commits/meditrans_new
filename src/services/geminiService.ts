@@ -2,7 +2,8 @@ import { dlog } from '../utils/dlog';
 import { TranslationService, TranslationOptions } from "./translationService";
 import { cleanLatex } from "../utils/textFormatting";
 import { auth } from "../firebase";
-import { glossaryPrompt, glossaryCompact, VI_MEDICAL_STYLE, VI_MEDICAL_STYLE_SHORT } from "./medicalGlossary";
+import { glossaryPrompt, glossaryCompact, VI_MEDICAL_STYLE, VI_MEDICAL_STYLE_SHORT, abbreviationPrompt } from "./medicalGlossary";
+import { LAYOUT_DOC_RULES, polysemyPrompt } from "./translationQa";
 import { providerExtraHeaders, providerDisplayName, normalizeApiBaseUrl, detectProvider, AI_PROVIDERS } from "./providers";
 import { recordAiCall, pageOfSignal, pageScopedSignal, trialPageIdOfSignal } from "./aiTelemetry";
 
@@ -380,6 +381,8 @@ export function parseLayoutJson(raw: string): any[] {
 
 export class GeminiService implements TranslationService {
   private apiKeys: string[] = [];
+  /** v14: lý do không có key (App đặt), để báo lỗi rõ thay vì câu chung */
+  public static noKeyHint = '';
   private modelName: string;
   private exhaustedKeys: Set<string> = new Set();
   private static globalKeyLastUsed: Map<string, number> = new Map();
@@ -648,7 +651,7 @@ export class GeminiService implements TranslationService {
     const key = this.getBestAvailableKey();
     if (!key) {
       console.error("[MedTran] No available API keys for GeminiService.");
-      throw new Error("Không có API Key khả dụng (Tất cả đang bảo trì hoặc hết hạn mức).");
+      throw new Error(this.apiKeys.length ? "Không có API Key khả dụng (tất cả key đang tạm nghỉ hoặc hết hạn mức)." : `Không có API Key khả dụng: ${GeminiService.noKeyHint || "chưa có key nào dùng được."}`);
     }
 
     await this.waitForKeyRateLimit(key);
@@ -1460,7 +1463,7 @@ Example of the expected shape:
   - Dải ngoại bì phát triển từ nách đến bẹn của thai nhi`;
     // v11.4: văn phong y khoa + thuật ngữ bắt buộc. Trước đây chế độ đọc ảnh KHÔNG gửi bảng thuật ngữ; nay so khớp trên
     // lớp chữ của trang (App đã có sẵn, không tốn thêm gì). Trang scan không có lớp chữ → chỉ có hướng dẫn văn phong.
-    systemInstruction += '\n' + VI_MEDICAL_STYLE + (sourceText ? glossaryPrompt(sourceText) : '');
+    systemInstruction += '\n' + VI_MEDICAL_STYLE + (sourceText ? glossaryPrompt(sourceText) + abbreviationPrompt(sourceText) + polysemyPrompt(sourceText) : '');
     if (contextTail?.trim()) systemInstruction += '\nContinuity context \u2014 ending of the previous page (reference only; do NOT translate or repeat it):\n' + contextTail.slice(-700);
     return { systemInstruction, prompt: `Page ${pageNumber}. Translate the whole page.` };
   }
@@ -1754,11 +1757,7 @@ Example of the expected shape:
 
   async performOCR(imageBuffer: string): Promise<string> {
     let key: string;
-    try {
-       ({ key } = await this.acquireKeyAndInstance());
-    } catch (e) {
-       throw new Error("Không có API Key khả dụng.");
-    }
+    ({ key } = await this.acquireKeyAndInstance()); // v14: giữ nguyên lý do lỗi
 
     const systemInstruction = `OCR Y KHOA: Trích xuất văn bản chính xác.`;
     const prompt = "Hãy trích xuất văn bản từ hình ảnh này.";
@@ -1829,7 +1828,7 @@ Rules:
     const prompt = markdown;
     if (contextTail?.trim()) systemInstruction += '\nContinuity context \u2014 ending of the previous page (reference only; do NOT translate or repeat it):\n' + contextTail.slice(-700);
     systemInstruction += '\n' + VI_MEDICAL_STYLE; // v11.4
-    systemInstruction += glossaryPrompt(markdown); // v9.4: thuật ngữ bắt buộc (chỉ những từ có trong trang)
+    systemInstruction += glossaryPrompt(markdown) + abbreviationPrompt(markdown) + polysemyPrompt(markdown); // v9.4 (+ v14.1 viết tắt, từ đa nghĩa): thuật ngữ bắt buộc (chỉ những từ có trong trang)
     const MAX_RETRIES = 5;
     let retryCount = 0;
     while (retryCount <= MAX_RETRIES) {
@@ -2349,7 +2348,7 @@ Return ONLY JSON: {"columns":N,"splits":[...]} where N is 1, 2 or 3 and splits a
   ): Promise<Record<string, string>> {
     if (!blocks.length) return {};
 
-    let systemInstruction = `English→Vietnamese medical translator. Input: JSON text blocks extracted from one PDF page (reading order). A sentence may continue from one block into the next: translate each block's own words in its own "v" — never move, merge or repeat text across blocks (a title split over several blocks: each block translates only its own words; names, including possessives like \"Smith’s\", stay exactly as written). Strict rules: (1) keep the original capitalization — an ALL-CAPS block stays ALL-CAPS in Vietnamese, a Title Case heading stays a heading with a capital first letter, never mix lowercase and capitals inside one heading; (2) keep person names, academic degrees and credentials (MD, PhD, MBBS, CGC…), abbreviations and acronyms exactly as written — never translate them; (3) keep each block's own content in its own \"v\" in the same order — never reorder, merge or split lines between blocks. Translate each block into natural, accurate Vietnamese medical language, consistent across blocks; it will be redrawn in the same box, so keep it concise and add nothing.
+    let systemInstruction = `English→Vietnamese medical translator. Input: JSON text blocks extracted from one PDF page (reading order). A sentence may continue from one block into the next: translate each block's own words in its own "v" — never move, merge or repeat text across blocks (a title split over several blocks: each block translates only its own words; names, including possessives like \"Smith’s\", stay exactly as written). Strict rules: (1) an ALL-CAPS block stays ALL-CAPS in Vietnamese; a Title Case heading becomes Vietnamese sentence case (see below); (2) keep person names, academic degrees and credentials (MD, PhD, MBBS, CGC…), abbreviations and acronyms exactly as written — never translate them; (3) keep each block's own content in its own \"v\" in the same order — never reorder, merge or split lines between blocks. Translate each block into natural, accurate Vietnamese medical language, consistent across blocks; it will be redrawn in the same box, so keep it concise and add nothing.
 Keep unchanged: numbers, units, symbols (± ≤ ≥ × µ °), drug/gene names, abbreviations, superscripts (¹²³), person names, journal names, names of organizations / departments / trials / study groups (e.g. Eastern Cooperative Oncology Group, Department of Motor Vehicles, Canadian National Breast Screening Study), URLs, DOIs, emails. Reference-list entries: return unchanged, but ALWAYS translate section headings (References → Tài liệu tham khảo, Conclusions → Kết luận).
 Some blocks mark differently-styled words (bold/colored) with numbered tags <n>…</n>: put the same tag pair ONLY around the Vietnamese words that translate exactly the words inside that tag in the source — never around any other word, even if it is the same term elsewhere in the block (e.g. "the <1>bicuspid</1> valve" → "van <1>hai lá</1>"; colored figure numbers / citations: "(Figs. <1>3.2</1>, <1>3.3</1>) [<1>3</1>]" → "(Hình <1>3.2</1>, <1>3.3</1>) [<1>3</1>]"); keep EVERY tag exactly as many times as in the source, add no new ones; a block without tags gets no tags. Translate EVERY English word, including words outside the tags and in titles (e.g. "Review of <1>Renal Cysts</1>" → "Tổng quan về <1>nang thận</1>"); only person names, journal names and the items listed above stay unchanged.
 Figure n → Hình n, Table n → Bảng n. ALL-CAPS headings stay ALL-CAPS. When only SOME words are capitalized for emphasis, uppercase only the Vietnamese words that translate them ("OVAL mass" → "Khối BẦU DỤC", "LOBULATED mass" → "Khối DẠNG THÙY"), never the whole phrase. No Markdown, no LaTeX, no line breaks; inside "v" use “ ” instead of straight double quotes.
@@ -2364,7 +2363,9 @@ Return ONLY JSON: {"t":[{"id":"b1","v":"..."}]} containing every id.`;
     }
     const prompt = `${JSON.stringify(blocks.map(b => ({ id: b.id, text: b.text })))}`;
     systemInstruction += VI_MEDICAL_STYLE_SHORT; // v11.4: văn phong y khoa
-    systemInstruction += glossaryPrompt(blocks.map(b => b.text).join('\n')); // v9.4: thuật ngữ bắt buộc
+    const pageText = blocks.map(b => b.text).join('\n');
+    systemInstruction += glossaryPrompt(pageText); // v9.4: thuật ngữ bắt buộc
+    systemInstruction += LAYOUT_DOC_RULES + abbreviationPrompt(pageText) + polysemyPrompt(pageText); // v14.1: rà soát sách MSK
 
     // v11: nếu model tự trả thêm "k" (vài từ đầu câu gốc) thì dùng để kiểm chứng bản dịch thuộc đúng khối (trượt mã khối:
     // "parameters for images…" nhận "Trung tâm" — CT Teaching Manual tr.45). KHÔNG yêu cầu "k" trong prompt: thử nghiệm với

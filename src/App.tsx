@@ -20,6 +20,8 @@ import { uploadFileToDrive, downloadDriveFileAsArrayBuffer, clearGoogleOAuthToke
 import { KeyGuideModal } from './components/KeyGuideModal';
 import { TrialIntroModal, TrialEndedModal, TrialRequestModal, type TrialRequestState } from './components/TrialModals';
 import { setActiveDocKey } from './services/aiTelemetry';
+import { blockRefusal } from './services/adminPerms';
+import { whyNoKey } from './services/keyReason';
 import { DriveConsentModal, type DriveConsentReason } from './components/DriveConsentModal';
 import { saveActiveDocSession, getActiveDocSession, clearActiveDocSession, saveTranslationsCache, getTranslationsCache, clearAllLocalDocumentData } from './services/storageService';
 import { guardedWrite, FIRESTORE_QUOTA_EVENT } from './services/firestoreQuota';
@@ -28,7 +30,7 @@ import { isMysqlStore, loadDocTranslations, savePageRemote, saveSummaryRemote, g
 import * as docStore from './services/docStore';
 import { startErrorReporting } from './services/errorReport';
 import { startOutboxAutoRetry, listOutbox, retryOutbox } from './services/syncOutbox';
-import { setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
+import { setActiveGlossaryDoc, getDocGlossaryText, setDocGlossaryText, docGlossarySize, extractTermCandidates, noteAbbreviations, finalizeVietnamesePage, getViToneStyle, setViToneStyle, ViToneStyle } from './services/medicalGlossary';
 import { checkNumeric, describeNumericIssue } from './services/numericQa';
 import { AI_PROVIDERS, detectProvider } from './services/providers';
 import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PENDING_DELETES_EVENT } from './services/keyDeletion';
@@ -1032,6 +1034,7 @@ export default function App() {
           if (!force && i + BATCH >= 16 && chars < 250) return;
           await new Promise(r => setTimeout(r, 0));
         }
+        noteAbbreviations(pages.join('\n'), glossaryDocKey); // v14.1: chữ viết tắt cả sách (trên máy, không gửi AI)
         if (chars < 3000) {
           if (force) showToast('Tài liệu gần như không có lớp chữ (sách scan) nên chưa lập được bảng thuật ngữ tự động. Bạn có thể nhập tay.', 'info');
           return;
@@ -1909,6 +1912,7 @@ export default function App() {
   }, [ownedKeys, effectiveUserLevel]);
   const [sharedKeys, setSharedKeys] = useState<any[]>([]);
   const [isOwnedKeysLoaded, setIsOwnedKeysLoaded] = useState(false);
+  const [keysLoadError, setKeysLoadError] = useState(''); // v14: đọc key lỗi (quyền / hết hạn mức) → báo rõ
   const [isSharedKeysLoaded, setIsSharedKeysLoaded] = useState(false);
   
   const isKeysLoading = user ? (!isOwnedKeysLoaded || !isSharedKeysLoaded) : false;
@@ -2064,6 +2068,13 @@ export default function App() {
 
     return false;
   }, [userKeys, engineKeys, effectiveUserLevel, systemPool.state]);
+
+  // v14: lý do cụ thể khi không có key dùng được (hiện ở khung dịch và trong lỗi dịch)
+  const noKeyReason = useMemo(() => whyNoKey(
+    userKeys.map(k => ({ value: k.value, disabled: k.disabled, levelLocked: (k as any).levelLocked, isProxy: isKeyShopAIKey(k), isSystem: !!k.isSystem || k.id === 'system_proxy' })),
+    effectiveUserLevel, activeKeyFolder, keysLoadError,
+  ), [userKeys, effectiveUserLevel, activeKeyFolder, keysLoadError]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { GeminiService.noKeyHint = noKeyReason; }, [noKeyReason]);
 
   const toggleAutoTranslate = useCallback(() => {
     if (!autoTranslate) {
@@ -2601,8 +2612,10 @@ export default function App() {
     const q = query(collection(db, 'apiKeys'), where('ownerId', '==', user.uid));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setOwnedKeys(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      setKeysLoadError('');
       setIsOwnedKeysLoaded(true);
     }, (error) => {
+      setKeysLoadError(String((error as any)?.code || error?.message || 'lỗi'));
       handleFirestoreError(error, OperationType.GET, 'apiKeys');
       setIsOwnedKeysLoaded(true);
     });
@@ -3231,15 +3244,9 @@ export default function App() {
   const toggleBlockUser = async (uid: string, email: string, currentBlocked: boolean) => {
     if (!isStaff || !user) return;
     
-    // Don't allow blocking admins
-    const isAdminEmail = email?.toLowerCase() === "hoanghiep1296@gmail.com" || 
-                         email?.toLowerCase() === "mrihachnach@gmail.com" || 
-                         email?.toLowerCase() === "admin@gmail.com" || 
-                         email?.toLowerCase() === "hoctap853@gmail.com";
-    if (isAdminEmail && !currentBlocked) {
-      showToast("Không thể chặn tài khoản quản trị viên.", 'error');
-      return;
-    }
+    // v14: chỉ chặn không được khi đang là Quản trị hoặc Quản trị viên chính (xét vai trò hiện tại)
+    const why = blockRefusal(allUsers.find(u => u.uid === uid), uid === PRIMARY_ADMIN_UID || PRIMARY_ADMIN_EMAILS.includes((email || '').toLowerCase()));
+    if (why && !currentBlocked) { showToast(why, 'error'); return; }
 
     try {
       await updateDoc(doc(db, 'users', uid), {
@@ -5119,6 +5126,7 @@ export default function App() {
   const currentEngineRef = useRef<string | null>(null);
   const currentKeyRef = useRef<string | null>(null);
   const [rotatingKeyCount, setRotatingKeyCount] = useState(0);
+  const [, setServiceVer] = useState(0);
 
   useEffect(() => {
     // Wait for keys to load if we have a user
@@ -5213,6 +5221,7 @@ export default function App() {
     currentEngineRef.current = selectedEngine;
     currentKeyRef.current = keyString;
     setRotatingKeyCount(allKeys.length); // v11.20: số key luân phiên cho giao diện (không đọc ref khi render)
+    setServiceVer(v => v + 1); // v14: luôn vẽ lại để khung dịch nhận bộ dịch mới (trước đây cùng số key thì giữ bộ cũ)
 
     // Use selected vault key as primary if available
     const serviceKey = primaryKey || (allKeys.length > 0 ? allKeys[0] : "");
@@ -7073,7 +7082,9 @@ export default function App() {
                           </>
                         ) : (
                           <div className="mt-4 max-w-[300px] text-slate-600">
-                            <p className="text-xs leading-relaxed">Để dịch, MedTran cần 1 key Google Gemini <b>miễn phí</b> của bạn. Lấy key mất khoảng 2 phút.</p>
+                            {keysLoadError || ownedKeys.length > 0
+                              ? <p className="text-xs leading-relaxed text-amber-700">{noKeyReason}</p>
+                              : <p className="text-xs leading-relaxed">Để dịch, MedTran cần 1 key Google Gemini <b>miễn phí</b> của bạn. Lấy key mất khoảng 2 phút.</p>}
                             <button type="button" onClick={() => setShowApiSettings(true)}
                               className="mt-3 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium inline-flex items-center gap-2 shadow-sm">
                               <Key className="w-4 h-4" />Thêm key miễn phí

@@ -6,6 +6,7 @@
  * - So khớp như CAT tool (v13): gạch nối = khoảng trắng, số ít = số nhiều, chính tả Anh = Mỹ, viết tắt phân biệt hoa thường.
  * - Chỉ gửi cho AI những thuật ngữ THỰC SỰ xuất hiện trong đoạn đang dịch → gần như không tốn thêm token.
  */
+import { findAbbreviations } from './translationQa';
 export const DEFAULT_GLOSSARY_TEXT = `# Mỗi dòng: thuật ngữ tiếng Anh = cách dịch bắt buộc. Dùng ~ thay cho = khi cách dịch chỉ đúng theo ngữ cảnh. Thêm "| tránh: cách dịch sai" để AI không dùng. Dòng bắt đầu bằng # là ghi chú.
 areola = quầng vú
 areolar = quầng vú
@@ -486,7 +487,7 @@ subacromial bursa = túi thanh dịch dưới mỏm cùng vai
 bursitis = viêm túi thanh dịch
 carpal tunnel syndrome = hội chứng ống cổ tay
 carpal tunnel = ống cổ tay
-trigger finger = ngón tay cò súng
+trigger finger = ngón tay lò xo | tránh: ngón tay cò súng
 lateral epicondylitis = viêm lồi cầu ngoài xương cánh tay
 ganglion cyst = nang bao hoạt dịch (ganglion)
 corticosteroid injection = tiêm corticosteroid
@@ -558,9 +559,12 @@ const keysOf = (text: string) => new Set(text.split('\n').map(l => { const g = p
  * v13: bảng chung ĐANG DÙNG = bảng của người dùng + các thuật ngữ mặc định mới mà họ chưa có và chưa từng xoá.
  * Ô soạn thảo hiển thị đúng bảng này, nên người dùng xoá một thuật ngữ mặc định thì nó không tự quay lại.
  */
+/** v14.1: dòng mặc định cũ đã sửa (rà soát sách siêu âm cơ xương khớp) → bảng người dùng đã lưu cũng được sửa theo. */
+const DEFAULT_FIXES: [string, string][] = [['trigger finger = ngón tay cò súng', 'trigger finger = ngón tay lò xo | tránh: ngón tay cò súng']];
 export function getEffectiveGlossaryText(): string {
-  const src = getGlossaryText();
+  let src = getGlossaryText();
   if (src === DEFAULT_GLOSSARY_TEXT) return src;
+  for (const [o, n] of DEFAULT_FIXES) src = src.split('\n').map(l => (l.trim() === o ? n : l)).join('\n');
   const have = keysOf(src);
   const removed = getRemovedDefaults();
   const add = DEFAULT_GLOSSARY_TEXT.split('\n').filter(l => {
@@ -912,18 +916,39 @@ export function parseGlossaryFile(content: string, fileName = ''): GlossaryLine[
   const sep = lines.some(l => l.includes('\t')) ? '\t' : (lines.filter(l => l.includes(';')).length > lines.filter(l => l.includes(',')).length ? ';' : ',');
   let start = 0;
   const h = splitCsvLine(lines[0] || '', sep).map(s => s.toLowerCase());
-  if (/^(en|english|tiếng anh|source|term|thuật ngữ)/.test(h[0] || '') && !/[àáảãạăâđèéêìíòóôơùúưỳý]/.test(h[1] || '')) start = 1;
+  if (/^(en|english|tiếng anh|tieng[_ ]?anh|source|term|thuật ngữ)/.test(h[0] || '') && !/[àáảãạăâđèéêìíòóôơùúưỳý]/.test(h[1] || '')) start = 1;
   for (const l of lines.slice(start)) {
     const c = splitCsvLine(l, sep);
     const en = (c[0] || '').trim(), vi = (c[1] || '').trim();
     if (!en || !vi || en.startsWith('#')) continue;
-    out.push({
-      en, vi, kind: /ngữ cảnh|soft|admitted|gợi ý/i.test(c[2] || '') ? 'soft' : 'hard',
-      avoid: (c[3] || '').split(/\s*;\s*/).map(s => s.trim()).filter(Boolean),
-      domain: c[4]?.trim() || undefined, note: c[5]?.trim() || undefined,
+    const kind = /ngữ cảnh|soft|admitted|gợi ý/i.test(c[2] || '') ? 'soft' : 'hard';
+    for (const g of tidyImported(en, vi)) out.push({
+      ...g, kind: g.soft ? 'soft' : kind,
+      avoid: g.avoid.concat((c[3] || '').split(/\s*;\s*/).map(s => s.trim()).filter(Boolean)),
+      domain: c[4]?.trim() || undefined, note: g.note || c[5]?.trim() || undefined,
     });
   }
   return out;
+}
+
+/**
+ * v14.1: bảng thuật ngữ soạn tay (vd. bang-thuat-ngu.csv của sách MSK) → dòng dùng được:
+ * "bursa / bursitis" + "túi thanh dịch / viêm túi thanh dịch" → 2 thuật ngữ; "(không dùng "x")", "KHÔNG "x"" → tránh;
+ * "radius (xương)" → "radius" theo ngữ cảnh; "Protocol Image n" → "Protocol Image"; "Lưu ý: …" → ghi chú.
+ */
+function tidyImported(en: string, vi: string): { en: string; vi: string; avoid: string[]; soft: boolean; note?: string }[] {
+  let note: string | undefined;
+  const avoid: string[] = [];
+  vi = vi.replace(/[.;]?\s*(?:Lưu ý|Ghi chú)\s*:\s*(.*)$/i, (_, n) => { note = n.trim(); return ''; });
+  vi = vi.replace(/\s*(?:[(–-]\s*)?(?:không dùng|không|KHÔNG|tránh)\s+((?:["“][^"”]+["”](?:\s*(?:,|hay|hoặc|và)\s*)?)+)[^)]*\)?/g, (_, q) => {
+    for (const m of String(q).matchAll(/["“]([^"”]+)["”]/g)) avoid.push(m[1].trim());
+    return '';
+  }).replace(/\s*\(\s*\)/g, '').trim();
+  let soft = false;
+  en = en.replace(/\s*\(([^)]*)\)/g, (_, q) => { if (/[a-zà-ỹ]{3}/.test(q)) soft = true; return ''; }).replace(/\s+n$/, '').replace(/\s+/g, ' ').trim();
+  const es = en.split(/\s+\/\s+/), vs = vi.split(/\s+\/\s+/);
+  const pairs = es.length > 1 && es.length === vs.length ? es.map((e, i) => [e, vs[i]]) : es.map(e => [e, vi]);
+  return pairs.filter(([e, v]) => e && v).map(([e, v]) => ({ en: e, vi: v, avoid, soft, note }));
 }
 
 /** Gộp thuật ngữ nhập vào bảng: thêm thuật ngữ mới, giữ nguyên thuật ngữ đã có (báo số trùng khác cách dịch). */
@@ -1228,10 +1253,37 @@ export function finalizeVietnamesePage(src: string, md: string): string {
   return normalizeViTone(out);
 }
 
+/** v14.1: chữ viết tắt mà tài liệu tự định nghĩa ("humeral head (HH)"), lưu trên máy theo tài liệu, gửi kèm mọi trang sau. */
+const ABBR_PREFIX = 'mediTrans_docAbbr::';
+const docAbbr = new Map<string, Record<string, string>>();
+function abbrOf(docKey = activeDocKey): Record<string, string> {
+  if (!docKey) return {};
+  let m = docAbbr.get(docKey);
+  if (!m) { try { m = JSON.parse(localStorage.getItem(ABBR_PREFIX + docKey) || '{}') || {}; } catch { m = {}; } docAbbr.set(docKey, m!); }
+  return m!;
+}
+export function noteAbbreviations(text: string, docKey = activeDocKey) {
+  if (!docKey) return;
+  const m = abbrOf(docKey);
+  let changed = false;
+  for (const [a, full] of findAbbreviations(text)) if (!m[a] && Object.keys(m).length < 400) { m[a] = full; changed = true; }
+  if (changed) try { localStorage.setItem(ABBR_PREFIX + docKey, JSON.stringify(m)); } catch { /* đầy bộ nhớ: chỉ giữ trong phiên */ }
+}
+export function getDocAbbreviations(docKey = activeDocKey): Record<string, string> { return { ...abbrOf(docKey) }; }
+/** Viết tắt (đã định nghĩa trong tài liệu) có mặt trong đoạn chữ → lời dặn gửi AI. */
+export function abbreviationPrompt(text: string): string {
+  noteAbbreviations(text);
+  const m = abbrOf();
+  const t = (text || '').replace(/<\/?\d+>/g, ' ');
+  const hits = Object.entries(m).filter(([a]) => new RegExp(`(?<![A-Za-z0-9])${a}(?![A-Za-z0-9])`).test(t)).slice(0, 40);
+  return hits.length ? `\nAbbreviations defined in this document (keep the abbreviation as written; translate its meaning from this list only): ${hits.map(([a, f]) => `${a} = ${f}`).join('; ')}.` : '';
+}
+
 /** Thuật ngữ đã gặp trong từng tài liệu (để OCR trang scan gửi kèm đúng thuật ngữ của sách đó). Chỉ trong phiên. */
 const docSeen = new Map<string, Set<string>>();
 export function noteDocumentText(text: string) {
   if (!activeDocKey || !text) return;
+  noteAbbreviations(text);
   let set = docSeen.get(activeDocKey);
   if (!set) { set = new Set(); docSeen.set(activeDocKey, set); }
   for (const m of glossaryMatches(text, 80)) { if (set.size < 400) set.add(m.en); }

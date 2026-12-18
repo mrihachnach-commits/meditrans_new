@@ -155,10 +155,13 @@ export interface PaintReport {
 }
 
 /** Một dòng chữ trên trang: x, y = điểm bắt đầu trên đường chân chữ (px), w = độ rộng (px), size = cỡ chữ (px). */
-export interface TextRun { x: number; y: number; w: number; size: number; text: string; }
+export interface TextRun { x: number; y: number; w: number; size: number; text: string; o?: number; }
 
 /** Nơi gom dòng chữ đang vẽ (chỉ bật trong paintTranslatedPage, tắt với chữ xoay). */
 let textSink: TextRun[] | null = null;
+/** v15: thứ tự đọc của khối đang vẽ → lớp chữ ẩn xếp theo thứ tự đọc (trước đây khối giữ nguyên chữ gốc như số trang,
+ *  số thứ tự "1.", tài liệu tham khảo, DOI được ghi TRƯỚC mọi khối đã dịch: bản sao chép / trích chữ từ PDF dịch bị xáo trộn). */
+let textRank = 0;
 
 /* ------------------------------------------------------------------ */
 /* Tiện ích                                                            */
@@ -1093,12 +1096,17 @@ function buildSegments(rawItems: NormItem[], gutterOverride?: number[], rules: H
   // "M. Teboul…", "A. Colan…", "2. …" ở đầu đoạn văn: nếu dòng dưới chạy lùi về dưới ký hiệu (không thụt treo)
   // thì đây là chữ của đoạn (tên viết tắt, số đầu câu), KHÔNG phải ký hiệu mục danh sách → ghép lại vào dòng.
   const absorbed = new Set<Segment>();
+  const topY = Math.min(...segs.map(s => s.y)), botY = Math.max(...segs.map(s => s.y));
   for (const L of segs) {
     if (!L.isLabel || /^[^\p{L}\p{N}(]/u.test(L.text.trim())) continue; // ký hiệu •, – … giữ nguyên
     const S = segs.find(o => o !== L && !o.isLabel && Math.abs(o.y - L.y) < 0.4 * o.size && o.x0 >= L.x1 - 1 && o.x0 - L.x1 < 2 * o.size);
     if (!S) continue;
     if (S.leader) continue; // dòng mục lục ("… 71") — số mục là số mục thật
-    const wrapsUnder = segs.some(n => n !== L && n !== S && !n.leader && !LABEL_RE.test(n.text.trim()) &&
+    // v15: tiêu đề chạy "4 Fingers" / "2 Volar Wrist" (số chương sát tên chương, dòng trên cùng / dưới cùng trang) là MỘT
+    // dòng — trước đây số chương bị coi là số mục, tên chương thành khối riêng kẹp giữa số và lề → "Các / ngón / tay"
+    const runHead = /^\d{1,3}$/.test(L.text.trim()) && /^\p{L}/u.test(S.text.trim()) && S.x0 - L.x1 < 1.5 * S.size &&
+      (L.y <= topY + 0.6 * S.size || L.y >= botY - 0.6 * S.size);
+    const wrapsUnder = runHead || segs.some(n => n !== L && n !== S && !n.leader && !LABEL_RE.test(n.text.trim()) &&
       n.y > S.y + 0.5 * S.size && n.y < S.y + 1.9 * S.size &&
       Math.abs(n.size - S.size) < 0.12 * S.size && n.x0 <= L.x0 + 0.6 * S.size && n.x0 >= L.x0 - 2.5 * S.size && n.x1 > S.x0 + 2 * S.size);
     if (!wrapsUnder) continue;
@@ -1715,8 +1723,15 @@ export function buildBlocks(
       // "Most use 18–20 cm as the normal maximum…": câu đã dứt, dòng trước ngắn hẳn → đoạn mới, trước đây bị nối thành một)
       const edge1 = Math.max(b.x1, seg.x1);
       const wordFits1 = edge1 - last.x1 > firstWordW + 0.6 * b.size;
+      // v15: mục danh sách không dấu chấm cuối, 1 dòng ngắn ("Three phalanges: proximal, middle, and distal") rồi mục sau
+      // dài, viết hoa, thẳng mép trái ("Three of the five annular pulleys…") → hai mục, không phải một đoạn (bản v14 nối
+      // "…đốt xa. Ba trong số năm ròng rọc…" thành một câu). Từ đầu dòng sau vừa thừa chỗ ở cuối dòng trước = ngắt có chủ ý.
+      const listBreak = b.lines.length === 1 && !b.bold && b.size <= 1.08 * bodySz && Math.abs(seg.x0 - last.x0) < 0.5 * b.size &&
+        /^\p{Lu}\p{Ll}/u.test(segText) && /^\p{Lu}/u.test(lastText) && seg.x1 - seg.x0 > last.x1 - last.x0 &&
+        !/[,;(\-–&/]$|\b(of|and|or|the|with|to|in|for|a|an|by|from|at|on|vs\.?|than|as|into|per|such)$/i.test(lastText) &&
+        edge1 - last.x1 > firstWordW + 2 * b.size;
       const prevShort = (b.lines.length >= 2 && last.x1 < b.x1 - Math.max(2.5 * b.size, 0.12 * blockWidth) && wordFits) ||
-        (lastEndsPunct && segStartsUpper && last.x1 < edge1 - 1.5 * b.size && wordFits1);
+        (lastEndsPunct && segStartsUpper && last.x1 < edge1 - 1.5 * b.size && wordFits1) || listBreak;
       // THỤT TREO (hanging indent: "ACR: Normal breast US, without any abnormalities such" / dòng sau thụt vào
       // "as masses, architectural distortions…"). Trước đây dòng thụt vào luôn bị coi là MỞ ĐOẠN MỚI → mỗi dòng tiếp
       // nối thành một khối riêng: AI dồn cả câu vào khối 1 dòng (chữ bị thu nhỏ, "khối chữ quá chật"), các khối sau
@@ -2092,8 +2107,21 @@ function orderForReading(blocks: LayoutBlock[], pageWidth: number, gutters: numb
       ((b.x1 - b.x0 > 0.3 * pageWidth && side > 2 * b.size) || (side > 0.15 * (b.x1 - b.x0) && side > 0.5 * b.size));
   });
   const colOf = (b: LayoutBlock) => splits.filter(x => (b.x0 + b.x1) / 2 >= x).length;
-  const byTop = [...blocks].sort((a, b) => a.top - b.top);
-  const result: LayoutBlock[] = [];
+  // v15: hàng tiêu đề chạy / số trang trên cùng (và chân trang dưới cùng): đọc TRƯỚC (sau) cả trang, trái → phải.
+  // Trước đây "4 Fingers" ở nửa phải bị xếp sau tiêu đề mục của cột trái → lớp chữ PDF dịch chen tiêu đề chạy vào giữa bài.
+  const edgeRow = (top: boolean): LayoutBlock[] => {
+    if (blocks.length < 3) return [];
+    const ref = top ? Math.min(...blocks.map(b => b.top)) : Math.max(...blocks.map(b => b.bottom));
+    const row = blocks.filter(b => b.lineCount === 1 && (top ? b.top - ref : ref - b.bottom) < 0.6 * b.size);
+    if (!row.length || row.length === blocks.length) return [];
+    const rest = blocks.filter(b => !row.includes(b));
+    const gap = top ? Math.min(...rest.map(b => b.top)) - Math.max(...row.map(b => b.bottom))
+      : Math.min(...row.map(b => b.top)) - Math.max(...rest.map(b => b.bottom));
+    return gap > 1.2 * Math.max(...row.map(b => b.size)) ? row.sort((a, b) => a.x0 - b.x0) : [];
+  };
+  const head = edgeRow(true), foot = edgeRow(false).filter(b => !head.includes(b));
+  const byTop = blocks.filter(b => !head.includes(b) && !foot.includes(b)).sort((a, b) => a.top - b.top);
+  const result: LayoutBlock[] = [...head];
   let band: LayoutBlock[] = [];
   const flushBand = () => {
     for (let c = 0; c <= splits.length; c++) {
@@ -2105,6 +2133,7 @@ function orderForReading(blocks: LayoutBlock[], pageWidth: number, gutters: numb
     if (crosses(b)) { flushBand(); result.push(b); } else band.push(b);
   }
   flushBand();
+  result.push(...foot);
   return result.map((b, i) => ({ ...b, id: `b${i + 1}`, col: gutters.length ? (crosses(b) ? -1 : colOf(b)) : undefined }));
 }
 
@@ -2491,7 +2520,7 @@ function drawLaidOut(
     });
     if (textSink && line.length) {
       const text = line.map(w => w.map(p => p.text).join('')).join(' ').trim();
-      if (text) textSink.push({ x: lineX0, y, w: Math.max(1, x - lineX0), size, text });
+      if (text) textSink.push({ x: lineX0, y, w: Math.max(1, x - lineX0), size, text, o: textRank });
     }
     if (isLast && b.leader) {
       const font = fontCss(base, serif, size);
@@ -3762,11 +3791,12 @@ export function paintTranslatedPage(
 
   /* --- Vẽ --- */
   textSink = report.textRuns!;
+  const rankOf = new Map(allBlocks.map((b, i) => [b.id, i]));
   // Khối giữ nguyên chữ gốc (tài liệu tham khảo, số, tên riêng…) cũng đưa vào lớp chữ ẩn để tìm kiếm được
   const paintedIds = new Set(plans.map(p => p.orig.id));
   for (const b of allBlocks) {
     if (paintedIds.has(b.id) || b.rotate || !b.plain?.trim()) continue;
-    textSink.push({ x: b.x0, y: b.top + 0.9 * b.size, w: Math.max(1, b.x1 - b.x0), size: b.size, text: b.plain.replace(/\s+/g, ' ').trim() });
+    textSink.push({ x: b.x0, y: b.top + 0.9 * b.size, w: Math.max(1, b.x1 - b.x0), size: b.size, text: b.plain.replace(/\s+/g, ' ').trim(), o: rankOf.get(b.id) ?? 0 });
   }
   // Đầu dò kiểm thử tự động (chỉ khi bộ kiểm thử bật globalThis.__LAYOUT_PROBE; app thật không bật)
   const probe = (globalThis as any).__LAYOUT_PROBE as any[] | undefined;
@@ -3796,6 +3826,7 @@ export function paintTranslatedPage(
     const inf = info.get(p.b.id)!;
     report.placed!.push({ id: p.orig.id, x0: p.x0, top: p.top, width: p.width, height: p.lo.height, size: p.lo.size, lineRatio: p.lo.lineH / p.lo.size, align: p.b.align });
     if (manualBoxes[p.orig.id]) continue; // v11.5: vẽ theo khung chỉnh tay bên dưới
+    textRank = rankOf.get(p.orig.id) ?? 0;
     ctx.save();
     drawLaidOut(ctx, m, p.lo, p.b, inf.base, p.x0, p.width, p.top);
     if (inf.capChar && p.b.dropCap) {
@@ -3814,6 +3845,7 @@ export function paintTranslatedPage(
     for (const b of blocks) {
       const box = manualBoxes[b.id];
       if (!box) continue;
+      textRank = rankOf.get(b.id) ?? 0;
       const base = info.get(b.id)?.base ?? b.baseStyle;
       const text = (box.text ?? translations[b.id] ?? b.text).replace(/\u200b/g, '');
       const bg = box.fill ? regionStats(img, box.x0 - 6, box.top - 6, box.x1 + 6, box.bottom + 6).bg : null;
@@ -3822,6 +3854,7 @@ export function paintTranslatedPage(
     }
     manual.extras.forEach((box, i) => {
       const t = box.text || '';
+      textRank = allBlocks.length + i;
       const sb = syntheticBlock(`manual-${i}`, box, t);
       const bg = box.fill ? regionStats(img, box.x0 - 6, box.top - 6, box.x1 + 6, box.bottom + 6).bg : null;
       if (drawManual(ctx, m, box, sb, sb.baseStyle, t, bg)) report.overflowIds.push(sb.id);
@@ -3883,7 +3916,14 @@ export function paintTranslatedPage(
     ctx.restore();
     report.painted++;
   }
+  sortTextRuns(report.textRuns!);
   return report;
+}
+
+/** v15: lớp chữ ẩn theo thứ tự đọc của khối (giữ thứ tự các dòng trong cùng khối). */
+export function sortTextRuns(runs: TextRun[]): TextRun[] {
+  runs.sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+  return runs;
 }
 
 /* ------------------------------------------------------------------ */

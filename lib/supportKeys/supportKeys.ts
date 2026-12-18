@@ -1,6 +1,9 @@
 /**
  * v13: Gói "Hỗ trợ lấy key" — kho key hỗ trợ RIÊNG, tách hẳn khỏi key hệ thống (systemShopAiKeys) và key người dùng tự thêm.
  *
+ * LƯU Ý CHO THÀNH VIÊN QUẢN TRỊ: kho này KHÔNG chứa key Google/Gemini. Chỉ thêm key của nhà cung cấp cho phép bán lại
+ * (OpenRouter, ShopAIKey, Coarena…). Lúc thêm vào kho, máy chủ từ chối key Google (AIza…, AQ.…, nhà cung cấp gemini)
+ * và Base URL có host googleapis.com / google.com. Các lần chặn này chỉ áp dụng cho kho hỗ trợ, không áp dụng cho Key hệ thống.
  *
  *  supportKeys/{id}: { value, provider, baseUrl, label, isActive, status: "free" | "assigned",
  *                      assignedUid, assignedEmail, assignedAt, requestId, addedBy, createdAt }
@@ -87,7 +90,6 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
       const baseUrl = clean(b.baseUrl, 300);
       if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
-      // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)
       let host = "";
       try { host = baseUrl ? new URL(baseUrl).hostname.toLowerCase() : ""; } catch { return res.status(400).json({ error: "Base URL không hợp lệ." }); }
       const dup = await col.where("value", "==", value).limit(1).get();
