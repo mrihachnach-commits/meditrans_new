@@ -12,13 +12,13 @@ import { askConfirm } from '../ConfirmDialog';
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 type Item = { id: string; masked: string; provider: string; label: string; isActive: boolean; status: 'free' | 'assigned'; assignedEmail: string; assignedAt: number; createdAt: number; revokedAt?: number; revokedBy?: string; revokeReason?: string; revokedFromEmail?: string; assignedVia?: string; assignedBy?: string };
 const PROVIDERS: Array<{ id: string; name: string }> = [
-  { id: 'gemini', name: 'Google Gemini' }, { id: 'openrouter', name: 'OpenRouter' }, { id: 'shopaikey', name: 'ShopAIKey' }, { id: 'coarena', name: 'Coarena' }, { id: 'gemini', name: 'Coarena' },
+  { id: 'openrouter', name: 'OpenRouter' }, { id: 'shopaikey', name: 'ShopAIKey' }, { id: 'coarena', name: 'Coarena' },
   { id: 'openai', name: 'OpenAI' }, { id: 'deepseek', name: 'DeepSeek' }, { id: 'groq', name: 'Groq' }, { id: 'together', name: 'Together' },
   { id: 'custom', name: 'Khác (nhập Base URL)' },
 ];
 // Base URL mặc định theo nhà cung cấp (giống form Thêm key hệ thống); kho hỗ trợ không có cổng Google
 const PRESET_BASE: Record<string, string> = {
-  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',openrouter: 'https://openrouter.ai/api/v1', shopaikey: 'https://api.shopaikey.com/v1', coarena: 'https://coarena.ai/api/v1',
+  openrouter: 'https://openrouter.ai/api/v1', shopaikey: 'https://api.shopaikey.com/v1', coarena: 'https://coarena.ai/api/v1',
   openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com', groq: 'https://api.groq.com/openai/v1', together: 'https://api.together.xyz/v1', custom: '',
 };
 /** v13: nút Thu hồi key hỗ trợ đã cấp (quyền Xoá). Dùng ở Kho key hỗ trợ và ở cửa sổ Key của tài khoản. */

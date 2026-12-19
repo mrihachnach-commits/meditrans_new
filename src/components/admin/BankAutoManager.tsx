@@ -17,6 +17,7 @@ type Mb = {
   hasSecret: boolean; credSource: 'web' | 'env' | 'none'; credIssue: '' | 'nosecret' | 'badsecret'; hasCreds: boolean;
   stored: { userTail: string; accountTail: string; savedAt: string; savedBy: string } | null;
   accountTail: string; accountFromCreds: boolean; hasCronSecret: boolean; cronUrl: string;
+  region?: string; regionNearVn?: boolean; lastErrorCode?: string;
   lastRunAt: string | null; lastOk: boolean; lastError: string; lastReason: string; lastCounts: { credits: number; candidates: number; approved: number; unmatched: number; others: number } | null;
 };
 type State = { sepay: Sepay; mbbank: Mb; events: Ev[] };
@@ -130,13 +131,26 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     );
   };
 
-  const checkLine = check && (
+  // v19.1: MB không trả lời máy chủ (quá giờ chờ / ngắt kết nối) → hướng dẫn đổi vùng máy chủ Vercel
+  const NET = ['TIMEOUT', 'DNS', 'NET'];
+  const netErr = (check && check.why === 'error' && NET.includes(check.code)) || (!check && mb.lastRunAt && !mb.lastOk && NET.includes(mb.lastErrorCode || ''));
+  const netHint = netErr && (
+    <div className="text-xs text-amber-900 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 space-y-1 leading-relaxed">
+      <p><b>MB không trả lời máy chủ của MedTran.</b> Máy chủ đọc MB đang chạy ở {mb.region || 'vùng mặc định của Vercel (Washington, Mỹ)'}.</p>
+      {mb.regionNearVn
+        ? <p>Máy chủ đã ở gần Việt Nam mà MB vẫn không trả lời: có thể MB đang chậm hoặc chặn máy chủ nước ngoài. Thử lại sau ít phút; nếu lỗi kéo dài, đơn vẫn duyệt tay trên Telegram như cũ.</p>
+        : <p>Đổi vùng máy chủ về Singapore: Vercel → dự án → <b>Settings</b> → <b>Functions</b> → <b>Function Regions</b> → chọn <b>Singapore (sin1)</b> → Save, rồi <b>Deployments</b> → Redeploy bản mới nhất. Sau đó bấm Kiểm tra ngay.</p>}
+    </div>
+  );
+
+  const checkLine = check && (<>
     <p className="text-xs text-slate-700 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
       {check.ran && !check.why
         ? `Đã đọc MB: ${check.credits} giao dịch tiền vào mới, ${check.candidates} giao dịch liên quan đơn hàng, tự duyệt ${check.approved}, cần xem tay ${check.unmatched}.`
         : check.message || 'Chưa đọc được.'}
     </p>
-  );
+    {netHint}
+  </>);
 
   const events = (
     <section>
@@ -170,6 +184,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
         </div>
         <div className="grid gap-3 sm:grid-cols-2">{sourceCard('mbbank')}{sourceCard('sepay')}</div>
         {checkLine}
+        {!check && mb.enabled && netHint}
         <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 leading-relaxed">
           Không tự duyệt khi chuyển <b>thiếu tiền</b> (chuyển bù sau sẽ được cộng dồn), <b>sai hoặc thiếu mã</b>, hoặc mã của đơn <b>đã xử lý</b>. Các trường hợp này đều báo Telegram kèm nút Duyệt/Từ chối. Chuyển thừa vẫn duyệt.
         </div>
@@ -263,6 +278,8 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             <p>Lần bật đầu chỉ xét giao dịch từ lúc bật trở đi. Bấm <b>Kiểm tra ngay</b> để thử đăng nhập: thấy dòng "Đã đọc MB…" là chạy được.</p>
             {checkLine}
             {mb.lastRunAt && <p className="text-slate-500">Đọc lần cuối {when(mb.lastRunAt)} ({REASON[mb.lastReason] || mb.lastReason}){mb.lastOk ? ' · thành công' : ` · lỗi: ${mb.lastError}`}</p>}
+            {!check && netHint}
+            {mb.region && <p className="text-slate-500">Máy chủ đọc MB đang chạy ở: {mb.region}.</p>}
           </>)}
           {step(4, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
             <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp trong khoảng một phút sau khi chuyển.</p>

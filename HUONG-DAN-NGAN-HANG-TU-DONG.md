@@ -1,4 +1,4 @@
-# Hướng dẫn bật Ngân hàng tự động (MedTran v19)
+# Hướng dẫn bật Ngân hàng tự động (MedTran v19.1)
 
 Tiền về tài khoản với nội dung là mã chuyển khoản (`MT…` hoặc `MK…`) và đủ số tiền thì MedTran tự nâng cấp, báo người dùng và báo Telegram. Có hai nguồn, bật một hoặc cả hai:
 
@@ -86,6 +86,29 @@ Vẫn chạy được, MedTran dùng chúng khi chưa lưu tài khoản trong ap
 6. Ở thẻ SePay: nhập số tài khoản nhận (không bắt buộc), giữ **Tự duyệt**, bấm **Lưu**, rồi **Bật**.
 
 Khi chỉ bật SePay, màn chuyển khoản của khách cũng tự kiểm tra mỗi 60 giây (chỉ hỏi trạng thái đơn, SePay đã báo tiền về trước đó).
+
+## MB báo "quá giờ chờ" (The operation was aborted due to timeout)
+
+Nghĩa là máy chủ MedTran gọi sang MB mà MB không trả lời trong 20 giây. Tài khoản, mật khẩu không liên quan: lỗi xảy ra trước cả bước đăng nhập.
+
+Nguyên nhân hay gặp nhất: hàm máy chủ của Vercel mặc định chạy ở **Washington, Mỹ (iad1)**, còn MB ở Việt Nam. Đường mạng xa, và trang internet banking MB có thể trả lời rất chậm hoặc không trả lời máy chủ ở nước ngoài. Từ v19.1, thẻ MB Bank ghi rõ **bước nào** quá giờ chờ và máy chủ đang chạy ở **vùng nào** ("Máy chủ đọc MB đang chạy ở: …").
+
+**Cách sửa: chuyển vùng máy chủ về Singapore (gần Việt Nam nhất, Vercel không có vùng ở Việt Nam)**
+1. Vào vercel.com, mở dự án MedTran.
+2. Bấm **Settings** (thanh bên trái) → **Functions**.
+3. Mở mục **Function Regions**, chọn **Singapore (sin1)** (bỏ chọn Washington, D.C.), bấm **Save**. Gói Hobby miễn phí chọn được một vùng, như vậy là đủ.
+4. Bấm **Deployments** → ở bản mới nhất bấm **⋯** → **Redeploy**. Vùng mới chỉ có hiệu lực từ lần triển khai sau.
+5. Mở **Quản trị → Ngân hàng tự động**, bấm **Kiểm tra ngay**. Thấy dòng "Đã đọc MB…" là chạy được, và thẻ MB ghi "Máy chủ đọc MB đang chạy ở: sin1 (Singapore)".
+
+Việc đổi vùng áp dụng cho cả các phần máy chủ khác của MedTran (dịch bằng Gemini, Telegram, đăng nhập…); các phần đó vẫn chạy bình thường từ Singapore.
+
+**Nếu đã ở Singapore mà vẫn quá giờ chờ**
+Khi đó nhiều khả năng MB đang chặn máy chủ ở nước ngoài, hoặc MB đang bảo trì. Thử lại sau ít phút. Nếu kéo dài: tắt MB Bank tự động, dùng SePay, hoặc duyệt tay trên Telegram như cũ. Đơn của khách không mất: vẫn nằm chờ duyệt.
+
+**v19.1 đã làm gì để giảm lỗi này**
+- Lấy captcha, tải main.wasm và đọc lịch sử giao dịch được thử lại một lần khi MB chậm.
+- Mỗi lượt đọc dừng trước 48 giây, không vượt giới hạn 60 giây của hàm Vercel (trước đây có thể bị Vercel cắt ngang giữa chừng).
+- Quá giờ chờ không bị coi là sai mật khẩu, nên MedTran **không** tạm dừng MB; lượt sau tự thử lại. Lỗi liền 3 lần thì báo Telegram.
 
 ## Khi tự động lỗi: duyệt tay qua Telegram
 

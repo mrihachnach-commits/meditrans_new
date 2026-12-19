@@ -210,13 +210,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           {/* Máy tính: thanh bên như cũ */}
           <nav role="tablist" aria-label="Nhóm quản trị"
             className="hidden lg:flex shrink-0 w-60 bg-slate-50 border-r border-slate-200 p-2 flex-col gap-0.5 overflow-y-auto">
+            {/* v19.1: mục menu không co lại (shrink-0) — trước đây danh sách dài hơn khung thì các mục bị ép thấp, dòng mô tả đè lên mục dưới */}
             {groups.filter(g => g.show).map((g, i, arr) => (
               <React.Fragment key={g.id}>
                 {(i === 0 || arr[i - 1].section !== g.section) && (
-                  <span className={`block px-3 text-[11px] font-medium text-slate-400 ${i === 0 ? 'pt-1' : 'pt-3'} pb-1`}>{SECTION_LABEL[g.section]}</span>
+                  <span className={`block shrink-0 px-3 text-[11px] font-medium text-slate-400 ${i === 0 ? 'pt-1' : 'pt-3'} pb-1`}>{SECTION_LABEL[g.section]}</span>
                 )}
                 <button type="button" role="tab" aria-selected={current === g.id} onClick={() => setGroup(g.id)}
-                  className={`text-left rounded-xl px-3 py-2 transition-colors flex items-start gap-2.5 border ${
+                  className={`shrink-0 text-left rounded-xl px-3 py-2 transition-colors flex items-start gap-2.5 border ${
                     current === g.id ? 'bg-white border-slate-200 shadow-sm' : 'border-transparent hover:bg-white/70'}`}>
                   <g.icon className={`w-4 h-4 mt-0.5 shrink-0 ${current === g.id ? 'text-indigo-600' : 'text-slate-400'}`} />
                   <span className="min-w-0">

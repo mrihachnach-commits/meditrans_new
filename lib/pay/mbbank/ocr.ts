@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
+import { netError, serverRegion } from "./net.js";
 
 /**
  * v18: đọc mã captcha đăng nhập MB Bank.
@@ -119,14 +120,22 @@ export function captchaTensorData(buf: Buffer): Float32Array {
 
 let sessionP: Promise<any> | null = null;
 
-async function loadModelBytes(): Promise<Uint8Array> {
+async function loadModelBytes(timeoutMs: number): Promise<Uint8Array> {
   const want = String(process.env.MBBANK_OCR_MODEL_SHA256 || MODEL_SHA256).toLowerCase();
   const cache = join(tmpdir(), `mb-captcha-${want.slice(0, 16)}.onnx`);
   const ok = (b: Uint8Array) => createHash("sha256").update(b).digest("hex") === want;
   if (existsSync(cache)) { const b = readFileSync(cache); if (ok(b)) return b; }
   const url = String(process.env.MBBANK_OCR_MODEL_URL || WHEEL_URL);
-  const r = await fetch(url, { signal: AbortSignal.timeout(45_000) });
-  if (!r.ok) throw new Error(`Không tải được model captcha (HTTP ${r.status})`);
+  let r: Response;
+  // v19.1: lỗi mạng ghi rõ là bước tải model (lần chạy đầu của mỗi máy chủ mới, khoảng 2 MB từ PyPI)
+  try { r = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }); }
+  catch (e: any) {
+    const n = netError(e, "tải model đọc captcha", timeoutMs);
+    const where = serverRegion() ? ` (máy chủ Vercel đang chạy ở ${serverRegion()})` : "";
+    const msg = n.code === "TIMEOUT" ? `Tải model đọc captcha quá ${Math.round(timeoutMs / 1000)} giây${where}.` : `Không tải được model đọc captcha${where}: ${String(e?.message || e).slice(0, 80)}`;
+    throw Object.assign(new Error(msg), { code: "MODEL" });
+  }
+  if (!r.ok) throw Object.assign(new Error(`Không tải được model captcha (HTTP ${r.status})`), { code: "MODEL" });
   let bytes = new Uint8Array(await r.arrayBuffer());
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // gói .whl (zip) → lấy model.onnx
     const files = unzipSync(bytes, { filter: f => f.name.endsWith("model.onnx") });
@@ -139,13 +148,13 @@ async function loadModelBytes(): Promise<Uint8Array> {
   return bytes;
 }
 
-async function getSession() {
+async function getSession(timeoutMs: number) {
   if (!sessionP) {
     sessionP = (async () => {
       const ort: any = await import("onnxruntime-web");
       ort.env.wasm.numThreads = 1; // hàm Vercel 1 vCPU; tránh worker
       ort.env.logLevel = "error";
-      const bytes = await loadModelBytes();
+      const bytes = await loadModelBytes(timeoutMs);
       return { ort, session: await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] }) };
     })().catch(e => { sessionP = null; throw e; });
   }
@@ -153,8 +162,8 @@ async function getSession() {
 }
 
 /** Đọc captcha: trả 6 ký tự, hoặc null nếu model không chắc (sai độ dài) */
-export async function solveCaptcha(buf: Buffer): Promise<string | null> {
-  const { ort, session } = await getSession();
+export async function solveCaptcha(buf: Buffer, timeoutMs = 45_000): Promise<string | null> {
+  const { ort, session } = await getSession(timeoutMs);
   const data = captchaTensorData(buf);
   const out = await session.run({ [session.inputNames[0]]: new ort.Tensor("float32", data, [1, 1, OCR_H, OCR_W]) });
   const t: any = Object.values(out)[0];
