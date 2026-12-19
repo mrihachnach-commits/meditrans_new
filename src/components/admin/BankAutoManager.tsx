@@ -1,9 +1,10 @@
 /**
  * v18: Quản trị → Ngân hàng tự động (thay "Thanh toán tự động" v12.7). Chỉ Quản trị viên chính.
  * Hai nguồn báo tiền về, bật/tắt riêng, cùng một cách đối soát và duyệt đơn:
- *   - MB Bank: máy chủ tự đăng nhập internet banking MB (tên đăng nhập/mật khẩu ở biến môi trường Vercel) và đọc giao dịch
+ *   - MB Bank: máy chủ tự đăng nhập internet banking MB và đọc giao dịch. v19: tài khoản MB nhập ngay ở trang này, máy chủ mã hoá
+ *     bằng BANK_SECRET (mã bí mật duy nhất đặt trên Vercel) rồi mới lưu; mật khẩu không bao giờ gửi ngược về trình duyệt
  *   - SePay: SePay gọi webhook mỗi khi có tiền vào (khoá API ở biến môi trường SEPAY_API_KEY hoặc tạo trong app)
- * Trang này KHÔNG bao giờ nhận mật khẩu, tên đăng nhập hay số tài khoản đầy đủ từ máy chủ.
+ * Trang này KHÔNG bao giờ nhận mật khẩu, tên đăng nhập hay số tài khoản đầy đủ từ máy chủ (chỉ gửi lên khi anh bấm Lưu).
  */
 import React from 'react';
 import { Loader2, CheckCircle2, Copy, Zap, FlaskConical, ExternalLink, RefreshCw, Power, Landmark, AlertTriangle, XCircle, KeyRound, Search } from 'lucide-react';
@@ -13,7 +14,9 @@ type Ev = { id: string; at: string | null; provider: 'sepay' | 'mbbank'; provide
 type Sepay = { enabled: boolean; autoApprove: boolean; accountNumber: string; hasKey: boolean; keySource: 'env' | 'app' | 'none'; webhookUrl: string; updatedAt?: string; updatedBy?: string };
 type Mb = {
   enabled: boolean; autoApprove: boolean; updatedAt?: string; updatedBy?: string; authBlock: { at: string; code: string; message: string } | null;
-  hasUsername: boolean; hasPassword: boolean; accountTail: string; accountFromEnv: boolean; hasCronSecret: boolean; cronUrl: string;
+  hasSecret: boolean; credSource: 'web' | 'env' | 'none'; credIssue: '' | 'nosecret' | 'badsecret'; hasCreds: boolean;
+  stored: { userTail: string; accountTail: string; savedAt: string; savedBy: string } | null;
+  accountTail: string; accountFromCreds: boolean; hasCronSecret: boolean; cronUrl: string;
   lastRunAt: string | null; lastOk: boolean; lastError: string; lastReason: string; lastCounts: { credits: number; candidates: number; approved: number; unmatched: number; others: number } | null;
 };
 type State = { sepay: Sepay; mbbank: Mb; events: Ev[] };
@@ -35,6 +38,8 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   const [sim, setSim] = React.useState({ content: '', amount: '' });
   const [simOut, setSimOut] = React.useState<any>(null);
   const [check, setCheck] = React.useState<any>(null);
+  const [cred, setCred] = React.useState({ user: '', pass: '', account: '' });
+  const [showPass, setShowPass] = React.useState(false);
 
   const call = React.useCallback(async (method: 'GET' | 'POST', body?: any) => {
     const token = await getIdToken();
@@ -61,7 +66,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
 
   if (!st) return <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải…</div>;
   const { sepay, mbbank: mb } = st;
-  const mbReady = mb.hasUsername && mb.hasPassword && !!mb.accountTail;
+  const mbReady = mb.hasCreds && !!mb.accountTail;
 
   const saveMb = (patch: Partial<Mb>, msg: string) => run('mbSave', { enabled: mb.enabled, autoApprove: mb.autoApprove, ...patch }, msg);
   const saveSepay = (patch: Partial<Sepay>, msg: string) => run('sepaySave', { enabled: sepay.enabled, autoApprove: sepay.autoApprove, accountNumber: acc, ...patch }, msg);
@@ -95,7 +100,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     const canOn = p === 'mbbank' ? mbReady : sepay.hasKey;
     const blocked = p === 'mbbank' && !!mb.authBlock;
     const sub = p === 'mbbank'
-      ? (blocked ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock!.code})` : !mbReady ? 'Chưa đặt tài khoản MB trên Vercel' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
+      ? (blocked ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock!.code})` : !mb.hasSecret && !mb.hasCreds ? 'Chưa đặt BANK_SECRET trên Vercel' : !mbReady ? 'Chưa lưu tài khoản MB' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
       : (!sepay.hasKey ? 'Chưa có khoá API' : `Khoá ${sepay.keySource === 'env' ? 'ở biến môi trường' : 'tạo trong app'}`);
     return (
       <div className={`rounded-xl border p-4 ${blocked ? 'border-rose-200 bg-rose-50/60' : on ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white'}`}>
@@ -120,7 +125,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             </button>
           )}
         </div>
-        {!on && !canOn && <p className="mt-2 text-[11px] text-slate-500">{p === 'mbbank' ? 'Đặt tài khoản MB trên Vercel trước (xem Cài đặt).' : 'Đặt khoá API trước (xem Cài đặt).'}</p>}
+        {!on && !canOn && <p className="mt-2 text-[11px] text-slate-500">{p === 'mbbank' ? 'Lưu tài khoản MB trước (xem Cài đặt).' : 'Đặt khoá API trước (xem Cài đặt).'}</p>}
       </div>
     );
   };
@@ -190,22 +195,57 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
         {mb.authBlock && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             <p className="font-medium flex items-center gap-2"><AlertTriangle className="w-4 h-4" />Đang tạm dừng: MB từ chối đăng nhập ({mb.authBlock.code})</p>
-            <p className="mt-1 text-xs">{mb.authBlock.message} · {when(mb.authBlock.at)}. MedTran dừng hẳn để MB không khoá tài khoản vì đăng nhập sai nhiều lần. Kiểm tra tên đăng nhập, mật khẩu trên Vercel (đổi xong phải Redeploy) và thử đăng nhập trên trang MB, rồi bấm Thử lại.</p>
+            <p className="mt-1 text-xs">{mb.authBlock.message} · {when(mb.authBlock.at)}. MedTran dừng hẳn để MB không khoá tài khoản vì đăng nhập sai nhiều lần. Thử đăng nhập trên trang MB; nếu mật khẩu đã đổi, lưu lại tài khoản ở bước 2 (lưu xong tự bỏ tạm dừng), hoặc bấm Thử lại.</p>
             <button type="button" disabled={!!busy} onClick={() => run('mbUnblock', {}, 'Đã bỏ tạm dừng')} className="mt-2 h-8 px-3 rounded-lg bg-white border border-rose-300 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50">{busy === 'mbUnblock' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Thử lại'}</button>
           </div>
         )}
 
         <ol>
-          {step(1, mbReady, 'Đặt tài khoản MB trên Vercel', <>
+          {step(1, mb.hasSecret, 'Đặt một mã bí mật trên Vercel', <>
             <p>Vercel → dự án MedTran → <b>Settings → Environment Variables</b>, thêm (môi trường Production):</p>
             <ul className="space-y-1.5">
-              {envRow('MBBANK_USERNAME', mb.hasUsername, 'tên đăng nhập MB (thường là số điện thoại)')}
-              {envRow('MBBANK_PASSWORD', mb.hasPassword, 'mật khẩu đăng nhập MB')}
-              {envRow('MBBANK_ACCOUNT_NO', mb.accountFromEnv, mb.accountTail ? `tài khoản nhận …${mb.accountTail}${mb.accountFromEnv ? '' : ' (đang lấy ở Gói & bảng giá)'}` : 'số tài khoản nhận tiền (bỏ trống thì lấy ở Gói & bảng giá)')}
+              {envRow('BANK_SECRET', mb.hasSecret, mb.hasSecret ? 'đã có' : 'chuỗi ngẫu nhiên dài, từ 24 ký tự (chữ và số)')}
             </ul>
-            <p>Lưu xong vào <b>Deployments</b>, bấm <b>Redeploy</b> bản mới nhất để máy chủ nhận. Mật khẩu chỉ nằm trên Vercel, không lưu trong MedTran, không hiện ở trang này.</p>
+            <p>Lưu xong vào <b>Deployments</b>, bấm <b>Redeploy</b> bản mới nhất. Đây là biến duy nhất cần đặt: máy chủ dùng nó để mã hoá tài khoản MB nhập ở bước 2 và tạo địa chỉ hẹn giờ ở bước 4. Đổi mã này thì phải nhập lại tài khoản MB.</p>
           </>)}
-          {step(2, mb.enabled, 'Bật MB Bank', <>
+          {step(2, mb.hasCreds, 'Nhập tài khoản internet banking MB', <>
+            {mb.stored && mb.credSource === 'web' && (
+              <p className="text-emerald-700">Đã lưu tài khoản MB: tên đăng nhập …{mb.stored.userTail}{mb.stored.accountTail ? `, tài khoản nhận …${mb.stored.accountTail}` : ''} · {when(mb.stored.savedAt)}. Mật khẩu đã mã hoá, không hiện lại.</p>
+            )}
+            {mb.credIssue === 'nosecret' && <p className="text-rose-700">Có tài khoản MB đã lưu nhưng máy chủ chưa có BANK_SECRET nên chưa mở được. Đặt lại đúng mã ở bước 1 rồi Redeploy.</p>}
+            {mb.credIssue === 'badsecret' && <p className="text-rose-700">BANK_SECRET đã đổi nên tài khoản MB đã lưu không mở được. Nhập lại tài khoản bên dưới.</p>}
+            {mb.credSource === 'env' && <p className="text-slate-500">Đang dùng tài khoản ở biến môi trường MBBANK_USERNAME / MBBANK_PASSWORD (cách của v18). Lưu tài khoản ở đây thì MedTran dùng tài khoản này thay thế.</p>}
+            <form className="grid gap-2 sm:grid-cols-2 max-w-xl" autoComplete="off" onSubmit={async e => {
+              e.preventDefault();
+              const j = await run('mbCred', { mbUser: cred.user, mbPass: cred.pass, mbAccount: cred.account }, 'Đã lưu tài khoản MB (đã mã hoá)');
+              if (j) { setCred({ user: '', pass: '', account: '' }); setShowPass(false); }
+            }}>
+              <input value={cred.user} onChange={e => setCred({ ...cred, user: e.target.value.trim() })} placeholder="Tên đăng nhập MB (thường là số điện thoại)" aria-label="Tên đăng nhập MB"
+                autoComplete="off" name="mb-user-medtran" className="h-9 px-3 rounded-lg border border-slate-300 text-sm" />
+              <div className="flex gap-1">
+                <input value={cred.pass} onChange={e => setCred({ ...cred, pass: e.target.value })} type={showPass ? 'text' : 'password'} aria-label="Mật khẩu MB"
+                  placeholder={mb.credSource === 'web' ? 'Mật khẩu (để trống = giữ mật khẩu cũ)' : 'Mật khẩu internet banking MB'}
+                  autoComplete="new-password" name="mb-pass-medtran" className="h-9 px-3 rounded-lg border border-slate-300 text-sm flex-1 min-w-0" />
+                <button type="button" onClick={() => setShowPass(v => !v)} className="h-9 px-2 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-600 hover:bg-slate-50 shrink-0">{showPass ? 'Ẩn' : 'Hiện'}</button>
+              </div>
+              <input value={cred.account} onChange={e => setCred({ ...cred, account: e.target.value.replace(/[^\d]/g, '') })} inputMode="numeric" aria-label="Số tài khoản MB nhận tiền"
+                placeholder={mb.accountTail && !mb.accountFromCreds ? `Số tài khoản nhận (bỏ trống: dùng …${mb.accountTail})` : 'Số tài khoản nhận (bỏ trống: lấy ở Gói & bảng giá)'}
+                autoComplete="off" className="h-9 px-3 rounded-lg border border-slate-300 text-sm" />
+              <div className="flex gap-2">
+                <button type="submit" disabled={!!busy || !mb.hasSecret || !cred.user || (!cred.pass && mb.credSource !== 'web')}
+                  className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center gap-1.5">
+                  {busy === 'mbCred' ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}Lưu tài khoản
+                </button>
+                {mb.stored && (
+                  <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Xoá tài khoản MB đã lưu? MB Bank tự động sẽ tắt nếu không còn tài khoản nào.')) run('mbCredDelete', {}, 'Đã xoá tài khoản MB đã lưu'); }}
+                    className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Xoá</button>
+                )}
+              </div>
+            </form>
+            {!mb.hasSecret && <p className="text-amber-700">Làm bước 1 trước: chưa có BANK_SECRET thì máy chủ không lưu tài khoản.</p>}
+            <p>Máy chủ mã hoá tên đăng nhập, mật khẩu và số tài khoản bằng BANK_SECRET rồi mới lưu. Trang này không bao giờ hiện lại mật khẩu; chỉ Quản trị viên chính mở được thẻ này.</p>
+          </>)}
+          {step(3, mb.enabled, 'Bật MB Bank', <>
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-2 text-xs text-slate-700">
                 <input type="checkbox" checked={mb.autoApprove} onChange={e => saveMb({ autoApprove: e.target.checked }, e.target.checked ? 'Đã bật tự duyệt' : 'Đã chuyển sang chỉ báo')} />Tự duyệt khi đủ tiền
@@ -224,10 +264,10 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             {checkLine}
             {mb.lastRunAt && <p className="text-slate-500">Đọc lần cuối {when(mb.lastRunAt)} ({REASON[mb.lastReason] || mb.lastReason}){mb.lastOk ? ' · thành công' : ` · lỗi: ${mb.lastError}`}</p>}
           </>)}
-          {step(3, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
-            <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách bấm "Tôi đã chuyển khoản", trang của khách nhờ máy chủ đọc MB khoảng 15 giây một lần trong 10 phút, các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp sau vài chục giây.</p>
-            <p>Khách chuyển tiền rồi đóng trang ngay: đơn vẫn chờ, anh duyệt tay hoặc bấm Kiểm tra ngay. Muốn máy chủ tự đọc định kỳ (không bắt buộc), đặt thêm <code className="bg-slate-100 px-1 rounded">BANK_CRON_SECRET</code> trên Vercel rồi cho một dịch vụ hẹn giờ miễn phí (như cron-job.org) gọi địa chỉ dưới đây 5–10 phút một lần, kèm header <code className="bg-slate-100 px-1 rounded">Authorization: Bearer &lt;BANK_CRON_SECRET&gt;</code>:</p>
-            {field('Địa chỉ', mb.cronUrl, 'địa chỉ hẹn giờ')}
+          {step(4, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
+            <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp trong khoảng một phút sau khi chuyển.</p>
+            <p>Khách chuyển tiền rồi đóng trang ngay: đơn vẫn chờ, anh duyệt tay (trong app hoặc nút Duyệt trên Telegram) hoặc bấm Kiểm tra ngay. Muốn máy chủ tự đọc định kỳ (không bắt buộc), cho một dịch vụ hẹn giờ miễn phí (như cron-job.org) gọi địa chỉ dưới đây 5–10 phút một lần. Địa chỉ đã kèm khoá riêng (suy ra từ BANK_SECRET), giữ kín như mật khẩu.</p>
+            {mb.hasCronSecret ? field('Địa chỉ', mb.cronUrl, 'địa chỉ hẹn giờ') : <p className="text-slate-500">Làm bước 1 (BANK_SECRET) thì địa chỉ hẹn giờ hiện ở đây.</p>}
           </>)}
         </ol>
         <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 leading-relaxed space-y-1">

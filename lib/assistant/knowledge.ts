@@ -50,7 +50,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
    (cửa sổ báo hết lượt, Quản lý API Keys, hoặc menu tài khoản), chọn lý do, gửi; quản trị viên duyệt thêm trang cho riêng tài khoản đó,
    kết quả hiện ở chuông thông báo.
    Thấy tự lấy key khó quá: trong **Quản lý API Keys** bấm **Hỗ trợ lấy key** (mua một lần, thanh toán riêng với gói Level, mã chuyển khoản MK…),
-   chuyển khoản rồi bấm **Tôi đã chuyển khoản**;
+   chuyển khoản (MedTran tự kiểm tra tiền về mỗi 60 giây, không cần bấm gì khi Ngân hàng tự động đang bật);
    quản trị viên xác nhận xong, Kho API Key có dòng **Key hỗ trợ (đã mua)**, không cần dán key, dùng được ở mọi Level.
    Key này do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng do nhà cung cấp đó quy định. Quản trị viên có thể thu hồi key (chuông báo).
 3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
@@ -64,6 +64,12 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Đăng nhập Google KHÔNG xin quyền Drive. Quyền Drive chỉ hỏi khi bấm **Lưu lên Drive** / **Mở từ Drive** / chia sẻ tài liệu đã lưu. Muốn dịch thử: **Mở PDF để dịch** (không lưu ở đâu).
 - Nút **Google Drive**: kết nối thư mục "MedTran" trong Drive để mở PDF có sẵn hoặc tải tệp lên Drive. MedTran chỉ truy cập tệp do MedTran
   tạo hoặc tệp người dùng chọn.
+
+[Dấu trang PDF]
+- Nút **Dấu trang** (cạnh nút tải PDF trên thanh trên trang PDF) mở bảng dấu trang: đặt tên (không bắt buộc) → **Đánh dấu trang N**;
+  bấm dấu trang để nhảy tới trang, bút chì đổi tên, thùng rác xoá. Thẻ **Mục lục trong PDF** hiện mục lục có sẵn của tệp.
+- Dấu trang lưu trên trình duyệt đang dùng, theo từng tài liệu, không gửi lên máy chủ. **Tải PDF kèm dấu trang** ghi dấu trang vào chính tệp PDF
+  (mở bằng Adobe, Foxit, Chrome, Google Drive đều thấy ở mục Bookmarks), dùng khi đổi máy. Tệp PDF có mật khẩu thì không ghi được.
 
 [Dịch thường]
 - Bảng dịch có 3 thẻ: **Dịch**, **Tóm tắt**, **Giữ định dạng**.
@@ -109,9 +115,10 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 [Nâng cấp và thanh toán]
 - Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
 - Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
-  mã QR và nội dung chuyển khoản hiển thị, rồi bấm **Tôi đã chuyển khoản** (một lần là gửi; "+ Thêm ghi chú" nếu cần). Người dùng nhận ngay thông báo "Đã gửi yêu cầu,
-  đang chờ duyệt" ở biểu tượng chuông. Khi Quản trị bật Ngân hàng tự động, cửa sổ hiện "MedTran đang tự kiểm tra tiền về": tiền về đủ và đúng mã là
-  tự kích hoạt, thường sau vài chục giây (có thể đóng cửa sổ trong lúc chờ). Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn.
+  mã QR và nội dung chuyển khoản hiển thị. Khi Quản trị bật Ngân hàng tự động: chuyển xong KHÔNG cần bấm gì, cửa sổ hiện "MedTran tự kiểm tra
+  tiền về mỗi 60 giây" (để cửa sổ mở, tối đa 30 phút, hết giờ bấm **Kiểm tra lại**); tiền về đủ và đúng mã là tự kích hoạt. Đã chuyển mà chưa kích hoạt
+  → bấm **Báo quản trị viên duyệt**. Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn. Khi Ngân hàng tự động đang tắt, cửa sổ hiện
+  nút **Tôi đã chuyển khoản** ("+ Thêm ghi chú" nếu cần) và người dùng nhận thông báo "Đã gửi yêu cầu, đang chờ duyệt" ở chuông.
   Không tự kích hoạt được thì quản trị viên kích hoạt (thường trong ngày). Xong thì chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
 - Mã khuyến mại: trong cửa sổ Nâng cấp có ô **Mã khuyến mại** dưới danh sách gói, nhập mã rồi bấm **Áp dụng**. Mã giảm giá giảm % cho

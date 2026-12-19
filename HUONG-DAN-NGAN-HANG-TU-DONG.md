@@ -1,52 +1,65 @@
-# Hướng dẫn bật Ngân hàng tự động (MedTran v18)
+# Hướng dẫn bật Ngân hàng tự động (MedTran v19)
 
 Tiền về tài khoản với nội dung là mã chuyển khoản (`MT…` hoặc `MK…`) và đủ số tiền thì MedTran tự nâng cấp, báo người dùng và báo Telegram. Có hai nguồn, bật một hoặc cả hai:
 
 - **MB Bank (miễn phí):** máy chủ MedTran đăng nhập internet banking MB bằng tài khoản của anh, chỉ đọc lịch sử tiền vào. Không mất phí giao dịch.
 - **SePay:** SePay báo cho MedTran ngay khi có tiền vào. Gói Free có giới hạn số giao dịch mỗi tháng.
 
-Cả hai đang **tắt** sau khi cài. Khi tắt, mọi thứ chạy như cũ: anh duyệt tay trong app hoặc trên Telegram. Hướng dẫn này cũng có ngay trong app: **Quản trị → Ngân hàng tự động**.
+Cả hai đang **tắt** sau khi cài. Khi tắt, mọi thứ chạy như cũ: khách bấm "Tôi đã chuyển khoản", anh duyệt tay trong app hoặc trên Telegram. Hướng dẫn này cũng có ngay trong app: **Quản trị → Ngân hàng tự động**.
+
+## Có gì mới ở v19
+
+- Tài khoản MB **nhập ngay trong trang quản trị**, không phải đặt trên Vercel nữa. Vercel chỉ giữ **một mã bí mật** (`BANK_SECRET`) để máy chủ mã hoá và mở khoá tài khoản đó.
+- Màn chuyển khoản của khách **tự kiểm tra tiền về mỗi 60 giây**, không còn nút "Tôi đã chuyển khoản" khi Ngân hàng tự động đang bật.
+- **Duyệt tay qua Telegram vẫn giữ** làm dự phòng (xem mục "Khi tự động lỗi").
 
 ## Cách đối soát (chung cho hai nguồn)
 
 - **Đủ hoặc thừa tiền** → tự nâng cấp, báo người dùng, báo Telegram "Đã duyệt … (tự động)".
 - **Thiếu tiền** → chưa duyệt, ghi lại số đã nhận và báo Telegram. Khách chuyển bù thì **cộng dồn**, đủ là tự duyệt.
-- **Sai mã, thiếu mã, đơn đã xử lý** → không duyệt, báo Telegram để anh xem.
+- **Sai mã, thiếu mã, đơn đã xử lý, lỗi khi duyệt** → không duyệt, báo Telegram kèm nút để anh xem và duyệt tay.
 - Mỗi giao dịch chỉ được tính **một lần**, kể cả khi cả MB Bank và SePay cùng thấy.
-- Nút Duyệt tay trong app và trên Telegram vẫn dùng được như cũ.
 
 ## A. Bật MB Bank
 
-**Bước 1. Đặt tài khoản MB trên Vercel** (chỉ anh làm, không gửi cho ai)
-1. Vào Vercel → dự án MedTran → **Settings → Environment Variables**.
-2. Thêm (môi trường **Production**):
-   - `MBBANK_USERNAME`: tên đăng nhập internet banking MB (thường là số điện thoại).
-   - `MBBANK_PASSWORD`: mật khẩu internet banking MB.
-   - `MBBANK_ACCOUNT_NO` (không bắt buộc): số tài khoản MB nhận tiền. Để trống thì MedTran dùng số tài khoản ở *Quản trị → Gói & bảng giá*.
-3. Vào **Deployments**, bấm **Redeploy** bản mới nhất.
+**Bước 1. Đặt mã bí mật trên Vercel** (làm một lần)
+1. Tự nghĩ một chuỗi ngẫu nhiên **ít nhất 24 ký tự** (chữ hoa, chữ thường, số). Ví dụ cách tạo: dùng trình quản lý mật khẩu tạo một mật khẩu 32 ký tự. Không dùng lại mật khẩu MB.
+2. Vercel → dự án MedTran → **Settings → Environment Variables** → thêm `BANK_SECRET` = chuỗi đó (môi trường **Production**).
+3. **Deployments → Redeploy** bản mới nhất.
 
-Mật khẩu chỉ nằm trên Vercel. Nó không nằm trong mã nguồn, không lưu trong Firestore và không hiện ở trang quản trị (trang chỉ báo "đã đặt" hay "chưa đặt").
+Mã này không cần nhớ và không gửi cho ai. Đổi hoặc xoá `BANK_SECRET` thì tài khoản MB đã lưu không mở được nữa: MedTran báo "mã bí mật đã đổi" và anh nhập lại tài khoản ở bước 2.
 
-**Bước 2. Bật trong MedTran**
-1. Mở **Quản trị → Ngân hàng tự động → MB Bank**. Hai dòng `MBBANK_USERNAME`, `MBBANK_PASSWORD` phải có dấu đã đặt.
-2. Giữ **Tự duyệt khi đủ tiền**, bấm **Bật**.
-3. Bấm **Kiểm tra ngay**. Thấy dòng "Đã đọc MB: … giao dịch tiền vào mới…" là chạy được.
-4. Thử thật: dùng một tài khoản phụ tạo đơn nâng cấp, chuyển đúng số tiền với mã, rồi bấm "Tôi đã chuyển khoản".
+**Bước 2. Nhập tài khoản MB trong MedTran**
+1. Mở **Quản trị → Ngân hàng tự động → MB Bank**. Mục 1 phải báo đã có mã bí mật.
+2. Ở mục 2, nhập **Tên đăng nhập** internet banking MB (thường là số điện thoại), **Mật khẩu**, và **Số tài khoản nhận tiền** (để trống thì dùng số ở *Quản trị → Gói & bảng giá*).
+3. Bấm **Lưu tài khoản**. Trang chỉ hiện lại "tên đăng nhập …xx, tài khoản nhận …1234". Mật khẩu không bao giờ hiện lại.
+4. Đổi mật khẩu MB sau này: nhập mật khẩu mới rồi Lưu. Để trống ô mật khẩu thì giữ mật khẩu cũ. Bấm **Xoá** để gỡ tài khoản khỏi MedTran (MB Bank tự tắt).
+
+**Bước 3. Bật và thử**
+1. Giữ **Tự duyệt khi đủ tiền**, bấm **Bật**.
+2. Bấm **Kiểm tra ngay**. Thấy dòng "Đã đọc MB: … giao dịch tiền vào mới…" là chạy được.
+3. Thử thật: dùng một tài khoản phụ mở cửa sổ Nâng cấp, chuyển đúng số tiền với mã, để nguyên cửa sổ. Trong khoảng một hai phút tài khoản phụ được nâng cấp mà không phải bấm gì.
 
 Lần bật đầu chỉ xét giao dịch từ lúc bật trở đi (giao dịch cũ không bị duyệt lại).
 
 **Khi nào MedTran đọc MB**
 - Không có đơn nào đang chờ tiền thì MedTran **không đăng nhập MB**.
-- Khách bấm "Tôi đã chuyển khoản" thì trang của khách nhờ máy chủ đọc MB khoảng 15 giây một lần trong 10 phút. Các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp sau vài chục giây.
+- Khách mở màn chuyển khoản có mã: trang của khách nhờ máy chủ kiểm tra **mỗi 60 giây**, tối đa 30 phút. Lần đầu sau 60 giây kể từ khi hiện mã. Các lần đọc MB cách nhau ít nhất 20 giây dù nhiều khách cùng chờ.
+- Hết 30 phút chưa thấy tiền, cửa sổ hiện nút **Kiểm tra lại** và đường **Báo quản trị viên duyệt**.
 - Anh bấm **Kiểm tra ngay** bất cứ lúc nào.
-- Khách chuyển rồi đóng trang ngay thì đơn vẫn chờ. Anh duyệt tay, bấm Kiểm tra ngay, hoặc bật đọc định kỳ (bước 3).
 
-**Bước 3 (không bắt buộc). Đọc định kỳ bằng dịch vụ hẹn giờ miễn phí**
-1. Trên Vercel thêm `BANK_CRON_SECRET` = một chuỗi ngẫu nhiên dài, rồi **Redeploy**.
-2. Ở cron-job.org (hoặc dịch vụ tương tự), tạo lịch gọi `https://www.medtran.top/api/bank?cron=1` mỗi 5–10 phút, thêm header `Authorization: Bearer <chuỗi BANK_CRON_SECRET>`.
+**Bước 4 (không bắt buộc). Đọc định kỳ bằng dịch vụ hẹn giờ miễn phí**
+Dùng khi khách hay chuyển xong rồi đóng trang ngay.
+1. Ở thẻ MB Bank, mục "Khi nào MedTran đọc MB" có **địa chỉ hẹn giờ** (tạo từ `BANK_SECRET`). Chép địa chỉ đó.
+2. Ở cron-job.org (hoặc dịch vụ tương tự), tạo lịch gọi địa chỉ đó mỗi 5–10 phút.
 3. Lần gọi nào không có đơn chờ tiền thì MedTran không đăng nhập MB.
 
-**Khi MB từ chối đăng nhập** (sai mật khẩu, tài khoản bị khoá…): MedTran **dừng ngay**, không thử lại để tránh khoá tài khoản, báo Telegram và hiện khung "Đang tạm dừng" ở thẻ MB Bank. Sửa mật khẩu trên Vercel, Redeploy, rồi bấm **Thử lại**.
+Địa chỉ này có khoá riêng; đừng đăng công khai. Đổi `BANK_SECRET` thì địa chỉ đổi theo, nhớ sửa trên dịch vụ hẹn giờ. Nếu đã đặt `BANK_CRON_SECRET` từ v18 thì cách cũ (header `Authorization: Bearer …`) vẫn chạy.
+
+**Khi MB từ chối đăng nhập** (sai mật khẩu, tài khoản bị khoá…): MedTran **dừng ngay**, không thử lại để tránh khoá tài khoản, báo Telegram và hiện khung "Đang tạm dừng". Màn chuyển khoản của khách tự quay về nút "Tôi đã chuyển khoản" để anh duyệt tay. Lưu lại tài khoản đúng ở mục 2, rồi bấm **Thử lại**.
+
+**Nếu anh đã đặt MBBANK_USERNAME / MBBANK_PASSWORD từ v18**
+Vẫn chạy được, MedTran dùng chúng khi chưa lưu tài khoản trong app (thẻ MB Bank ghi "Đang dùng tài khoản ở biến môi trường"). Sau khi lưu tài khoản trong app, nên xoá hai biến đó trên Vercel và Redeploy để mật khẩu chỉ còn một nơi.
 
 **Lưu ý trước khi bật MB Bank**
 - Đây là mã nguồn mở không chính thức (dựa trên thư viện `mbbank`, giấy phép MIT), không phải dịch vụ của MB. MB đổi trang đăng nhập thì có thể ngừng chạy cho tới khi được cập nhật; lúc đó MedTran báo Telegram và anh duyệt tay như cũ.
@@ -72,16 +85,30 @@ Lần bật đầu chỉ xét giao dịch từ lúc bật trở đi (giao dịch
 5. Bấm **Gửi thử** trong SePay. Ở **Tổng quan** hiện giao dịch thử với kết quả "Không khớp mã" là đã thông.
 6. Ở thẻ SePay: nhập số tài khoản nhận (không bắt buộc), giữ **Tự duyệt**, bấm **Lưu**, rồi **Bật**.
 
+Khi chỉ bật SePay, màn chuyển khoản của khách cũng tự kiểm tra mỗi 60 giây (chỉ hỏi trạng thái đơn, SePay đã báo tiền về trước đó).
+
+## Khi tự động lỗi: duyệt tay qua Telegram
+
+- Mỗi khoản tiền về có mã mà chưa tự duyệt được (thiếu tiền, tự duyệt đang tắt, lỗi khi duyệt) đều có tin **Tiền về** trên Telegram kèm nút **Duyệt** / **Từ chối**.
+- Trên màn chuyển khoản, sau hai lần kiểm tra chưa thấy tiền, khách thấy đường **Đã chuyển mà chưa thấy kích hoạt? Báo quản trị viên duyệt**. Bấm vào là gửi yêu cầu như nút "Tôi đã chuyển khoản" cũ: anh nhận tin Telegram có nút Duyệt.
+- Ngân hàng tự động tắt, hoặc MB đang tạm dừng: màn chuyển khoản tự hiện lại nút **Tôi đã chuyển khoản**.
+
 ## Tắt, tạm dừng
 
 - **Quản trị → Ngân hàng tự động → Tổng quan**: mỗi nguồn có nút **Bật/Tắt** riêng.
-- Muốn chỉ được báo tiền về mà anh vẫn tự bấm Duyệt: bỏ chọn **Tự duyệt khi đủ tiền**.
-- Muốn gỡ hẳn MB Bank: tắt trong app, rồi xoá `MBBANK_USERNAME`, `MBBANK_PASSWORD` trên Vercel và Redeploy.
+- Muốn chỉ được báo tiền về mà anh vẫn tự bấm Duyệt: bỏ chọn **Tự duyệt khi đủ tiền**. (Khi đó khách vẫn thấy nút "Tôi đã chuyển khoản".)
+- Muốn gỡ hẳn MB Bank: thẻ MB Bank → **Xoá** tài khoản. Có thể xoá luôn `BANK_SECRET` trên Vercel nếu không dùng nữa.
 
 ## Bảo mật
 
-- Cấu hình và nhật ký nằm trong `payConfig` / `payEvents`; quy tắc Firestore hiện có đã chặn mọi truy cập từ trình duyệt, nên **không cần sửa firestore.rules**.
-- Trang quản trị chỉ hiện 4 số cuối tài khoản, không bao giờ hiện tên đăng nhập, mật khẩu hay khoá.
+- Tài khoản MB lưu trong Firestore (`payConfig/mbbankCred`) dưới dạng **đã mã hoá AES-256-GCM** bằng khoá tạo từ `BANK_SECRET`. Không có `BANK_SECRET` (chỉ nằm trên Vercel) thì bản lưu vô dụng.
+- Mật khẩu chỉ đi một chiều từ trang quản trị lên máy chủ qua HTTPS. Máy chủ không bao giờ gửi lại tên đăng nhập đầy đủ, mật khẩu hay khoá về trình duyệt, và nhật ký quản trị không ghi chúng.
 - Chỉ Quản trị viên chính mở được thẻ này.
+- **firestore.rules: không cần đăng lại.** `payConfig` / `payEvents` chỉ máy chủ đọc, ghi; trình duyệt không bao giờ đọc hai bộ sưu tập này. Muốn chắc chắn, mở Firebase → Firestore → Rules và xem không có dòng nào cho phép đọc `payConfig`. Nếu quy tắc của anh không có dòng chặn mặc định ở cuối, thêm khối này rồi Publish:
+
+```
+match /payConfig/{doc} { allow read, write: if false; }
+match /payEvents/{doc} { allow read, write: if false; }
+```
 
 > Lưu ý pháp lý: các quy định mới về tài khoản dùng cho hoạt động kinh doanh có thể ảnh hưởng tới việc dùng tài khoản cá nhân để thu tiền. Anh nên hỏi ngân hàng hoặc người tư vấn. Đây không phải tư vấn pháp lý.

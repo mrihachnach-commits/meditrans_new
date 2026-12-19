@@ -149,7 +149,7 @@ export default async function supportKeysAdminHandler(req: any, res: any) {
       const value = clean(b.value, 400);
       const provider = clean(b.provider, 30).toLowerCase();
       if (value.length < 12) return res.status(400).json({ error: "Key quá ngắn." });
-    
+
       const baseUrl = clean(b.baseUrl, 300);
       if (!SERVER_PROVIDER_PRESETS[provider] && !baseUrl) return res.status(400).json({ error: "Chọn nhà cung cấp hoặc nhập Base URL." });
       // chỉ kho hỗ trợ: không nhận cổng Google (Key hệ thống không bị chặn)

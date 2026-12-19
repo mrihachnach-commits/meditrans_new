@@ -146,7 +146,7 @@ export async function processBankTx(db: any, provider: BankProvider, cfg: BankMo
         `Nội dung: <code>${tgEsc(rawInfo.content.slice(0, 120))}</code>\n` +
         `Kết quả: <b>${tgEsc(OUTCOME_LABEL[a.outcome as Outcome])}</b>${a.note ? ` — ${tgEsc(a.note)}` : ""}`,
         [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=upgrade` }], undefined,
-        a.requestId && ["paid_waiting", "underpaid", "disabled"].includes(a.outcome) ? decisionButtons(a.requestId) : undefined);
+        a.requestId && ["paid_waiting", "underpaid", "disabled", "error"].includes(a.outcome) ? decisionButtons(a.requestId) : undefined);
     }
     return { outcome: a.outcome, note: a.note || summary, requestId: a.requestId || "" };
   } catch (err) {

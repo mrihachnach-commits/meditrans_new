@@ -32,6 +32,6 @@ Bạn có thể **[dùng Level 1 miễn phí](/app/)** với tài liệu thật 
 
 1. [Đăng nhập ứng dụng MedTran](/app/?upgrade=1) bằng Google (nếu chưa có, tài khoản Level 1 miễn phí được tạo tự động).
 2. Chọn gói và thời hạn trong cửa sổ **Nâng cấp & Lưu trữ**. Quét mã QR: số tiền và **mã chuyển khoản riêng của bạn** (dạng `MTK7Q2XP`) đã điền sẵn. Có mã khuyến mại thì nhập vào ô **Mã khuyến mại** và bấm **Áp dụng** trước khi chuyển khoản.
-3. Bấm **Tôi đã chuyển khoản**. MedTran tự đối chiếu tiền về và kích hoạt, thường sau vài chục giây; nếu chưa tự kích hoạt được, quản trị viên kiểm tra và kích hoạt trong ngày. Bạn nhận thông báo ngay trong ứng dụng.
+3. Chuyển khoản xong không cần bấm gì: MedTran tự kiểm tra tiền về mỗi 60 giây và kích hoạt khi tiền về đủ và đúng mã. Nếu chưa tự kích hoạt được, bấm **Báo quản trị viên duyệt**, quản trị viên kiểm tra và kích hoạt trong ngày. Bạn nhận thông báo ngay trong ứng dụng.
 
 Cần hỗ trợ, gửi tin qua [trang Liên hệ](/lien-he/).

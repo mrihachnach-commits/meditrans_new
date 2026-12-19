@@ -3,7 +3,8 @@ import { verifyUserToken, isPrimaryAdminToken, requireAdminDb, sendApiError } fr
 import { APP_URL } from "../notify/telegram.js";
 import { analyse, extractCodes, recentBankEvents, OUTCOME_LABEL, type Outcome } from "./bankCore.js";
 import { loadSepayConfig } from "./sepay.js";
-import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, mbEnv } from "./mbbank/poll.js";
+import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, loadMbConfig } from "./mbbank/poll.js";
+import { getMbCreds, saveMbCreds, deleteMbCreds } from "./mbbank/cred.js";
 
 /**
  * v18: Quản trị → Ngân hàng tự động (SePay + MB Bank). Chỉ Quản trị viên chính.
@@ -11,6 +12,8 @@ import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, mbEnv } from "./mb
  *  POST { op: "sepaySave", enabled, autoApprove, accountNumber }
  *  POST { op: "genKey" }                    → khoá SePay mới, trả về MỘT LẦN để chép sang SePay (không hiện lại)
  *  POST { op: "mbSave", enabled, autoApprove }
+ *  POST { op: "mbCred", mbUser, mbPass, mbAccount } → v19: lưu tài khoản MB (mã hoá bằng BANK_SECRET); mật khẩu trống = giữ mật khẩu cũ
+ *  POST { op: "mbCredDelete" }               → xoá tài khoản MB đã lưu (MB Bank tự tắt)
  *  POST { op: "mbCheck" }                   → đọc MB ngay (kể cả khi không có đơn chờ)
  *  POST { op: "mbUnblock" }                 → bỏ tạm dừng sau khi MB từ chối đăng nhập
  *  POST { op: "simulate", content, amount } → thử khớp mã, không duyệt, không ghi
@@ -57,9 +60,23 @@ export default async function bankAdminHandler(req: any, res: any) {
     }
     if (op === "mbSave") {
       const enabled = b.enabled === true, autoApprove = b.autoApprove !== false;
-      if (enabled && !mbEnv().hasCreds) return res.status(400).json({ error: "Đặt MBBANK_USERNAME và MBBANK_PASSWORD trên Vercel, Redeploy, rồi mới bật MB Bank." });
+      if (enabled && !(await getMbCreds(db)).hasCreds) return res.status(400).json({ error: "Lưu tài khoản MB (tên đăng nhập, mật khẩu) ở thẻ MB Bank trước khi bật." });
       await saveMbConfig(db, { enabled, autoApprove }, by);
       req.auditSummary = `Ngân hàng tự động · MB Bank: ${enabled ? "BẬT" : "tắt"}, ${autoApprove ? "tự duyệt" : "chỉ báo"}`;
+      return res.status(200).json(await state());
+    }
+    if (op === "mbCred") {
+      const err = await saveMbCreds(db, { username: b.mbUser, password: b.mbPass, accountNo: b.mbAccount }, by);
+      if (err) return res.status(400).json({ error: err });
+      const tail = String(b.mbUser || "").trim().slice(-2);
+      req.auditSummary = `Ngân hàng tự động · lưu tài khoản MB (tên đăng nhập …${tail})${b.mbPass ? ", đổi mật khẩu" : ""}`;
+      return res.status(200).json(await state());
+    }
+    if (op === "mbCredDelete") {
+      await deleteMbCreds(db);
+      const after = await getMbCreds(db);
+      if (!after.hasCreds) await saveMbConfig(db, { enabled: false, autoApprove: (await loadMbConfig(db)).autoApprove }, by);
+      req.auditSummary = "Ngân hàng tự động · xoá tài khoản MB đã lưu";
       return res.status(200).json(await state());
     }
     if (op === "mbUnblock") {

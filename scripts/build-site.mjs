@@ -696,7 +696,7 @@ for (const [id, pg] of pages) {
   <section class="upg" data-upgrade-cta aria-labelledby="h-upg">
     <div class="upg-head">
       <h2 id="h-upg">Bắt đầu miễn phí với Level 1</h2>
-      <p>Đăng nhập Google là có ngay <b>Level 1 miễn phí</b>, không thời hạn: mỗi ngày dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang. Khi cần dịch nhiều hơn: đăng nhập, chọn gói, quét mã QR (số tiền và mã chuyển khoản đã điền sẵn), bấm <b>Tôi đã chuyển khoản</b>. MedTran báo cho bạn ngay khi tài khoản được kích hoạt.</p>
+      <p>Đăng nhập Google là có ngay <b>Level 1 miễn phí</b>, không thời hạn: mỗi ngày dịch thường 100 trang, giữ định dạng 20 trang, tóm tắt 20 trang. Khi cần dịch nhiều hơn: đăng nhập, chọn gói, quét mã QR (số tiền và mã chuyển khoản đã điền sẵn) rồi chuyển khoản. MedTran tự kiểm tra tiền về và báo cho bạn ngay khi tài khoản được kích hoạt.</p>
       <div class="cta"><a class="btn btn-primary btn-lg" href="/app/">Dùng miễn phí (Level 1)</a><a class="btn btn-quiet" href="/app/?upgrade=1">Đăng nhập để nâng cấp</a></div>
     </div>
     <div class="plans">${[

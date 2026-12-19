@@ -1,18 +1,17 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { notify, tgEsc, vnd, APP_URL } from "../../notify/telegram.js";
 import { extractCodes, processBankTx, type Outcome } from "../bankCore.js";
+import { getMbCreds, credsTag, cronKey, secretOk, type MbCreds } from "./cred.js";
 
 /**
  * v18: tự đọc giao dịch tiền vào tài khoản MB Bank rồi đối soát đơn nâng hạng (miễn phí, không qua cổng thanh toán).
  *
- * Thông tin đăng nhập CHỈ ở biến môi trường của Vercel (không trong mã, không trong Firestore, không gửi về trình duyệt):
- *   MBBANK_USERNAME   tên đăng nhập MB Bank (thường là số điện thoại)
- *   MBBANK_PASSWORD   mật khẩu đăng nhập
- *   MBBANK_ACCOUNT_NO số tài khoản nhận tiền (không bắt buộc: bỏ trống thì dùng số tài khoản ở Gói & bảng giá)
- *   BANK_CRON_SECRET  (không bắt buộc) mật khẩu riêng cho dịch vụ hẹn giờ gọi /api/bank?cron=1
+ * v19: tài khoản MB nhập ở Quản trị → Ngân hàng tự động, lưu mã hoá bằng BANK_SECRET (xem cred.ts).
+ * Biến môi trường MBBANK_USERNAME / MBBANK_PASSWORD / MBBANK_ACCOUNT_NO của v18 vẫn dùng được khi chưa lưu trên web.
+ * Không bao giờ gửi mật khẩu về trình duyệt. Số tài khoản bỏ trống thì dùng số ở Gói & bảng giá.
  *
  * Bật/tắt và "Tự duyệt" lưu ở payConfig/mbbank (chỉ máy chủ đọc/ghi). Trạng thái lần đọc gần nhất: payConfig/mbbankRun.
- * Khi nào đọc: khách bấm "Tôi đã chuyển khoản" và đang chờ (trang gọi /api/bank mỗi ~15 giây trong 10 phút),
+ * Khi nào đọc: khách đang mở màn chuyển khoản có mã (v19: trang gọi /api/bank mỗi 60 giây, tối đa 30 phút, không cần bấm nút),
  * quản trị bấm "Kiểm tra ngay", hoặc dịch vụ hẹn giờ. Không có đơn nào đang chờ thì KHÔNG đăng nhập MB.
  * Mỗi lần đọc cách nhau ít nhất 20 giây (khoá chung), để MB không thấy đăng nhập dồn dập.
  * MB từ chối đăng nhập (sai mật khẩu…) → dừng hẳn, báo Telegram, chờ quản trị bấm "Thử lại" (tránh MB khoá tài khoản).
@@ -37,17 +36,9 @@ export async function loadMbConfig(db: any): Promise<MbConfig> {
   };
 }
 
-export function mbEnv() {
-  const username = String(process.env.MBBANK_USERNAME || "").trim();
-  const password = String(process.env.MBBANK_PASSWORD || "");
-  const accountNo = String(process.env.MBBANK_ACCOUNT_NO || "").replace(/\D/g, "");
-  return { username, password, accountNo, hasCreds: !!(username && password) };
-}
-
-/** Số tài khoản nhận: biến môi trường, nếu trống thì lấy ở Gói & bảng giá (appConfig/settings.bankTransfer) */
-async function receivingAccount(db: any): Promise<string> {
-  const env = mbEnv().accountNo;
-  if (env) return env;
+/** Số tài khoản nhận: số đi kèm tài khoản MB đã lưu (hoặc MBBANK_ACCOUNT_NO), nếu trống thì lấy ở Gói & bảng giá */
+async function receivingAccount(db: any, creds: MbCreds): Promise<string> {
+  if (creds.accountNo) return creds.accountNo;
   const s = await db.collection("appConfig").doc("settings").get().catch(() => null);
   return String(s?.data?.()?.bankTransfer?.accountNumber || "").replace(/\D/g, "");
 }
@@ -87,11 +78,11 @@ let clientUser = "";
 export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?: (u: string, p: string) => any } = {}): Promise<PollResult> {
   const cfg = await loadMbConfig(db);
   if (!cfg.enabled) return { ran: false, why: "off", message: "MB Bank tự động đang tắt." };
-  const env = mbEnv();
-  if (!env.hasCreds) return { ran: false, why: "nocreds", message: "Chưa đặt MBBANK_USERNAME và MBBANK_PASSWORD trong biến môi trường Vercel." };
+  const env = await getMbCreds(db);
+  if (!env.hasCreds) return { ran: false, why: "nocreds", message: env.issue === "nosecret" ? "Thiếu BANK_SECRET trên Vercel nên chưa mở được tài khoản MB đã lưu." : env.issue === "badsecret" ? "BANK_SECRET đã đổi, tài khoản MB đã lưu không mở được. Nhập lại tài khoản MB." : "Chưa lưu tài khoản MB ở Quản trị → Ngân hàng tự động." };
   if (cfg.authBlock) return { ran: false, why: "blocked", message: `Đang tạm dừng vì MB từ chối đăng nhập (${cfg.authBlock.code}): ${cfg.authBlock.message}` };
-  const account = await receivingAccount(db);
-  if (!account) return { ran: false, why: "noaccount", message: "Chưa có số tài khoản nhận (MBBANK_ACCOUNT_NO hoặc Gói & bảng giá)." };
+  const account = await receivingAccount(db, env);
+  if (!account) return { ran: false, why: "noaccount", message: "Chưa có số tài khoản nhận (nhập cùng tài khoản MB, hoặc ở Gói & bảng giá)." };
 
   const orders = await openOrders(db);
   if (!orders.length && reason !== "admin") return { ran: false, why: "noorders", message: "Không có đơn nào đang chờ tiền." };
@@ -109,9 +100,9 @@ export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?
 
   const res: PollResult = { ran: true, credits: 0, candidates: 0, approved: 0, unmatched: 0, others: 0, at: new Date().toISOString() };
   try {
-    if (!client || clientUser !== env.username) {
+    if (!client || clientUser !== credsTag(env)) {
       const make = deps.makeClient || (async (u: string, p: string) => { const { MbClient } = await import("./client.js"); return new MbClient(u, p); });
-      client = await make(env.username, env.password); clientUser = env.username;
+      client = await make(env.username, env.password); clientUser = credsTag(env);
     }
     const txs = await client.history(account, vnDate(now - 86400_000), vnDate(now));
     // chỉ xét giao dịch sau lúc bật (lần bật đầu không báo lại giao dịch cũ), tối đa 2 ngày
@@ -147,7 +138,7 @@ export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?
       await notify(db, "payment",
         `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(String(e.code || ""))}): ${tgEsc(msg)}\n` +
         `Đã tạm dừng tự đọc giao dịch để tránh MB khoá tài khoản. Đơn vẫn duyệt tay như cũ.\n` +
-        `Kiểm tra MBBANK_USERNAME / MBBANK_PASSWORD trên Vercel, rồi bấm <b>Thử lại</b> ở Quản trị → Ngân hàng tự động.`,
+        `Kiểm tra tên đăng nhập và mật khẩu MB ở Quản trị → Ngân hàng tự động (lưu lại tài khoản là tự bỏ tạm dừng), hoặc bấm <b>Thử lại</b>.`,
         [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
     } else if (streak === 3 || (streak > 3 && streak % 50 === 0)) {
       await notify(db, "payment", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
@@ -169,16 +160,20 @@ export async function clearMbBlock(db: any, by: string) {
   await db.collection("payConfig").doc("mbbankRun").set({ errorStreak: 0 }, { merge: true });
 }
 
-/** Trạng thái hiển thị ở Quản trị (không có mật khẩu, chỉ 4 số cuối tài khoản) */
+/** Trạng thái hiển thị ở Quản trị (không có mật khẩu, tên đăng nhập chỉ 2 ký tự cuối, tài khoản chỉ 4 số cuối) */
 export async function mbAdminState(db: any) {
   const cfg = await loadMbConfig(db);
-  const env = mbEnv();
-  const account = await receivingAccount(db);
+  const creds = await getMbCreds(db);
+  const account = await receivingAccount(db, creds);
   const run = await db.collection("payConfig").doc("mbbankRun").get().then((s: any) => s.data() || {}).catch(() => ({}));
+  const ck = cronKey();
   return {
     enabled: cfg.enabled, autoApprove: cfg.autoApprove, updatedAt: cfg.updatedAt, updatedBy: cfg.updatedBy, authBlock: cfg.authBlock,
-    hasUsername: !!env.username, hasPassword: !!env.password, accountTail: account ? account.slice(-4) : "", accountFromEnv: !!env.accountNo,
-    hasCronSecret: !!process.env.BANK_CRON_SECRET, cronUrl: `${APP_URL}/api/bank?cron=1`,
+    hasSecret: secretOk(), credSource: creds.source, credIssue: creds.issue, stored: creds.stored, hasCreds: creds.hasCreds,
+    accountTail: account ? account.slice(-4) : "", accountFromCreds: !!creds.accountNo,
+    hasCronSecret: !!ck || !!process.env.BANK_CRON_SECRET,
+    // địa chỉ cho dịch vụ hẹn giờ (khoá suy ra từ BANK_SECRET, chỉ Quản trị viên chính thấy)
+    cronUrl: ck ? `${APP_URL}/api/bank?cron=1&key=${ck}` : `${APP_URL}/api/bank?cron=1`,
     lastRunAt: run.lastRunAt ? new Date(Number(run.lastRunAt)).toISOString() : null, lastOk: run.lastOk !== false && !!run.lastRunAt,
     lastError: String(run.lastError || ""), lastReason: String(run.lastReason || ""), lastCounts: run.lastCounts || null,
   };

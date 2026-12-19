@@ -196,6 +196,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const hasBank = !!(settings.bankTransfer.accountNumber || settings.bankTransfer.qrImageUrl);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [codeErr, setCodeErr] = useState('');
+  const [intentIds, setIntentIds] = useState<Record<string, string>>({}); // v19: id đơn ứng với mã chuyển khoản (để tự kiểm tra tiền về)
   const codeKey = `${pkg}_${reqPeriod}_${codeUsed}`;
   const code = codes[codeKey] || '';
   React.useEffect(() => {
@@ -208,7 +209,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
         const r = await fetch('/api/site', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ type: 'upgradeIntent', pkg, period: reqPeriod, ...(codeUsed ? { promoCode: codeUsed } : {}) }) });
         const j = await r.json().catch(() => ({}));
         if (!alive) return;
-        if (r.ok && j.code) setCodes(c => ({ ...c, [codeKey]: String(j.code) }));
+        if (r.ok && j.code) { setCodes(c => ({ ...c, [codeKey]: String(j.code) })); if (j.id) setIntentIds(m => ({ ...m, [codeKey]: String(j.id) })); }
         else setCodeErr(j?.error || 'Chưa lấy được mã chuyển khoản, bạn thử lại sau ít phút.');
       } catch { if (alive) setCodeErr('Chưa lấy được mã chuyển khoản, kiểm tra kết nối mạng.'); }
     })();
@@ -217,35 +218,64 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const memo = code;
   const qrUrl = code ? buildBankQrUrl(settings.bankTransfer, { amount, addInfo: code }) : '';
 
-  // v18: Ngân hàng tự động — sau khi báo chuyển khoản, nhờ máy chủ đọc giao dịch MB khoảng 15 giây một lần trong 10 phút.
-  // Máy chủ tắt MB Bank → trả active=false, dừng ngay (vẫn chờ quản trị duyệt như cũ).
-  const [watchId, setWatchId] = useState('');
-  const [autoBank, setAutoBank] = useState<'idle' | 'checking' | 'approved'>('idle');
+  // v19: Ngân hàng tự động — có mã chuyển khoản là màn này tự hỏi máy chủ mỗi 60 giây (tối đa 30 phút), khách không cần bấm
+  // "Tôi đã chuyển khoản". Máy chủ đọc MB Bank (nếu bật) hoặc chờ SePay báo, rồi trả trạng thái đơn.
+  // Ngân hàng tự động đang tắt / MB tạm dừng → active=false: giữ nút "Tôi đã chuyển khoản" để báo quản trị duyệt tay như cũ.
+  const intentId = intentIds[codeKey] || '';
+  const [bankAuto, setBankAuto] = useState<null | boolean>(null); // null = đang hỏi máy chủ
+  const [autoBank, setAutoBank] = useState<'idle' | 'checking' | 'approved' | 'timeout'>('idle');
+  const [autoRound, setAutoRound] = useState(0); // bấm "Kiểm tra lại" sau khi dừng → chạy lại
+  const [autoTries, setAutoTries] = useState(0);
+  const [nextAt, setNextAt] = useState(0);
+  const [nowTick, setNowTick] = useState(Date.now());
+  const AUTO_EVERY = 60_000, AUTO_MAX = 30;
+  const askBank = async (op: 'status' | 'check', id: string) => {
+    const t = await auth.currentUser?.getIdToken();
+    if (!t) return null;
+    const r = await fetch('/api/bank', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ op, id }) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : null;
+  };
+  // hỏi một lần: ngân hàng tự động có đang bật không
   React.useEffect(() => {
-    if (!watchId) return;
+    if (demo || !hasBank || !intentId || bankAuto !== null) return;
+    let alive = true;
+    askBank('status', intentId).then(j => {
+      if (!alive) return;
+      setBankAuto(!!j?.active);
+      if (j?.status === 'approved') { setAutoBank('approved'); void loadLastReq(); }
+    }).catch(() => { if (alive) setBankAuto(false); });
+    return () => { alive = false; };
+  }, [intentId, demo, hasBank, bankAuto]); // eslint-disable-line react-hooks/exhaustive-deps
+  // tự kiểm tra mỗi 60 giây
+  React.useEffect(() => {
+    if (!bankAuto || !intentId || demo || !hasBank) return;
     let alive = true, tries = 0, timer: any = null;
+    setAutoBank(a => (a === 'approved' ? a : 'checking')); setAutoTries(0);
+    const schedule = () => { setNextAt(Date.now() + AUTO_EVERY); timer = setTimeout(tick, AUTO_EVERY); };
     const tick = async () => {
       if (!alive) return;
-      tries++;
+      tries++; setAutoTries(tries);
       try {
-        const t = await auth.currentUser?.getIdToken();
-        if (!t) return;
-        const r = await fetch('/api/bank', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify({ op: 'check', id: watchId }) });
-        const j = await r.json().catch(() => ({}));
+        const j = await askBank('check', intentId);
         if (!alive) return;
-        if (r.ok && j.status === 'approved') { setAutoBank('approved'); void loadLastReq(); return; }
-        if (r.ok && (!j.active || !['pending', 'awaiting'].includes(String(j.status)))) { setAutoBank('idle'); return; }
-        if (r.ok) setAutoBank('checking');
+        if (j?.status === 'approved') { setAutoBank('approved'); void loadLastReq(); return; }
+        if (j && !j.active) { setBankAuto(false); setAutoBank('idle'); return; } // vừa bị tắt / tạm dừng → về cách báo tay
+        if (j && !['pending', 'awaiting'].includes(String(j.status))) { setAutoBank('idle'); void loadLastReq(); return; }
       } catch { /* mạng chập chờn: thử lại lượt sau */ }
-      if (alive && tries < 40) timer = setTimeout(tick, 15_000); else if (alive) setAutoBank('idle');
+      if (!alive) return;
+      if (tries < AUTO_MAX) schedule(); else setAutoBank('timeout');
     };
-    void tick();
+    schedule();
     return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [watchId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // mở lại cửa sổ khi đơn chuyển khoản còn chờ (báo trong 1 giờ qua) → tiếp tục tự kiểm tra
+  }, [bankAuto, intentId, autoRound, demo, hasBank]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
-    if (!watchId && lastReq?.status === 'pending' && lastReq?.code && (lastReq.updatedAt?.toMillis?.() || 0) > Date.now() - 3600_000) setWatchId(String(lastReq.id));
-  }, [lastReq]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (autoBank !== 'checking') return;
+    const iv = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, [autoBank]);
+  const secsLeft = Math.max(0, Math.ceil((nextAt - nowTick) / 1000));
+  const autoOn = !demo && hasBank && bankAuto === true;
 
   const sendReport = async () => {
     setReportBusy(true); setReportErr('');
@@ -259,7 +289,6 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Chưa gửi được, bạn thử lại sau ít phút.');
       setReportNote(''); setNoteOpen(false); setJustSent(true);
-      if (!demo && hasBank && j.id) setWatchId(String(j.id)); // v18: tự kiểm tra tiền về (Ngân hàng tự động)
       await loadLastReq();
     } catch (e: any) { setReportErr(e?.message || 'Chưa gửi được.'); }
     finally { setReportBusy(false); }
@@ -280,10 +309,19 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
         </div>
       ) : justSent ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900" role="status">
-          <div className="flex items-start gap-2">{autoBank === 'checking' ? <Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" /> : <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
-            {autoBank === 'checking'
-              ? <span><b>Đã gửi. MedTran đang tự kiểm tra tiền về</b>, thường xong sau vài chục giây. Bạn có thể đóng cửa sổ này; khi xong, MedTran báo ở biểu tượng chuông và Level mới tự áp dụng. Nếu chưa tự kích hoạt, quản trị viên sẽ kích hoạt trong ngày.</span>
-              : <span><b>Đã gửi.</b> Quản trị viên nhận thông báo ngay và kích hoạt, thường trong ngày. Khi xong, MedTran báo cho bạn ở biểu tượng chuông và Level mới tự áp dụng.</span>}</div>
+          <div className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span><b>Đã gửi.</b> Quản trị viên nhận thông báo ngay và kích hoạt, thường trong ngày. Khi xong, MedTran báo cho bạn ở biểu tượng chuông và Level mới tự áp dụng.{autoOn && autoBank === 'checking' ? ' MedTran vẫn tiếp tục tự kiểm tra tiền về.' : ''}</span></div>
+        </div>
+      ) : autoOn && autoBank === 'checking' ? (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900" role="status" aria-live="polite">
+          <div className="flex items-start gap-2"><Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" />
+            <span><b>MedTran tự kiểm tra tiền về mỗi 60 giây.</b> Chuyển khoản xong bạn không cần bấm gì: tiền về là tài khoản được nâng cấp ngay và cửa sổ này báo cho bạn.{nextAt > 0 && <> Lần kiểm tra tiếp theo sau <b className="tabular-nums">{secsLeft} giây</b>.</>}</span></div>
+        </div>
+      ) : autoOn && autoBank === 'timeout' ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900" role="status">
+          <div className="flex items-start gap-2"><Clock className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>Đã dừng tự kiểm tra sau 30 phút. Nếu bạn đã chuyển khoản, MedTran vẫn ghi nhận khi tiền về và quản trị viên sẽ kích hoạt trong ngày.{' '}
+              <button type="button" onClick={() => setAutoRound(n => n + 1)} className="font-semibold underline">Kiểm tra lại</button></span></div>
         </div>
       ) : lastReq && (lastReq.status === 'pending' || (lastReq.updatedAt?.toMillis?.() || 0) > Date.now() - 14 * 86400_000) && (
         <div className={`rounded-xl border p-3 text-xs leading-relaxed ${lastReq.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-900' : lastReq.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700'}`} role="status">
@@ -297,7 +335,14 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
           </div>
         </div>
       )}
-      {!justSent && (
+      {!justSent && autoOn && autoBank !== 'approved' && (autoTries >= 2 || autoBank === 'timeout') && (
+        <p className="text-[11px] text-slate-600">
+          Đã chuyển mà chưa thấy kích hoạt?{' '}
+          <button type="button" onClick={sendReport} disabled={reportBusy} className="font-semibold text-indigo-700 hover:underline disabled:opacity-60">{reportBusy ? 'Đang gửi…' : 'Báo quản trị viên duyệt'}</button>
+          {reportErr && <span className="block text-rose-700" role="alert">{reportErr}</span>}
+        </p>
+      )}
+      {!justSent && !autoOn && !(hasBank && !demo && intentId && bankAuto === null) && (
         <>
           {noteOpen ? (
             <textarea aria-label="Ghi chú cho quản trị" rows={2} maxLength={500} value={reportNote} onChange={e => setReportNote(e.target.value)}
@@ -511,7 +556,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
             </div>
             ) : (
             <div ref={transferRef} className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 p-5 sm:p-6 space-y-4 scroll-mt-2">
-              <h3 className="text-sm font-semibold text-slate-900">2. Chuyển khoản rồi bấm “Tôi đã chuyển khoản”</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{autoOn ? '2. Chuyển khoản, MedTran tự nhận tiền' : '2. Chuyển khoản rồi bấm “Tôi đã chuyển khoản”'}</h3>
 
               <div className="rounded-2xl bg-white border border-slate-200 p-4">
                 <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -556,7 +601,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
 
               <div className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-600">
                 <Info className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                <span>Nội dung chuyển khoản chỉ cần <b className="font-mono">{memo || 'mã của bạn'}</b> (đã điền sẵn khi quét QR). Mã này gắn với đúng gói bạn chọn và tài khoản <strong className="text-slate-800 break-all">{userProfile?.email || ''}</strong>. Chuyển xong, bấm <b>Tôi đã chuyển khoản</b>; bạn sẽ nhận thông báo khi tài khoản được kích hoạt.</span>
+                <span>Nội dung chuyển khoản chỉ cần <b className="font-mono">{memo || 'mã của bạn'}</b> (đã điền sẵn khi quét QR). Mã này gắn với đúng gói bạn chọn và tài khoản <strong className="text-slate-800 break-all">{userProfile?.email || ''}</strong>. {autoOn ? 'Chuyển xong không cần bấm gì: MedTran tự nhận tiền và kích hoạt, bạn cũng nhận thông báo ở biểu tượng chuông.' : <>Chuyển xong, bấm <b>Tôi đã chuyển khoản</b>; bạn sẽ nhận thông báo khi tài khoản được kích hoạt.</>}</span>
               </div>
 
               {requestStatusAndForm}

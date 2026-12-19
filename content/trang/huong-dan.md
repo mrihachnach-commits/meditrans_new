@@ -89,6 +89,17 @@ Bấm vào một tệp (hoặc **Mở PDF để dịch**) để mở. PDF gốc 
 3. **Dịch toàn bộ**: mở bảng chọn cách dịch cả tài liệu (xem mục 5).
 4. **Tóm tắt** (hổ phách): tóm tắt một trang, một khoảng trang hoặc cả tài liệu.
 
+### Dấu trang (Bookmark) cho PDF
+
+Bấm nút **Dấu trang** (biểu tượng dải ruy băng, cạnh nút tải PDF trên thanh trên trang PDF) để mở bảng dấu trang. Trên điện thoại, bảng mở từ dưới lên.
+
+- **Đánh dấu trang đang xem**: đặt tên nếu muốn (để trống thì tên là "Trang N"), rồi bấm **Đánh dấu trang N**. Trang đã có dấu trang thì nút trên thanh đổi thành dấu tích.
+- Bấm một dấu trang để nhảy tới trang đó. Bút chì để đổi tên, thùng rác để xoá.
+- Thẻ **Mục lục trong PDF** hiện mục lục tác giả đã tạo sẵn trong tệp (nếu có), bấm để nhảy trang.
+- **Tải PDF kèm dấu trang**: tải về tệp PDF có ghi dấu trang của bạn (và giữ mục lục có sẵn). Mở bằng Adobe, Foxit, Chrome hay Google Drive đều thấy ở mục Bookmarks, mang sang máy khác vẫn còn.
+
+Dấu trang lưu trên trình duyệt bạn đang dùng, theo từng tài liệu, và không gửi lên máy chủ. Đổi máy hoặc xoá dữ liệu trình duyệt thì dùng **Tải PDF kèm dấu trang** để giữ lại.
+
 ## 5. Dịch từng trang hoặc dịch toàn bộ
 
 - **Dịch trang này**: chỉ dịch trang đang xem (nút xanh giữa bảng dịch khi trang chưa có bản dịch).
@@ -236,7 +247,7 @@ Bấm **ảnh đại diện** (hoặc biểu tượng **người** khi đang m�
 
 ## 14. Nâng cấp lên Level 2
 
-Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Khi bạn dùng hết hạn mức trong ngày, cửa sổ này cũng tự mở. Gói cao hơn gói bạn đang dùng được chọn sẵn; nếu chọn lại đúng gói đang dùng, nút đổi thành **Gửi yêu cầu gia hạn**. Chọn gói và thời hạn (3 tháng, 6 tháng, 12 tháng; lần mua đầu tiên được chọn thêm **1 tháng dùng thử**, mỗi tài khoản một lần), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong, bấm **Tôi đã chuyển khoản** (có thể bấm "+ Thêm ghi chú" trước nếu cần). Bạn nhận ngay thông báo "Đã gửi yêu cầu nâng cấp, đang chờ duyệt" ở biểu tượng **chuông**. Nếu cửa sổ hiện **MedTran đang tự kiểm tra tiền về**, MedTran tự đối chiếu giao dịch và kích hoạt khi tiền về đủ, thường sau vài chục giây; bạn có thể đóng cửa sổ trong lúc chờ. Nếu không tự kích hoạt được (chuyển thiếu tiền, sai nội dung), quản trị viên kiểm tra và kích hoạt, thường trong ngày. Khi xong, chuông tự mở thông báo **Nâng cấp thành công** kèm ngày hết hạn, Level mới áp dụng ngay. Chuyển thiếu thì chuyển bù phần còn lại với cùng nội dung, MedTran cộng dồn hai lần chuyển. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là **Gửi yêu cầu nâng cấp**, không cần chuyển tiền.
+Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại diện → **Nâng cấp & Lưu trữ**. Khi bạn dùng hết hạn mức trong ngày, cửa sổ này cũng tự mở. Gói cao hơn gói bạn đang dùng được chọn sẵn; nếu chọn lại đúng gói đang dùng, nút đổi thành **Gửi yêu cầu gia hạn**. Chọn gói và thời hạn (3 tháng, 6 tháng, 12 tháng; lần mua đầu tiên được chọn thêm **1 tháng dùng thử**, mỗi tài khoản một lần), rồi chuyển khoản theo mã QR và nội dung hiện bên phải. Chuyển xong **không cần bấm gì**: khi Ngân hàng tự động đang bật, cửa sổ hiện **MedTran tự kiểm tra tiền về mỗi 60 giây** và kích hoạt ngay khi tiền về đủ và đúng mã, thường trong một hai phút. Cứ để cửa sổ mở trong lúc chờ (tối đa 30 phút; hết thời gian thì bấm **Kiểm tra lại**). Đã chuyển mà chưa thấy kích hoạt, bấm **Báo quản trị viên duyệt** để quản trị viên kiểm tra và kích hoạt, thường trong ngày. Khi Ngân hàng tự động đang tắt, cửa sổ hiện nút **Tôi đã chuyển khoản** như trước (có thể bấm "+ Thêm ghi chú" trước nếu cần); bấm xong bạn nhận thông báo "Đã gửi yêu cầu nâng cấp, đang chờ duyệt" ở biểu tượng **chuông** và quản trị viên kích hoạt. Khi xong, chuông tự mở thông báo **Nâng cấp thành công** kèm ngày hết hạn, Level mới áp dụng ngay. Chuyển thiếu thì chuyển bù phần còn lại với cùng nội dung, MedTran cộng dồn hai lần chuyển. Khi MedTran đang chạy thử chưa nhận chuyển khoản, nút là **Gửi yêu cầu nâng cấp**, không cần chuyển tiền.
 
 ![Cửa sổ Nâng cấp tài khoản với các gói và mã QR minh hoạ](/huong-dan/anh/21-nang-cap.webp "Cửa sổ Nâng cấp. Mã QR và số tài khoản trong ảnh chỉ để minh hoạ; số thật hiện trong ứng dụng.")
 

@@ -38,6 +38,7 @@ import { deleteApiKeyReliably, getPendingKeyDeletes, retryPendingKeyDeletes, PEN
 /** v14: tài khoản bị xoá mềm (khoá đăng nhập) — thông báo khi đăng nhập */
 const DELETED_ACCOUNT_MSG = 'Tài khoản này đã bị quản trị viên xoá. Dữ liệu vẫn được giữ và quản trị viên có thể khôi phục. Nếu cần, bạn liên hệ qua trang Liên hệ.';
 const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then(m => ({ default: m.AdminPanelModal })));
+const PdfBookmarksPanel = React.lazy(() => import('./components/PdfBookmarks').then(m => ({ default: m.PdfBookmarksPanel })));
 const UpgradeModal = React.lazy(() => import('./components/UpgradeModal').then(m => ({ default: m.UpgradeModal })));
 // v11.18: tải lười — chỉ tải khi cần (giảm JavaScript ở màn đăng nhập / lần mở đầu)
 const LayoutTranslatePanel = React.lazy(() => import('./components/LayoutTranslatePanel').then(m => ({ default: m.LayoutTranslatePanel })));
@@ -167,6 +168,8 @@ import {
   Flag,
   Clock,
   PlusCircle,
+  Bookmark,
+  BookmarkCheck,
 } from 'lucide-react';
 import {
   canTranslatePages,
@@ -3388,6 +3391,22 @@ export default function App() {
 
 
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  // v19: Dấu trang PDF
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const [bookmarkPages, setBookmarkPages] = useState<number[]>([]);
+  /** Lấy bytes gốc của tệp PDF đang mở (tệp vừa chọn / bộ đệm / Google Drive / đường dẫn). */
+  const getOriginalPdfBytes = useCallback(async (): Promise<ArrayBuffer | null> => {
+    if (file) return file.arrayBuffer();
+    if (activeFileBufferRef.current && activeFileBufferRef.current.byteLength > 0) return activeFileBufferRef.current.slice(0);
+    const driveId = activeDriveFileRef.current?.id || activeFileDataRef.current?.driveFileId;
+    if (driveId) {
+      const buf = await downloadDriveFileAsArrayBuffer(driveId, { interactive: false });
+      activeFileBufferRef.current = buf;
+      return buf.slice(0);
+    }
+    if (fileUrl) { const res = await fetch(fileUrl); if (res.ok) return res.arrayBuffer(); }
+    return null;
+  }, [file, fileUrl]);
   const handleDownloadOriginalPdf = async () => {
     if (file) {
       saveAs(file, file.name);
@@ -6275,6 +6294,22 @@ export default function App() {
                         <Download className="w-3.5 h-3.5 text-emerald-600" />
                       )}
                       <span className="text-[10px] font-semibold hidden xl:inline">Tải PDF</span>
+                    </button>
+                    <div className="w-px h-3 bg-slate-200 mx-0.5" />
+                    {/* v19: Dấu trang PDF */}
+                    <button
+                      type="button"
+                      onClick={() => setShowBookmarks(v => !v)}
+                      aria-label="Dấu trang"
+                      aria-pressed={showBookmarks}
+                      className={cn(
+                        "p-1.5 rounded transition flex items-center gap-1 cursor-pointer",
+                        showBookmarks ? "bg-indigo-600 text-white shadow-md" : "hover:bg-white text-indigo-600"
+                      )}
+                      title={bookmarkPages.includes(currentPage) ? `Dấu trang (trang ${currentPage} đã được đánh dấu)` : "Dấu trang"}
+                    >
+                      {bookmarkPages.includes(currentPage) ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                      <span className="text-[10px] font-semibold hidden xl:inline">Dấu trang</span>
                     </button>
                     <div className="w-px h-3 bg-slate-200 mx-0.5" />
                     <button aria-label="Thu nhỏ PDF" 
@@ -9495,6 +9530,25 @@ export default function App() {
           onRefresh={fetchAllUsers}
           showToast={showToast}
         />
+        </React.Suspense>
+      )}
+
+      {pdfDoc && (fileId || currentFileName) && (
+        <React.Suspense fallback={null}>
+          <PdfBookmarksPanel
+            open={showBookmarks}
+            onClose={() => setShowBookmarks(false)}
+            pdfDoc={pdfDoc}
+            docKey={fileId || currentFileName}
+            fileName={currentFileName}
+            currentPage={currentPage}
+            numPages={numPages}
+            onGo={(p) => { if (p >= 1 && p <= numPages) setCurrentPage(p); }}
+            getPdfBytes={getOriginalPdfBytes}
+            onDownload={(bytes, name) => saveAs(new Blob([bytes], { type: 'application/pdf' }), name)}
+            showToast={showToast}
+            onCountChange={setBookmarkPages}
+          />
         </React.Suspense>
       )}
 
