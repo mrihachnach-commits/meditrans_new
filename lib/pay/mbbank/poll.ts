@@ -137,7 +137,8 @@ export const mbCutoff = (cfg: MbConfig, now: number) => Math.max(cfg.enabledAt |
  * Đối soát một loạt giao dịch MB (dùng chung cho máy chủ tự đọc và trạm ở nhà gửi về).
  * Chỉ giao dịch có mã MT…/MK… hoặc đúng số tiền một đơn đang chờ mới đi tiếp; còn lại chỉ đếm, không lưu.
  */
-export async function processMbTxs(db: any, cfg: MbConfig, orders: Array<{ amount: number }>, txs: RawMbTx[], now: number, res: PollResult) {
+/** v19.4: via = tên máy trạm đã gửi giao dịch về (hiện trong tin Telegram "Tiền về") */
+export async function processMbTxs(db: any, cfg: MbConfig, orders: Array<{ amount: number }>, txs: RawMbTx[], now: number, res: PollResult, via = "") {
   const cutoff = mbCutoff(cfg, now);
   const amounts = new Set(orders.map(o => o.amount).filter(a => a > 0));
   for (const t of txs) {
@@ -150,7 +151,7 @@ export async function processMbTxs(db: any, cfg: MbConfig, orders: Array<{ amoun
     res.candidates = (res.candidates || 0) + 1;
     const out = await processBankTx(db, "mbbank", { enabled: true, autoApprove: cfg.autoApprove, accountNumber: "" }, {
       txId: t.refNo, amount: t.creditAmount, content: t.description, transferType: "in", accountNumber: t.accountNumber,
-      gateway: "MB Bank", referenceCode: t.refNo, transactionDate: t.transactionDate,
+      gateway: via ? `MB Bank · trạm ${via}`.slice(0, 40) : "MB Bank", referenceCode: t.refNo, transactionDate: t.transactionDate,
     });
     if (out.outcome === "approved") res.approved = (res.approved || 0) + 1;
     else if (out.outcome !== "duplicate" && (["unmatched", "already", "underpaid", "error"] as Outcome[]).includes(out.outcome as Outcome)) res.unmatched = (res.unmatched || 0) + 1;
@@ -175,13 +176,13 @@ export async function recordMbError(db: any, reason: PollReason, e: { isAuth: bo
   await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: false, lastReason: reason, lastError: msg, lastErrorCode: code, errorStreak: streak }, { merge: true });
   if (e.isAuth) {
     await db.collection("payConfig").doc("mbbank").set({ authBlock: { at: new Date().toISOString(), code, message: msg } }, { merge: true });
-    await notify(db, "payment",
+    await notify(db, "station",
       `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(code)}): ${tgEsc(msg)}\n` +
       `Đã tạm dừng tự đọc giao dịch để tránh MB khoá tài khoản. Đơn vẫn duyệt tay như cũ.\n` +
       `Kiểm tra tên đăng nhập và mật khẩu MB ở Quản trị → Ngân hàng tự động (lưu lại tài khoản là tự bỏ tạm dừng), hoặc bấm <b>Thử lại</b>.`,
       [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
   } else if (streak === 3 || (streak > 3 && streak % 50 === 0)) {
-    await notify(db, "payment", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
+    await notify(db, "station", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
       [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
   }
   return streak;

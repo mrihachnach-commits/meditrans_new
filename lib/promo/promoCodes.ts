@@ -1,5 +1,5 @@
 /**
- * v16: Mã khuyến mại (Quản trị → Ra mắt & khuyến mãi → Mã khuyến mại).
+ * v16: Mã khuyến mại (Quản trị → Thông báo & khuyến mại → Mã khuyến mại).
  *
  *  promoCodes/{CODE}: { code, kind: "percent" | "grant", label, enabled, endsAt ("YYYY-MM-DD" | ""), maxUses (0 = không giới hạn), usedCount,
  *                       percent, pkgs[]                       ← kind "percent": giảm % giá gói khi nâng hạng / mua gói

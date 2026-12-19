@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
-import { decideUpgrade, decisionButtons, PKG_LABEL, periodLabel, type Pkg, type Period } from "../notify/events.js";
-import { notify, tgEsc, vnd, APP_URL } from "../notify/telegram.js";
+import { decideUpgrade, decisionButtons, upgradeMessageHtml, rememberRequestMessages, PKG_LABEL, periodLabel, type Pkg, type Period } from "../notify/events.js";
+import { notify, notifyEx, tgEsc, vnd, vnTime, APP_URL } from "../notify/telegram.js";
 
 /**
  * v18: phần đối soát DÙNG CHUNG cho mọi nguồn báo tiền về (SePay webhook, MB Bank đọc lịch sử giao dịch).
@@ -112,11 +112,23 @@ export async function processBankTx(db: any, provider: BankProvider, cfg: BankMo
       }
     }
 
+    // v19.4: báo "Tiền về" cho MỌI giao dịch tiền vào đã tới bước đối soát (kể cả không khớp đơn), ở bot "MeT Tiền về".
+    // Tiền về và kết quả duyệt cùng đi một bot (chưa tách bot) → gộp thành một tin, không báo trùng.
+    const { routeKey } = await import("../notify/bots.js");
+    const sameRoute = (await routeKey(db, "payment")) === (await routeKey(db, "decision"));
+    const via = rawInfo.gateway && rawInfo.gateway !== PROVIDER_LABEL[provider] ? rawInfo.gateway : PROVIDER_LABEL[provider];
+    const moneyLines = (extra = "") =>
+      `💰 <b>Tiền về ${vnd(t.amount)}</b>\n` +
+      `Nguồn: ${tgEsc(via)}${provider === "sepay" && rawInfo.gateway ? " (qua SePay)" : ""}\n` +
+      `Nội dung: <code>${tgEsc(rawInfo.content.slice(0, 120) || "(trống)")}</code>\n` +
+      `Lúc: ${tgEsc(rawInfo.transactionDate || vnTime())}` + extra;
+
     let summary = "";
     if (a.outcome === "approved") {
       try {
-        // decideUpgrade tự báo Telegram "Đã duyệt … Người xử lý: <nguồn> (tự động)"
-        const out = await decideUpgrade(db, a.requestId, "approve", "", { uid: provider, email: `${PROVIDER_LABEL[provider]} (tự động)` });
+        // decideUpgrade tự báo Telegram "Đã duyệt … Người xử lý: <nguồn> (tự động)"; cùng bot → kèm luôn dòng tiền về vào tin đó
+        const out = await decideUpgrade(db, a.requestId, "approve", "", { uid: provider, email: `${PROVIDER_LABEL[provider]} (tự động)` },
+          sameRoute ? { extraHtml: `💰 Tiền về ${vnd(t.amount)} · ${tgEsc(via)} · <code>${tgEsc(rawInfo.content.slice(0, 80))}</code>` } : {});
         summary = out.outcome;
       } catch (e: any) {
         // v13: kho key hỗ trợ hết key trống → tiền đã nhận, chờ quản trị thêm key rồi duyệt tay
@@ -126,14 +138,37 @@ export async function processBankTx(db: any, provider: BankProvider, cfg: BankMo
     }
     await evRef.update({ outcome: a.outcome, note: a.note || summary, requestId: a.requestId || "", email: a.email || "", processedAt: FieldValue.serverTimestamp() });
 
-    if (a.outcome !== "approved") {
-      const who = a.email ? `${tgEsc(a.email)} · ${tgEsc(PKG_LABEL[a.pkg as Pkg] || a.pkg || "")}, ${tgEsc(periodLabel(a.pkg, a.period))}\n` : "";
-      await notify(db, "payment",
-        `💰 <b>Tiền về ${vnd(t.amount)}</b> (${PROVIDER_LABEL[provider]}${rawInfo.gateway && rawInfo.gateway !== PROVIDER_LABEL[provider] ? ` · ${tgEsc(rawInfo.gateway)}` : ""})\n${who}` +
-        `Nội dung: <code>${tgEsc(rawInfo.content.slice(0, 120))}</code>\n` +
-        `Kết quả: <b>${tgEsc(OUTCOME_LABEL[a.outcome as Outcome])}</b>${a.note ? ` — ${tgEsc(a.note)}` : ""}`,
-        [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=upgrade` }], undefined,
-        a.requestId && ["paid_waiting", "underpaid", "disabled", "error"].includes(a.outcome) ? decisionButtons(a.requestId) : undefined);
+    const order = a.code ? `\nĐơn: <code>${tgEsc(a.code)}</code>${a.email ? ` · ${tgEsc(a.email)}` : ""}${a.pkg ? ` · ${tgEsc(PKG_LABEL[a.pkg as Pkg] || a.pkg)}, ${tgEsc(periodLabel(a.pkg, a.period))}` : ""}` : "";
+    const manual = !!a.requestId && ["paid_waiting", "underpaid", "disabled", "error"].includes(a.outcome);
+    const result =
+      a.outcome === "approved" ? `✅ Đã tự duyệt · ${tgEsc(summary)}`
+      : a.outcome === "paid_waiting" ? `⏳ Chờ duyệt tay: ${tgEsc(a.note || "đã nhận đủ tiền")}`
+      : a.outcome === "underpaid" ? `⏳ Chờ duyệt tay: thiếu tiền (${tgEsc(a.note)})`
+      : a.outcome === "disabled" ? `⏳ Chờ duyệt tay: tự duyệt đang tắt`
+      : a.outcome === "unmatched" ? `❓ Không khớp đơn nào${a.note ? ` (${tgEsc(a.note)})` : ""}`
+      : a.outcome === "already" ? `ℹ️ ${tgEsc(OUTCOME_LABEL.already)}${a.note ? ` (${tgEsc(a.note)})` : ""}`
+      : `⚠️ ${tgEsc(OUTCOME_LABEL[a.outcome as Outcome] || a.outcome)}${a.note ? `: ${tgEsc(a.note)}` : ""}`;
+    const moneyHtml = moneyLines(`${order}\nKết quả: <b>${result}</b>`);
+    const openAdmin = [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=upgrade` }];
+    if (a.outcome === "approved") {
+      if (!sameRoute) await notify(db, "payment", moneyHtml, openAdmin);
+    } else if (manual && sameRoute) {
+      // một tin có cả tiền về và nút Duyệt / Từ chối (như trước v19.4)
+      const sent = await notifyEx(db, "payment", moneyHtml, openAdmin, undefined, decisionButtons(a.requestId));
+      await rememberRequestMessages(db, a.requestId, sent);
+    } else {
+      await notify(db, "payment", moneyHtml, openAdmin);
+      if (manual) {
+        // bot "MeT Duyệt đơn": đơn cần duyệt tay, có nút Duyệt / Từ chối
+        const rs = await db.collection("upgradeRequests").doc(a.requestId).get().catch(() => null);
+        const r = rs?.data?.() || null;
+        if (r && (r.status === "pending" || r.status === "awaiting")) {
+          const sent = await notifyEx(db, r.pkg === "keysupport" ? "keyorder" : "upgrade",
+            `${upgradeMessageHtml(r)}\n\n💰 Đã nhận ${vnd(Number(r.paidAmount) || t.amount)} qua ${tgEsc(via)} · <b>${result}</b>`,
+            [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=${r.pkg === "keysupport" ? "keyorders" : "upgrade"}` }], undefined, decisionButtons(a.requestId));
+          await rememberRequestMessages(db, a.requestId, sent);
+        }
+      }
     }
     return { outcome: a.outcome, note: a.note || summary, requestId: a.requestId || "" };
   } catch (err) {

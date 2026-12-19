@@ -116,6 +116,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 
 [Nâng cấp và thanh toán]
 - Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
+- Chuyển khoản trên chính điện thoại đang mở MedTran: bấm **Lưu ảnh QR** dưới mã QR (iPhone: bảng chia sẻ → Lưu hình ảnh; Android, máy tính: ảnh tải về máy; ảnh có QR, số tiền và mã chuyển khoản), rồi trong ứng dụng ngân hàng chọn quét QR từ ảnh trong thư viện. Bảng chia sẻ không mở thì nhấn giữ ảnh QR → Lưu vào Ảnh.
 - Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
   mã QR và nội dung chuyển khoản hiển thị. Khi Quản trị bật Ngân hàng tự động: chuyển xong KHÔNG cần bấm gì, cửa sổ hiện "MedTran đang tự kiểm tra
   tiền về" (thường kích hoạt trong khoảng nửa phút; để cửa sổ mở, tối đa 30 phút, hết giờ bấm **Kiểm tra lại**); tiền về đủ và đúng mã là tự kích hoạt. Đã chuyển mà chưa kích hoạt

@@ -1,6 +1,6 @@
 /**
  * v11.21: cửa sổ thông báo trong ứng dụng.
- * Nội dung do Quản trị soạn trong "Quản trị → Ra mắt & thông báo" (appConfig/settings.announcements),
+ * Nội dung do Quản trị soạn trong "Quản trị → Thông báo & khuyến mại" (appConfig/settings.announcements),
  * cùng trạng thái chạy thử / khuyến mãi hiện tại. Đánh dấu "đã đọc" lưu trên máy (localStorage);
  * sửa nội dung một thông báo thì nó hiện lại như thông báo mới.
  * v16.1: "đã đọc" tính theo TỪNG tài khoản (tài khoản mới trên cùng máy vẫn thấy mọi thông báo chung là mới);

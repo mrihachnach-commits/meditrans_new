@@ -126,6 +126,7 @@ import {
   Type as FontIcon,
   LogIn,
   LogOut,
+  Shield,
   MessageCircleQuestion,
   MessageSquarePlus,
   Bell,
@@ -8191,9 +8192,10 @@ export default function App() {
                     <h4 className="text-sm font-semibold text-slate-900">Tài khoản</h4>
                   </div>
 
-                <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center overflow-hidden">
+                {/* v19.4: tên / Level co lại (truncate), nút không xuống dòng; điện thoại hẹp thì nút chỉ còn biểu tượng */}
+                <div className="flex items-center justify-between gap-3 p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-10 h-10 shrink-0 bg-indigo-100 rounded-xl flex items-center justify-center overflow-hidden">
                       {user ? (
                         user.photoURL ? (
                           <img 
@@ -8209,13 +8211,13 @@ export default function App() {
                         <UserIcon className="w-5 h-5 text-indigo-600" />
                       )}
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold text-slate-800">{user ? (user.displayName || user.email) : 'Khách'}</p>
-                      <p className="text-[10px] text-slate-500">{user ? `Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}` : 'Đăng nhập để lưu Key'}</p>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 truncate" title={user?.email || ''}>{user ? (user.displayName || user.email) : 'Khách'}</p>
+                      <p className="text-xs text-slate-500 truncate">{user ? `Level ${effectiveUserLevel} · ${levelName(effectiveUserLevel)}` : 'Đăng nhập để lưu Key'}</p>
                     </div>
                   </div>
                   {user ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                       {isStaff && (
                         <button 
                           onClick={() => {
@@ -8223,18 +8225,19 @@ export default function App() {
                             setShowAdminPanel(true);
                             fetchAllUsers();
                           }}
-                          className="px-3 py-1.5 bg-amber-100 text-amber-700 rounded-xl text-[10px] font-semibold hover:bg-amber-200 transition cursor-pointer"
+                          aria-label="Mở trang Quản trị" title="Quản trị"
+                          className="h-9 px-3 inline-flex items-center gap-1.5 whitespace-nowrap bg-amber-100 text-amber-800 rounded-xl text-xs font-semibold hover:bg-amber-200 transition cursor-pointer"
                         >
-                          Quản trị
+                          <Shield className="w-3.5 h-3.5" /><span>Quản trị</span>
                         </button>
                       )}
                       <button aria-label="Đăng xuất" 
                         onClick={handleLogout}
-                        className="px-3 py-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer shadow-sm"
+                        className="h-9 w-9 min-[400px]:w-auto min-[400px]:px-3 justify-center whitespace-nowrap text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/60 rounded-xl transition text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] cursor-pointer"
                         title="Đăng xuất"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Đăng xuất</span>
+                        <LogOut className="w-4 h-4 min-[400px]:w-3.5 min-[400px]:h-3.5" />
+                        <span className="hidden min-[400px]:inline">Đăng xuất</span>
                       </button>
                     </div>
                   ) : (

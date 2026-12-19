@@ -1,5 +1,5 @@
 /**
- * v16: Quản trị → Ra mắt & thông báo → Mã khuyến mại.
+ * v16: Quản trị → Thông báo & khuyến mại → Mã khuyến mại.
  *  - Mã giảm %: người dùng nhập ở cửa sổ Nâng cấp, giá giảm theo % trên các gói được chọn (không cộng dồn với khuyến mãi
  *    ra mắt: lấy mức giảm cao hơn). Lượt dùng tính khi đơn được duyệt.
  *  - Mã cấp quà: nhập là nhận ngay (Level trong N ngày, Lưu trữ N ngày, hoặc 1 key hỗ trợ từ Kho key cấp).

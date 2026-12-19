@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   XCircle,
   Ticket,
+  Download,
 } from 'lucide-react';
 import { UserProfile, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelExpiration } from '../types';
 import { levelName } from '../services/levels';
@@ -26,6 +27,30 @@ import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDa
 import { useAppSettings } from '../services/appSettingsSync';
 import { collection, query, where, getDocs, doc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+
+/** v19.4: ghép ảnh QR + số tiền + mã chuyển khoản thành một ảnh để lưu (ảnh từ cùng tên miền nên canvas không bị khoá). */
+async function composeQrImage(qr: Blob, lines: string[]): Promise<Blob> {
+  const url = URL.createObjectURL(qr);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+    const W = 720, pad = 40, qrW = W - pad * 2;
+    const qrH = Math.round(qrW * (img.naturalHeight / Math.max(1, img.naturalWidth)));
+    const H = pad + 56 + qrH + 24 + lines.length * 46 + pad;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); if (!g) throw new Error('canvas');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#4338ca'; g.font = '600 30px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; g.textAlign = 'center';
+    g.fillText('MedTran · Chuyển khoản', W / 2, pad + 34);
+    g.drawImage(img, pad, pad + 56, qrW, qrH);
+    let y = pad + 56 + qrH + 24 + 32;
+    lines.forEach((t, i) => {
+      g.fillStyle = i === 0 ? '#0f172a' : '#334155';
+      g.font = `${i === 0 ? '700 36px' : '500 26px'} system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      g.fillText(t, W / 2, y, W - pad * 2); y += 46;
+    });
+    return await new Promise<Blob>((ok, bad) => c.toBlob(b => b ? ok(b) : bad(new Error('blob')), 'image/png'));
+  } finally { URL.revokeObjectURL(url); }
+}
 
 interface UpgradeModalProps {
   userProfile: UserProfile | null;
@@ -217,6 +242,54 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   }, [codeKey, demo, hasBank]); // eslint-disable-line react-hooks/exhaustive-deps
   const memo = code;
   const qrUrl = code ? buildBankQrUrl(settings.bankTransfer, { amount, addInfo: code }) : '';
+
+  // v19.4: "Lưu ảnh QR" — tải sẵn ảnh (qua /api/site cùng tên miền) rồi ghép thêm số tiền + mã chuyển khoản.
+  // iPhone Safari chỉ mở bảng Chia sẻ ngay trong lúc bấm, nên ảnh phải có sẵn trước khi bấm.
+  const [qrFile, setQrFile] = useState<File | null>(null);
+  const [qrSaveMsg, setQrSaveMsg] = useState('');
+  React.useEffect(() => {
+    setQrFile(null); setQrSaveMsg('');
+    if (!code || !qrUrl) return;
+    let alive = true;
+    (async () => {
+      const get = async (u: string, init?: RequestInit) => {
+        const r = await fetch(u, init);
+        const b = await r.blob();
+        if (!r.ok || !/^image\//.test(b.type)) throw new Error('qr');
+        return b;
+      };
+      let blob: Blob | null = null;
+      try { blob = await get(`/api/site?qr=1&amount=${Math.round(amount)}&memo=${encodeURIComponent(code)}`); }
+      catch { try { blob = await get(qrUrl, { mode: 'cors' }); } catch { blob = null; } }
+      if (!alive || !blob) return;
+      const name = `MedTran-QR-${code}.png`;
+      let out: Blob = blob;
+      try { out = await composeQrImage(blob, [formatVnd(amount), `Nội dung: ${code}`, `${pkgInfo.title} · ${periodText}`]); } catch { /* giữ ảnh QR gốc */ }
+      if (alive) setQrFile(new File([out], name, { type: out.type || 'image/png' }));
+    })();
+    return () => { alive = false; };
+  }, [code, qrUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveQr = () => {
+    setQrSaveMsg('');
+    const f = qrFile;
+    const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    if (f && touch && typeof navigator.share === 'function' && navigator.canShare?.({ files: [f] })) {
+      navigator.share({ files: [f], title: 'Mã QR chuyển khoản MedTran' })
+        .then(() => setQrSaveMsg('Chọn “Lưu hình ảnh” để lưu vào Ảnh, rồi mở ứng dụng ngân hàng và quét ảnh từ thư viện.'))
+        .catch((e: any) => { if (e?.name !== 'AbortError') setQrSaveMsg('Chưa mở được bảng chia sẻ. Bạn nhấn giữ ảnh QR rồi chọn “Lưu vào Ảnh”.'); });
+      return;
+    }
+    if (f) {
+      const u = URL.createObjectURL(f);
+      const a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 30_000);
+      setQrSaveMsg(touch ? 'Ảnh đã tải về. Mở ứng dụng ngân hàng, chọn quét mã QR từ ảnh trong thư viện.' : 'Đã tải ảnh QR về máy.');
+      return;
+    }
+    // chưa tải được ảnh: mở ảnh ở thẻ mới để nhấn giữ / chuột phải lưu
+    window.open(`/api/site?qr=1&amount=${Math.round(amount)}&memo=${encodeURIComponent(code)}`, '_blank', 'noopener');
+    setQrSaveMsg('Ảnh QR mở ở thẻ mới: nhấn giữ ảnh (điện thoại) hoặc chuột phải (máy tính) để lưu.');
+  };
 
   // v19: Ngân hàng tự động — có mã chuyển khoản là màn này tự kiểm tra tiền về (tối đa 30 phút), khách không cần bấm
   // "Tôi đã chuyển khoản". Ngân hàng tự động đang tắt / MB tạm dừng → active=false: giữ nút "Tôi đã chuyển khoản" như cũ.
@@ -522,10 +595,10 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
               {/* v16: nhập mã khuyến mại (giảm % hoặc nhận quà) */}
               <div className="rounded-2xl border border-fuchsia-200 bg-fuchsia-50/60 p-3.5">
                 <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); void applyPromo(); }}>
-                  <label htmlFor="promo-code" className="inline-flex items-center gap-1.5 text-xs font-semibold text-fuchsia-900"><Ticket className="w-4 h-4 text-fuchsia-600" />Mã khuyến mại</label>
+                  <label htmlFor="promo-code" className="w-full sm:w-auto inline-flex items-center gap-1.5 text-xs font-semibold text-fuchsia-900"><Ticket className="w-4 h-4 text-fuchsia-600" />Mã khuyến mại</label>
                   <input id="promo-code" value={promoInput} onChange={e => setPromoInput(e.target.value.toUpperCase())} maxLength={24} autoComplete="off" autoCapitalize="characters" placeholder="Nhập mã"
-                    className="h-9 flex-1 min-w-[8rem] rounded-lg border border-fuchsia-200 bg-white px-3 text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30" />
-                  <button type="submit" disabled={promoBusy || !promoInput.trim()} className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-xs font-semibold">
+                    className="h-9 flex-1 min-w-0 rounded-lg border border-fuchsia-200 bg-white px-3 text-sm font-mono uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30" />
+                  <button type="submit" disabled={promoBusy || !promoInput.trim()} className="h-9 px-3.5 shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-50 text-white text-xs font-semibold">
                     {promoBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Áp dụng</button>
                 </form>
                 {promoMsg && <p className={`mt-2 text-xs ${promoMsg.ok ? 'text-fuchsia-900' : 'text-rose-700'}`} role="status">{promoMsg.text}</p>}
@@ -602,6 +675,16 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
                       )}
                     </div>
                     {qrUrl && <p className="mt-2 text-center text-[11px] text-slate-500">{settings.bankTransfer.accountNumber ? 'Quét mã bằng ứng dụng ngân hàng: số tiền và mã chuyển khoản đã điền sẵn' : 'Quét mã rồi nhập đúng số tiền và mã chuyển khoản bên dưới'}</p>}
+                    {qrUrl && (
+                      <div className="mt-2 flex flex-col items-center gap-1">
+                        <button type="button" onClick={saveQr}
+                          className="h-10 px-4 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-sm font-semibold transition-colors">
+                          <Download className="w-4 h-4" />Lưu ảnh QR
+                        </button>
+                        <span className="text-[11px] text-slate-500 text-center">Chuyển khoản trên chính điện thoại này: lưu ảnh rồi quét ảnh từ thư viện trong ứng dụng ngân hàng.</span>
+                        {qrSaveMsg && <span className="text-[11px] text-indigo-700 text-center" role="status">{qrSaveMsg}</span>}
+                      </div>
+                    )}
                     {!code && !codeErr && <p className="mt-2 text-center text-[11px] text-slate-500 inline-flex w-full items-center justify-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Đang tạo mã chuyển khoản…</p>}
                     {codeErr && <p className="mt-2 text-center text-[11px] text-rose-700" role="alert">{codeErr}</p>}
                     <div className="mt-3">

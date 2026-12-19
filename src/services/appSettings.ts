@@ -43,7 +43,7 @@ export interface BankTransferConfig {
   qrImageUrl: string;
 }
 
-/** v11.21: giai đoạn ra mắt — chạy thử (demo) và khuyến mãi; Quản trị bật/tắt trong mục "Ra mắt & thông báo" */
+/** v11.21: giai đoạn ra mắt — chạy thử (demo) và khuyến mãi; Quản trị bật/tắt trong mục "Thông báo & khuyến mại" */
 export interface DemoModeConfig {
   enabled: boolean;
   /** ngày kết thúc dạng YYYY-MM-DD (hết ngày theo giờ Việt Nam); trống = đến khi tắt */

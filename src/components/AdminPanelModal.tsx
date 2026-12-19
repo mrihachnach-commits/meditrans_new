@@ -121,7 +121,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'revenue', section: 'revenue', label: 'Báo cáo doanh thu', hint: 'Theo ngày, tháng, gói; giao dịch; xuất CSV', icon: LineChart, show: can('revenue') },
     { id: 'pricing', section: 'revenue', label: 'Gói & bảng giá', hint: 'Giá, giới hạn Level 1, dịch thử, tài khoản nhận tiền', icon: Sliders, show: can('settings') },
     { id: 'payments', section: 'revenue', label: 'Ngân hàng tự động', hint: 'MB Bank, SePay: tiền về là tự nâng cấp', icon: Landmark, show: isPrimaryAdmin },
-    { id: 'launch', section: 'revenue', label: 'Ra mắt & khuyến mãi', hint: 'Chạy thử, giảm giá, mã khuyến mại, thông báo', icon: Megaphone, show: can('settings') },
+    { id: 'launch', section: 'revenue', label: 'Thông báo & khuyến mại', hint: 'Chạy thử, giảm giá, mã khuyến mại, thông báo', icon: Megaphone, show: can('settings') },
     { id: 'site', section: 'content', label: 'Trang web', hint: 'Bài viết, trang, bình luận, tin nhắn', icon: Newspaper, show: can('site') },
     { id: 'seo', section: 'content', label: 'SEO', hint: 'Điểm SEO từng trang, cài đặt, công cụ', icon: Search, show: can('seo') },
     { id: 'reports', section: 'content', label: 'Báo lỗi trang', hint: 'Ảnh trang dịch lỗi người dùng gửi, xuất ZIP', icon: Flag, show: can('reports') },
@@ -172,18 +172,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       <div role="dialog" aria-modal="true" aria-labelledby="admin-title"
         className="bg-white w-full max-w-6xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[94dvh] sm:h-[90dvh] border border-slate-200">
         {/* Đầu */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Shield className="w-5 h-5 text-amber-600 shrink-0" />
-            <h2 id="admin-title" className="font-semibold text-slate-900 text-base">Quản trị</h2>
-            <span className="text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : `Quản trị · Level 5${staffPerms?.roleName ? ` · nhóm ${staffPerms.roleName}` : ''}`}</span>
+            <h2 id="admin-title" className="font-semibold text-slate-900 text-base whitespace-nowrap">Quản trị</h2>
+            {/* v19.4: điện thoại chỉ một dòng — ẩn dòng phụ (vai trò đã có ở Cài đặt → Tài khoản) */}
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : `Quản trị · Level 5${staffPerms?.roleName ? ` · nhóm ${staffPerms.roleName}` : ''}`}</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
           {/* v19.3: mở trang Tổng quan kinh doanh (thẻ mới, máy chủ vẫn kiểm tra quyền) */}
           {can('revenue') && can('stats') && can('users') && (
-            <a href="/app/tong-quan" target="_blank" rel="noopener"
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              <LayoutDashboard className="w-4 h-4 text-indigo-600" /><span className="hidden sm:inline">Tổng quan kinh doanh</span><span className="sm:hidden">Tổng quan</span>
+            <a href="/app/tong-quan" target="_blank" rel="noopener" aria-label="Tổng quan kinh doanh" title="Tổng quan kinh doanh"
+              className="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <LayoutDashboard className="w-4 h-4 text-indigo-600" /><span className="hidden sm:inline">Tổng quan kinh doanh</span>
             </a>
           )}
           <button onClick={onClose} aria-label="Đóng"
@@ -239,12 +240,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </nav>
 
           {/* Nội dung */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 bg-white">
+          <div className="flex-1 min-w-0 overflow-y-auto p-3 sm:p-6 bg-white">
             {subList.length > 1 && (
-              <div className="mb-5 flex overflow-x-auto bg-slate-100 rounded-xl p-1 w-fit max-w-full" role="tablist" aria-label={groups.find(g => g.id === current)?.label}>
+              <div className="mb-4 sm:mb-5 flex overflow-x-auto no-scrollbar bg-slate-100 rounded-xl p-1 w-full sm:w-fit max-w-full" role="tablist" aria-label={groups.find(g => g.id === current)?.label}>
                 {subList.map(t => (
                   <button key={t.id} type="button" role="tab" aria-selected={sub === t.id} onClick={() => setSub(t.id)}
-                    className={`px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+                    className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
                       sub === t.id ? (t.id === 'danger' ? 'bg-white text-rose-700 shadow-sm' : 'bg-white text-slate-900 shadow-sm') : (t.id === 'danger' ? 'text-rose-600 hover:text-rose-800' : 'text-slate-600 hover:text-slate-900')}`}>
                     {t.label}{!!t.badge && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">{t.badge}</span>}
                   </button>

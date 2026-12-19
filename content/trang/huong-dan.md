@@ -253,6 +253,8 @@ Khi hết hạn mức Level 1 hoặc cần dịch nhiều, bấm ảnh đại di
 
 ![Cửa sổ Nâng cấp tài khoản với các gói và mã QR minh hoạ](/huong-dan/anh/21-nang-cap.webp "Cửa sổ Nâng cấp. Mã QR và số tài khoản trong ảnh chỉ để minh hoạ; số thật hiện trong ứng dụng.")
 
+**Chuyển khoản ngay trên điện thoại đang dùng MedTran?** Bấm **Lưu ảnh QR** dưới mã QR. Trên iPhone, bảng chia sẻ mở ra: chọn **Lưu hình ảnh**; trên Android hoặc máy tính, ảnh được tải về máy. Ảnh có sẵn mã QR, số tiền và mã chuyển khoản. Mở ứng dụng ngân hàng, chọn quét mã QR, rồi chọn ảnh vừa lưu trong thư viện. Nếu bảng chia sẻ không mở, nhấn giữ ảnh QR rồi chọn **Lưu vào Ảnh**.
+
 Sau khi lên Level 2, ô trong **Quản lý API Keys** đổi thành "không giới hạn lượt dịch mỗi ngày".
 
 ### Mã khuyến mại

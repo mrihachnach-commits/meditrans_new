@@ -99,7 +99,10 @@ export const RevenueManager: React.FC<Props> = ({ showToast, getIdToken }) => {
     try {
       const token = await getIdToken();
       const r = await fetch(`/api/admin/revenue?from=${range.from}&to=${range.to}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-      setData(await readApiJson(r));
+      const j: any = await readApiJson(r);
+      // v19.4: phản hồi thiếu mục (máy chủ cũ, lỗi giữa chừng) → báo lỗi thay vì làm sập cả trang Quản trị
+      if (!j?.totals || !j?.prev || !j?.accounts || !Array.isArray(j?.transactions)) throw new Error('Báo cáo doanh thu chưa đầy đủ, bạn bấm Làm mới.');
+      setData({ ...j, byDay: j.byDay || [], byPkg: j.byPkg || [], byMonth: j.byMonth || [], payIssues: j.payIssues || [] });
     } catch (e: any) { showToast(e?.message || 'Không tải được báo cáo doanh thu.', 'error'); }
     finally { setLoading(false); }
   }, [getIdToken, showToast, range.from, range.to]);

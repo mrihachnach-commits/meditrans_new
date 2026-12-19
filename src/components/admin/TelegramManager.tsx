@@ -5,18 +5,21 @@
  */
 import React from 'react';
 import { Send, Loader2, CheckCircle2, AlertTriangle, Link2, Unlink, BellRing } from 'lucide-react';
+import { TelegramBots, type BotStatus } from './TelegramBots';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 type Status = {
   tokenSet: boolean; bot: { username: string; name: string } | null; connected: boolean; chatTitle: string; chatHint: string;
   events: Record<string, boolean>; connectedAt: string | null; cronSet: boolean; webhook?: boolean;
+  secretOk?: boolean; bots?: BotStatus[];
 };
 const EVENTS: Array<[string, string, string]> = [
   ['signup', 'Tài khoản mới', 'Ai vừa đăng nhập lần đầu'],
   ['upgrade', 'Yêu cầu nâng hạng', 'Người dùng báo đã chuyển khoản gói Level, Lưu trữ'],
   ['keyorder', 'Đơn Hỗ trợ lấy key', 'Đơn mua gói Hỗ trợ lấy key (mã MK…)'],
   ['trial', 'Xin thêm trang dịch thử', 'Đơn mới và kết quả duyệt / từ chối'],
-  ['payment', 'Tiền về (MB Bank, SePay)', 'Tiền vào chưa tự duyệt được: thiếu tiền, sai mã, kho key hết…'],
+  ['payment', 'Tiền về (MB Bank, SePay)', 'Mọi khoản tiền vào có mã đơn hoặc đúng số tiền một đơn: số tiền, nội dung, nguồn, kết quả khớp đơn'],
+  ['station', 'Trạm MB ở nhà, lỗi đọc MB', 'Trạm mất kết nối, kết nối lại, trạm dự phòng nhận việc, MB từ chối đăng nhập'],
   ['decision', 'Kết quả duyệt / từ chối', 'Đơn nâng hạng, Hỗ trợ lấy key được duyệt hoặc từ chối (kể cả ngân hàng tự duyệt)'],
   ['keystock', 'Kho key cấp sắp hết', 'Còn 2 key trống trở xuống, hoặc đã hết'],
   ['keyrevoke', 'Thu hồi key hỗ trợ', 'Quản trị thu hồi key đã cấp'],
@@ -46,12 +49,13 @@ export const TelegramManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   React.useEffect(() => { call('GET').then(setSt).catch(e => showToast(e.message, 'error')); }, [call, showToast]);
 
   const run = async (op: string, extra: any = {}, okMsg?: string) => {
-    setBusy(op);
+    setBusy(op === 'bot' ? `bot:${extra.bot}:${extra.act}` : op);
     try {
       const j = await call('POST', { op, ...extra });
       if (j && 'tokenSet' in j) setSt(j);
       if (okMsg) showToast(okMsg, 'success');
-    } catch (e: any) { showToast(e.message, 'error'); }
+      return true;
+    } catch (e: any) { showToast(e.message, 'error'); return false; }
     finally { setBusy(null); }
   };
 
@@ -73,11 +77,11 @@ export const TelegramManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <ol>
-          {step(1, st.tokenSet, 'Tạo bot và đặt mã bot trên Vercel', st.tokenSet
+          {step(1, st.tokenSet, 'Bot chính: tạo bot và đặt mã bot trên Vercel', st.tokenSet
             ? <>Máy chủ đã có mã bot{st.bot?.username ? <> của <b>@{st.bot.username}</b></> : ''}.</>
             : <>Trong Telegram, mở <b>@BotFather</b> → gõ <code>/newbot</code> → đặt tên và tên đăng nhập (kết thúc bằng <code>bot</code>). BotFather gửi một mã dạng <code>123456789:AA…</code>. Vào Vercel → Project → Settings → Environment Variables, thêm <code>TELEGRAM_BOT_TOKEN</code> = mã đó, rồi <b>Redeploy</b>. Không dán mã vào đây hay gửi cho ai.</>)}
           {step(2, st.connected, 'Nhắn cho bot rồi bấm Kết nối', st.connected
-            ? <>Đang gửi tới <b>{st.chatTitle || 'Telegram'}</b> <span className="text-slate-400">({st.chatHint})</span>. {st.webhook
+            ? <>Đang gửi tới <b>{st.chatTitle || 'Telegram'}</b> {st.chatHint ? <span className="text-slate-400">({st.chatHint})</span> : null}. {st.webhook
                 ? <span className="text-emerald-700">Duyệt / từ chối nâng hạng bấm được ngay trên Telegram.</span>
                 : <span className="text-amber-700">Bấm <b>Kết nối lại</b> để bật nút Duyệt / Từ chối ngay trên Telegram.</span>}</>
             : <>Mở bot{st.bot?.username ? <> <a className="text-indigo-700 underline" href={`https://t.me/${st.bot.username}`} target="_blank" rel="noopener noreferrer">@{st.bot.username}</a></> : ''} trong Telegram, bấm <b>Start</b>, rồi bấm nút bên dưới. MedTran gửi một tin xác nhận.</>)}
@@ -101,6 +105,8 @@ export const TelegramManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
         </div>
         {!st.tokenSet && <p className="mt-3 inline-flex items-start gap-1.5 text-xs text-amber-700"><AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />Chưa có mã bot trên máy chủ nên chưa kết nối được.</p>}
       </section>
+
+      {!!st.bots?.length && <TelegramBots bots={st.bots} secretOk={!!st.secretOk} busy={busy} run={run} />}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <h4 className="text-sm font-semibold text-slate-900 inline-flex items-center gap-2"><BellRing className="w-4 h-4 text-slate-400" />Báo những việc nào</h4>

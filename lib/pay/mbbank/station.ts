@@ -253,8 +253,8 @@ async function contact(db: any, key: string, b: any, report?: { ok: boolean; net
 }
 
 async function announce(db: any, c: Contact) {
-  if (c.reconnect) await notify(db, "payment", `✅ <b>Trạm MB ở nhà đã kết nối lại</b> (${tgEsc(label(c.me))}). Đơn chuyển khoản lại được tự duyệt.`).catch(() => {});
-  else if (c.takeover && c.takeover.why) await notify(db, "payment",
+  if (c.reconnect) await notify(db, "station", `✅ <b>Trạm MB ở nhà đã kết nối lại</b> (${tgEsc(label(c.me))}). Đơn chuyển khoản lại được tự duyệt.`).catch(() => {});
+  else if (c.takeover && c.takeover.why) await notify(db, "station",
     `🔁 <b>Trạm dự phòng nhận việc</b>: ${tgEsc(label(c.me))} thay ${tgEsc(c.takeover.fromName)} đọc MB` +
     (c.takeover.why === "errors" ? ` (${tgEsc(c.takeover.fromName)} đọc MB lỗi liền nhiều lần).` : ` (${tgEsc(c.takeover.fromName)} im lặng quá ${Math.round(STATION_LEASE_MS / 60_000)} phút).`)).catch(() => {});
 }
@@ -268,7 +268,7 @@ export async function noteStationOffline(db: any, st: StationDoc | null) {
   const v = new Date(last + 7 * 3600_000).toISOString(); // giờ Việt Nam
   const when = last ? `${v.slice(11, 16)} ngày ${v.slice(8, 10)}/${v.slice(5, 7)}` : "";
   const many = stationCount(st) > 1;
-  await notify(db, "payment",
+  await notify(db, "station",
     `⚠️ <b>Trạm MB ở nhà mất kết nối</b>${many ? " (tất cả máy trạm)" : ""}${when ? ` (báo lần cuối lúc ${when})` : " (chưa kết nối lần nào)"}.\n` +
     `Đơn chuyển khoản tạm thời duyệt tay như cũ. Kiểm tra máy ở nhà còn bật, còn mạng, chưa ngủ.`,
     [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
@@ -337,7 +337,8 @@ export async function stationReport(db: any, req: any, res: any) {
   }
 
   // xác thực trước khi đối soát (không xử lý giao dịch của mã lạ)
-  const pre = findId(await loadStation(db), key);
+  const stNow = await loadStation(db);
+  const pre = findId(stNow, key);
   if (!pre) return res.status(401).json({ ok: false, error: "Mã trạm không đúng hoặc đã bị thu hồi." });
   const raw: any[] = Array.isArray(b.txs) ? b.txs.slice(0, 100) : [];
   const txs: RawMbTx[] = raw.map(t => ({
@@ -346,7 +347,7 @@ export async function stationReport(db: any, req: any, res: any) {
   }));
   const orders = await openOrders(db);
   const r: PollResult = { ran: true, credits: 0, candidates: 0, approved: 0, unmatched: 0, others: 0, at: new Date().toISOString() };
-  await processMbTxs(db, cfg, orders, txs, now, r);
+  await processMbTxs(db, cfg, orders, txs, now, r, label(stNow?.stations[pre], pre)); // v19.4: tên máy trạm vào tin "Tiền về"
   // giao dịch trạm đã bỏ qua tại chỗ (không có mã, không đúng số tiền đơn nào): chỉ đếm, trạm không gửi nội dung
   const skipped = Math.max(0, Math.min(10_000, Math.round(Number(b.others) || 0)));
   r.credits = (r.credits || 0) + skipped; r.others = (r.others || 0) + skipped;

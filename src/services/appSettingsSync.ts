@@ -29,7 +29,7 @@ export function subscribeAppSettings(onUpdate?: (cfg: AppSettingsConfig) => void
 }
 
 export async function saveAppSettings(cfg: AppSettingsConfig, updatedBy?: string, opts: { keepBank?: boolean } = {}): Promise<AppSettingsConfig> {
-  // v11.21: giữ phần "Ra mắt & thông báo" mới nhất (đồng bộ trực tiếp) để hai màn hình quản trị không ghi đè lẫn nhau
+  // v11.21: giữ phần "Thông báo & khuyến mại" mới nhất (đồng bộ trực tiếp) để hai màn hình quản trị không ghi đè lẫn nhau
   const live = getAppSettings();
   const normalized = normalizeAppSettings({
     ...cfg,

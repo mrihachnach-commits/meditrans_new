@@ -2,7 +2,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { verifyUserToken, requireAdminDb, isPrimaryAdminToken, checkStaff, sendApiError } from "../../api/_utils.js";
 import { normalizeAppSettings, isDemoActive } from "../../src/services/appSettings.js";
 import {
-  notify, sendTo, findLatestChat, botInfo, loadNotifyConfig, clearNotifyCache, normalizeNotify, telegramTokenSet,
+  notify, notifyEx, sendTo, findLatestChat, botInfo, loadNotifyConfig, clearNotifyCache, normalizeNotify, telegramTokenSet, type SentRef,
   tgEsc, vnTime, vnd, APP_URL, DEFAULT_EVENTS, type NotifyEvent,
   webhookSecret, setWebhook, deleteWebhook, answerCallback, editMessage, type TgCallbackButton,
 } from "./telegram.js";
@@ -91,6 +91,29 @@ function upgradeMessageHtml(r: any, updated = false, pendingTotal?: number) {
 }
 export const decisionButtons = (id: string): TgCallbackButton[] => [{ text: "✅ Duyệt", data: `ap:${id}` }, { text: "❌ Từ chối", data: `rj:${id}` }];
 const REJECT_PRESETS = ["Chưa thấy tiền về", "Sai nội dung chuyển khoản", "Không đủ điều kiện nâng cấp"];
+export { upgradeMessageHtml };
+
+/** v19.4: nhớ các tin Telegram có nút Duyệt của một đơn (mọi bot, mọi người nhận) để sửa tin khi đơn đã xử lý */
+export async function rememberRequestMessages(db: any, id: string, refs: SentRef[]) {
+  const ok = refs.filter(r => r && r.m > 0).map(r => ({ b: String(r.b), c: String(r.c), m: Number(r.m) }));
+  if (!ok.length) return;
+  await db.collection("upgradeRequests").doc(id).set({ tgMsgs: FieldValue.arrayUnion(...ok) }, { merge: true }).catch(() => {});
+}
+/** v19.4: đơn đã duyệt / từ chối → sửa mọi tin còn nút Duyệt của đơn đó ở các người nhận khác (bỏ nút, ghi kết quả) */
+async function syncRequestMessages(db: any, id: string, html: string, skipKey = "") {
+  try {
+    const s = await db.collection("upgradeRequests").doc(id).get();
+    const refs: any[] = Array.isArray(s.data()?.tgMsgs) ? s.data().tgMsgs.slice(-30) : [];
+    if (!refs.length) return;
+    const { tokenOf } = await import("./bots.js");
+    for (const r of refs) {
+      if (!r?.m || `${r.b}:${r.c}` === skipKey) continue;
+      const tok = await tokenOf(db, String(r.b));
+      if (tok === null) continue;
+      await editMessage(String(r.c), Number(r.m), html, [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=upgrade` }], [], tok);
+    }
+  } catch (e: any) { console.warn("[tg sync]", e?.message || e); }
+}
 
 /* ------------------------------ Thông báo riêng cho tài khoản ------------------------------ */
 /** users/{uid}/notifications — hiện ở chuông thông báo của chính người đó (chỉ máy chủ tạo; người dùng chỉ đánh dấu đã đọc) */
@@ -281,7 +304,8 @@ export async function upgradeRequestHandler(req: any, res: any) {
       }));
     } catch (e: any) { console.warn("[upgrade] notice:", e?.message || e); }
     const pendingTotal = (await col.where("status", "==", "pending").get().catch(() => null))?.size;
-    await notify(db, pkg === "keysupport" ? "keyorder" : "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
+    const sent = await notifyEx(db, pkg === "keysupport" ? "keyorder" : "upgrade", upgradeMessageHtml({ ...data, createdAtMs: now }, wasPending, pendingTotal), adminButton(pkg === "keysupport" ? "keyorders" : "upgrade"), undefined, decisionButtons(id));
+    await rememberRequestMessages(db, id, sent);
     return res.status(200).json({ ok: true, id, amount, mode });
   } catch (err: any) { return sendApiError(res, err); }
 }
@@ -308,7 +332,7 @@ async function closeSiblingIntents(db: any, r: any, approvedId: string, byEmail:
 
 /** Duyệt / từ chối một yêu cầu (dùng chung cho trang Quản trị và nút trên Telegram). Ném { status, error } khi không hợp lệ. */
 export async function decideUpgrade(db: any, id: string, decision: "approve" | "reject", reason: string,
-  actor: { uid: string; email: string }, opts: { skipChatId?: string } = {}) {
+  actor: { uid: string; email: string }, opts: { skipKey?: string; extraHtml?: string } = {}) {
   const reqRef = db.collection("upgradeRequests").doc(id);
   const byEmail = actor.email;
   const result = await db.runTransaction(async (tx: any) => {
@@ -385,14 +409,17 @@ export async function decideUpgrade(db: any, id: string, decision: "approve" | "
     if (e?.code === "nokey") await notifySupportStock(db); // v14: báo kho key cấp đã hết
     throw e;
   });
-  if (decision === "approve" && result.r.pkg === "keysupport") await notifySupportStock(db);
   // v16: duyệt xong (ở trang Quản trị, Telegram hay SePay) → đóng các đơn "chưa báo chuyển khoản" khác của cùng tài khoản, cùng loại gói,
   // để trang Yêu cầu không còn đơn treo nút Duyệt cho việc đã xử lý
   if (decision === "approve") await closeSiblingIntents(db, result.r, id, byEmail);
   await notify(db, "decision",
     `${decision === "approve" ? "✅" : "❌"} <b>${decision === "approve" ? "Đã duyệt" : "Đã từ chối"}</b> yêu cầu của ${tgEsc(result.r.email)}\n` +
     `${tgEsc(PKG_LABEL[result.r.pkg as Pkg] || result.r.pkg)}, ${tgEsc(periodLabel(result.r.pkg, result.r.period))} · ${vnd(result.r.amount)}\n` +
-    `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}`, [], opts.skipChatId);
+    `${tgEsc(decision === "approve" ? result.outcome : `Lý do: ${reason}`)}\nNgười xử lý: ${tgEsc(byEmail)}` + (opts.extraHtml ? `\n${opts.extraHtml}` : ""), [], opts.skipKey);
+  // v19.4: các tin còn nút Duyệt của đơn này (ở mọi người nhận) → ghi kết quả, bỏ nút
+  await syncRequestMessages(db, id, `${upgradeMessageHtml(result.r)}\n\n${decision === "approve" ? `✅ <b>Đã duyệt</b> · ${tgEsc(result.outcome)}` : `❌ <b>Đã từ chối</b> · ${tgEsc(reason)}`}\n${tgEsc(byEmail)} · ${vnTime()}`, opts.skipKey);
+  // v19.4: báo kho key sau tin "Đã duyệt" (trước đây "Kho key cấp đã hết" tới trước tin duyệt chính đơn vừa lấy key cuối)
+  if (decision === "approve" && result.r.pkg === "keysupport") await notifySupportStock(db);
   return result;
 }
 
@@ -472,6 +499,7 @@ export async function notifyAdminHandler(req: any, res: any) {
         tokenSet: telegramTokenSet(), bot, connected: !!cfg.chatId, chatTitle: cfg.chatTitle,
         chatHint: cfg.chatId ? `…${cfg.chatId.slice(-4)}` : "", events: cfg.events, connectedAt: cfg.connectedAt || null, webhook: cfg.webhook,
         cronSet: !!process.env.CRON_SECRET,
+        ...(await (await import("./bots.js")).botsStatus(db).catch(() => ({ secretOk: false, bots: [] }))),
       };
     };
     if (req.method === "GET") return res.status(200).json(await status());
@@ -479,6 +507,34 @@ export async function notifyAdminHandler(req: any, res: any) {
     const op = String(req.body?.op || "");
 
     req.auditSummary = op === "connect" ? "Kết nối Telegram" : op === "disconnect" ? "Ngắt kết nối Telegram" : op === "test" ? "Gửi tin thử Telegram" : op === "events" ? `Đổi loại thông báo Telegram: ${Object.entries(req.body?.events || {}).map(([k, v]) => `${k}=${v ? "bật" : "tắt"}`).join(", ")}` : "";
+    // v19.4: 4 bot riêng (MeT Tiền về, Duyệt đơn, Hệ thống, Chuyên môn)
+    if (op === "bot") {
+      const B = await import("./bots.js");
+      const bot = String(req.body?.bot || ""), act = String(req.body?.act || ""), chatId = String(req.body?.chatId || "");
+      if (!B.isBotId(bot)) return res.status(400).json({ error: "Bot không hợp lệ." });
+      const nm = B.BOT_META[bot].name, by = String(decoded.email || "");
+      const LABEL: Record<string, string> = { save: "lưu mã bot", clear: "xoá mã bot", accept: "chấp nhận người nhận", dismiss: "bỏ qua yêu cầu nhận tin", remove: "bỏ người nhận",
+        approve: req.body?.approve ? "cho quyền bấm nút" : "bỏ quyền bấm nút", test: "gửi tin thử", webhook: "bật lại webhook", code: "đổi mã liên kết", brand: "đặt tên hiển thị" };
+      if (!LABEL[act]) return res.status(400).json({ error: "Thao tác không hợp lệ." });
+      req.auditSummary = `Telegram ${nm}: ${LABEL[act]}${chatId ? ` (…${chatId.slice(-4)})` : ""}`;
+      try {
+        let extra: any = {};
+        if (act === "save") extra = await B.saveBotToken(db, bot, String(req.body?.token || ""), by);
+        else if (act === "clear") await B.clearBotToken(db, bot);
+        else if (act === "accept") await B.acceptRecipient(db, bot, chatId, req.body?.approve === true, by);
+        else if (act === "dismiss") await B.dismissPending(db, bot, chatId);
+        else if (act === "remove") await B.removeRecipient(db, bot, chatId);
+        else if (act === "approve") await B.setRecipientApprove(db, bot, chatId, req.body?.approve === true);
+        else if (act === "test") extra = await B.testBot(db, bot);
+        else if (act === "webhook") await B.resetBotWebhook(db, bot);
+        else if (act === "code") await B.newBotCode(db, bot);
+        else if (act === "brand") await B.brandBot(db, bot);
+        return res.status(200).json({ ...(await status()), result: extra });
+      } catch (e: any) {
+        if (e?.status) return res.status(e.status).json({ error: e.error });
+        throw e;
+      }
+    }
     if (op === "events") {
       const ev = req.body?.events || {};
       const events: Record<string, boolean> = {};
@@ -584,22 +640,48 @@ export async function dailySummaryHandler(req: any, res: any) {
 }
 
 /* ------------------------------ Webhook Telegram: duyệt bằng nút bấm ------------------------------ */
+/**
+ * v19.4: một địa chỉ cho mọi bot. Không có ?bot= → bot chính (TELEGRAM_BOT_TOKEN, như trước).
+ * ?bot=money|approve|system|pro → bot riêng: kiểm tra chuỗi bí mật riêng của bot đó; nút bấm chỉ người nhận có quyền bấm mới dùng được.
+ */
 export async function telegramWebhookHandler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  if (!telegramTokenSet() || String(req.headers?.["x-telegram-bot-api-secret-token"] || "") !== webhookSecret()) return res.status(401).json({ error: "Unauthorized" });
+  const botParam = String(req.query?.bot || "");
+  const B = botParam ? await import("./bots.js") : null;
+  if (B && !B.isBotId(botParam)) return res.status(401).json({ error: "Unauthorized" });
+  let bot: any = null;
+  let db: any;
+  try { db = requireAdminDb(); } catch { return res.status(500).json({ error: "Server" }); }
+  if (B) {
+    bot = (await B.loadBots(db).catch(() => null))?.[botParam as "money"];
+    if (!bot?.token || !B.sameSecretHeader(String(req.headers?.["x-telegram-bot-api-secret-token"] || ""), B.botWebhookSecret(botParam as any, bot.token))) return res.status(401).json({ error: "Unauthorized" });
+  } else if (!telegramTokenSet() || String(req.headers?.["x-telegram-bot-api-secret-token"] || "") !== webhookSecret()) return res.status(401).json({ error: "Unauthorized" });
+  const tok: string = bot?.token || "";          // "" = bot chính
+  const key = bot ? botParam : "main";           // nhãn bot trong tgMsgs / skipKey
   const u = req.body || {};
   try {
-    const db = requireAdminDb();
     const ref = db.collection("notifyConfig").doc("main");
-    // Tin nhắn thường: ghi nhận cuộc trò chuyện (để "Kết nối lại" khi webhook đang bật)
+    const cfg = await loadNotifyConfig(db);
     const m = u.message;
     if (m?.chat?.id !== undefined) {
+      const cid = String(m.chat.id), fid = String(m.from?.id ?? "");
+      const isTram = /^\/(tram|trạm)(@\w+)?\b/i.test(String(m.text || "").trim());
+      if (bot) {
+        // bot riêng: người lạ nhắn /start → chờ quản trị chấp nhận; /tram chỉ ở bot Hệ thống, cho người nhận đã được chấp nhận
+        if (isTram && botParam === "system" && B!.botRecipient(bot, cid)) {
+          const { loadStation, stationSummaryHtml, stationTelegramButtons } = await import("../pay/mbbank/station.js");
+          const { loadMbConfig } = await import("../pay/mbbank/poll.js");
+          const [st, mc] = await Promise.all([loadStation(db), loadMbConfig(db)]);
+          const can = B!.botAllows(bot, cid, fid, String(m.chat.type || ""));
+          await sendTo(cid, stationSummaryHtml(st, mc.mode, mc.enabled), [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }], can ? stationTelegramButtons(st) : [], tok).catch(() => {});
+        } else await B!.onBotMessage(db, botParam as any, m, bot);
+        return res.status(200).json({ ok: true });
+      }
+      // bot chính: ghi nhận cuộc trò chuyện (để "Kết nối lại" khi webhook đang bật)
       const title = m.chat.title || [m.chat.first_name, m.chat.last_name].filter(Boolean).join(" ") || m.chat.username || "Telegram";
-      await ref.set({ lastSeen: { id: String(m.chat.id), title: String(title).slice(0, 120), type: String(m.chat.type || ""), fromId: m.from?.id !== undefined ? String(m.from.id) : "", at: Date.now() } }, { merge: true });
+      await ref.set({ lastSeen: { id: cid, title: String(title).slice(0, 120), type: String(m.chat.type || ""), fromId: fid, at: Date.now() } }, { merge: true });
       // v19.3: lệnh /tram — xem trạng thái các máy trạm MB ở nhà (chỉ trả lời đúng cuộc trò chuyện đã kết nối, người có quyền duyệt)
-      if (/^\/(tram|trạm)(@\w+)?\b/i.test(String(m.text || "").trim())) {
-        const cfg = await loadNotifyConfig(db);
-        const cid = String(m.chat.id), fid = String(m.from?.id ?? "");
+      if (isTram) {
         const ok = !!cfg.chatId && cid === cfg.chatId && (cfg.approverIds.includes(fid) || (m.chat.type === "private" && cid === fid));
         if (ok) {
           const { loadStation, stationSummaryHtml, stationTelegramButtons } = await import("../pay/mbbank/station.js");
@@ -612,17 +694,26 @@ export async function telegramWebhookHandler(req: any, res: any) {
     }
     const cq = u.callback_query;
     if (!cq?.id) return res.status(200).json({ ok: true });
-    const cfg = await loadNotifyConfig(db);
     const chatId = String(cq.message?.chat?.id ?? "");
     const fromId = String(cq.from?.id ?? "");
     const msgId = Number(cq.message?.message_id || 0);
-    if (!cfg.chatId || chatId !== cfg.chatId) { await answerCallback(cq.id, "Cuộc trò chuyện này không còn kết nối với MedTran.", true); return res.status(200).json({ ok: true }); }
-    const allowed = cfg.approverIds.includes(fromId) || (cq.message?.chat?.type === "private" && chatId === fromId);
-    if (!allowed) { await answerCallback(cq.id, "Bạn không có quyền duyệt trên MedTran.", true); return res.status(200).json({ ok: true }); }
+    const chatType = String(cq.message?.chat?.type || "");
+    const ans = (text: string, alert = false) => answerCallback(cq.id, text, alert, tok);
+    const edit = (html: string, buttons: any[] = [], callbacks: any[] = []) => editMessage(chatId, msgId, html, buttons, callbacks, tok);
+    if (bot) {
+      if (!B!.botRecipient(bot, chatId)) { await ans("Cuộc trò chuyện này chưa được quản trị chấp nhận nhận tin.", true); return res.status(200).json({ ok: true }); }
+      if (!B!.botAllows(bot, chatId, fromId, chatType)) { await ans("Bạn chưa được quản trị cho quyền bấm nút này.", true); return res.status(200).json({ ok: true }); }
+    } else {
+      if (!cfg.chatId || chatId !== cfg.chatId) { await ans("Cuộc trò chuyện này không còn kết nối với MedTran.", true); return res.status(200).json({ ok: true }); }
+      const allowed = cfg.approverIds.includes(fromId) || (chatType === "private" && chatId === fromId);
+      if (!allowed) { await ans("Bạn không có quyền duyệt trên MedTran.", true); return res.status(200).json({ ok: true }); }
+    }
+    const actorBase = bot ? `${B!.BOT_META[botParam as "money"].name}` : (cfg.connectedBy || "telegram");
 
     const [op, id, extra] = String(cq.data || "").split(":");
-    // v19.3: nút của tin /tram (máy trạm MB ở nhà)
+    // v19.3: nút của tin /tram (máy trạm MB ở nhà) — bot chính hoặc bot Hệ thống
     if (["tsw", "tsp", "tsr", "tst"].includes(op)) {
+      if (bot && botParam !== "system") { await ans("Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
       const S = await import("../pay/mbbank/station.js");
       const { loadMbConfig } = await import("../pay/mbbank/poll.js");
       const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || fromId;
@@ -631,55 +722,56 @@ export async function telegramWebhookHandler(req: any, res: any) {
       else if (op === "tsw") { err = await S.makeStationActive(db, id); done = "Đã giao máy này đọc MB."; }
       else if (op === "tsp") { err = await S.setStationPaused(db, id, true); done = "Đã tạm dừng máy này."; }
       else if (op === "tsr") { err = await S.setStationPaused(db, id, false); done = "Đã cho máy này chạy lại."; }
-      if (!err && op !== "tst") await writeAdminLog({ actorUid: `telegram:${fromId}`, actorEmail: cfg.connectedBy || "telegram", action: "payments",
+      if (!err && op !== "tst") await writeAdminLog({ actorUid: `telegram:${fromId}`, actorEmail: actorBase, action: "payments",
         summary: `Trạm MB ở nhà (Telegram: ${who}): ${op === "tsw" ? "giao máy đọc MB" : op === "tsp" ? "tạm dừng máy" : "chạy lại máy"} ${id}` }).catch(() => {});
-      await answerCallback(cq.id, err || done, !!err);
+      await ans(err || done, !!err);
       const [st, mc] = await Promise.all([S.loadStation(db), loadMbConfig(db)]);
-      await editMessage(chatId, msgId, S.stationSummaryHtml(st, mc.mode, mc.enabled), [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }], S.stationTelegramButtons(st)).catch(() => {});
+      await edit(S.stationSummaryHtml(st, mc.mode, mc.enabled), [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }], S.stationTelegramButtons(st)).catch(() => {});
       return res.status(200).json({ ok: true });
     }
-    if (!id || !/^[A-Za-z0-9]{3,40}$/.test(id)) { await answerCallback(cq.id, "Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
+    if (bot && botParam !== "approve") { await ans("Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
+    if (!id || !/^[A-Za-z0-9]{3,40}$/.test(id)) { await ans("Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
     const snap = await db.collection("upgradeRequests").doc(id).get();
-    if (!snap.exists) { await answerCallback(cq.id, "Yêu cầu không còn tồn tại.", true); await editMessage(chatId, msgId, `${tgEsc(cq.message?.text || "")}\n\n<i>Yêu cầu đã bị xoá.</i>`); return res.status(200).json({ ok: true }); }
+    if (!snap.exists) { await ans("Yêu cầu không còn tồn tại.", true); await edit(`${tgEsc(cq.message?.text || "")}\n\n<i>Yêu cầu đã bị xoá.</i>`); return res.status(200).json({ ok: true }); }
     const r = snap.data() || {};
     const base = upgradeMessageHtml(r);
     const button = [{ text: "Mở trang quản trị", url: `${APP_URL}/app/?admin=upgrade` }];
     if (r.status !== "pending" && r.status !== "awaiting") {
-      await answerCallback(cq.id, "Yêu cầu này đã được xử lý.", true);
-      await editMessage(chatId, msgId, `${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : r.status === "closed" ? "📁 <b>Đã đóng</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy || r.closedBy ? ` · ${tgEsc(r.decidedBy || r.closedBy)}` : ""}`);
+      await ans("Yêu cầu này đã được xử lý.", true);
+      await edit(`${base}\n\n${r.status === "approved" ? "✅ <b>Đã duyệt</b>" : r.status === "closed" ? "📁 <b>Đã đóng</b>" : "❌ <b>Đã từ chối</b>"}${r.decidedBy || r.closedBy ? ` · ${tgEsc(r.decidedBy || r.closedBy)}` : ""}`);
       return res.status(200).json({ ok: true });
     }
     if (op === "ap") {
-      await answerCallback(cq.id, "Bấm Xác nhận để duyệt.");
-      await editMessage(chatId, msgId, `${base}\n\n<b>Duyệt yêu cầu này?</b>${r.mode && r.mode !== "transfer" ? " (chưa chuyển khoản)" : " Kiểm tra tiền đã về tài khoản."}`, [],
+      await ans("Bấm Xác nhận để duyệt.");
+      await edit(`${base}\n\n<b>Duyệt yêu cầu này?</b>${r.mode && r.mode !== "transfer" ? " (chưa chuyển khoản)" : " Kiểm tra tiền đã về tài khoản."}`, [],
         [[{ text: "✅ Xác nhận duyệt", data: `ac:${id}` }, { text: "↩ Huỷ", data: `cx:${id}` }]]);
     } else if (op === "rj") {
-      await answerCallback(cq.id, "Chọn lý do từ chối.");
-      await editMessage(chatId, msgId, `${base}\n\n<b>Chọn lý do từ chối</b> (người dùng sẽ thấy lý do này):`, button,
+      await ans("Chọn lý do từ chối.");
+      await edit(`${base}\n\n<b>Chọn lý do từ chối</b> (người dùng sẽ thấy lý do này):`, button,
         [...REJECT_PRESETS.map((t, n) => [{ text: t, data: `rr:${id}:${n}` }]), [{ text: "↩ Huỷ", data: `cx:${id}` }]]);
     } else if (op === "cx") {
-      await answerCallback(cq.id, "Đã huỷ.");
-      await editMessage(chatId, msgId, base, button, decisionButtons(id));
+      await ans("Đã huỷ.");
+      await edit(base, button, decisionButtons(id));
     } else if (op === "ac" || op === "rr") {
       const decision = op === "ac" ? "approve" : "reject";
       const reason = op === "rr" ? (REJECT_PRESETS[Number(extra)] || REJECT_PRESETS[0]) : "";
       const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || fromId;
-      const actorEmail = `${cfg.connectedBy || "telegram"} (Telegram: ${who})`;
+      const actorEmail = `${actorBase} (Telegram: ${who})`;
       try {
-        const result = await decideUpgrade(db, id, decision, reason, { uid: `telegram:${fromId}`, email: actorEmail }, { skipChatId: chatId });
+        const result = await decideUpgrade(db, id, decision, reason, { uid: `telegram:${fromId}`, email: actorEmail }, { skipKey: `${key}:${chatId}` });
         await writeAdminLog({
-          actorUid: `telegram:${fromId}`, actorEmail: cfg.connectedBy || "telegram", action: "upgrade-requests",
+          actorUid: `telegram:${fromId}`, actorEmail: actorBase, action: "upgrade-requests",
           summary: `${decision === "approve" ? "Duyệt" : "Từ chối"} trên Telegram (${who}) yêu cầu của ${r.email}: ${PKG_LABEL[r.pkg as Pkg] || r.pkg}, ${periodLabel(r.pkg, r.period)}${decision === "approve" ? ` → ${result.outcome}` : ` · lý do: ${reason}`}`,
           targetUid: String(r.uid || ""), targetEmail: String(r.email || ""),
         });
-        await answerCallback(cq.id, decision === "approve" ? "Đã duyệt. Người dùng đã được thông báo." : "Đã từ chối. Người dùng đã được thông báo.");
-        await editMessage(chatId, msgId, `${base}\n\n${decision === "approve" ? `✅ <b>Đã duyệt</b> · ${tgEsc(result.outcome)}` : `❌ <b>Đã từ chối</b> · ${tgEsc(reason)}`}\n${tgEsc(who)} · ${vnTime()}`);
+        await ans(decision === "approve" ? "Đã duyệt. Người dùng đã được thông báo." : "Đã từ chối. Người dùng đã được thông báo.");
+        await edit(`${base}\n\n${decision === "approve" ? `✅ <b>Đã duyệt</b> · ${tgEsc(result.outcome)}` : `❌ <b>Đã từ chối</b> · ${tgEsc(reason)}`}\n${tgEsc(who)} · ${vnTime()}`);
       } catch (e: any) {
-        await answerCallback(cq.id, String(e?.error || e?.message || "Không xử lý được."), true);
-        await editMessage(chatId, msgId, base, button, decisionButtons(id));
+        await ans(String(e?.error || e?.message || "Không xử lý được."), true);
+        await edit(base, button, decisionButtons(id));
       }
     } else {
-      await answerCallback(cq.id, "Nút không hợp lệ.");
+      await ans("Nút không hợp lệ.");
     }
     return res.status(200).json({ ok: true });
   } catch (e: any) {

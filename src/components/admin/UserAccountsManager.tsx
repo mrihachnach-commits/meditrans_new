@@ -33,6 +33,8 @@ import {
   EyeOff,
   Loader2,
   HardDrive,
+  MoreHorizontal,
+  X,
 } from 'lucide-react';
 
 interface UserAccountsManagerProps {
@@ -72,7 +74,9 @@ const DurationPicker: React.FC<{
   onPermanent: () => void;
   onClose: () => void;
   extra?: React.ReactNode;
-}> = ({ title, currentText, tone, onAdjust, onPermanent, onClose, extra }) => {
+  /** v19.4: vị trí khung (thẻ điện thoại đặt theo cả hàng để không tràn mép phải) */
+  pos?: string;
+}> = ({ title, currentText, tone, onAdjust, onPermanent, onClose, extra, pos = 'absolute left-0 mt-1' }) => {
   const [custom, setCustom] = React.useState('');
   const n = Math.floor(Number(custom));
   const valid = Number.isFinite(n) && n >= 1 && n <= 3650;
@@ -81,7 +85,7 @@ const DurationPicker: React.FC<{
     : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100';
   const run = (d: number) => { onAdjust(d); onClose(); };
   return (
-    <div className="absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-30 space-y-3"
+    <div className={`${pos} w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-30 space-y-3`}
       onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
       <div>
         <p className="text-xs font-semibold text-slate-800">{title}</p>
@@ -174,6 +178,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   const [managedKeyUser, setManagedKeyUser] = useState<UserProfile | null>(null);
   const [durationPickerUid, setDurationPickerUid] = useState<string | null>(null);
   const [storagePickerUid, setStoragePickerUid] = useState<string | null>(null);
+  const [rowMenuUid, setRowMenuUid] = useState<string | null>(null);
 
   const [pendingPasswordUid, setPendingPasswordUid] = useState<string | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
@@ -273,12 +278,12 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* v11.20: thống kê gọn một dòng; bấm để lọc */}
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4 sm:space-y-6">
+      {/* v11.20: thống kê gọn một dòng; bấm để lọc. v19.4: điện thoại một hàng vuốt ngang, không xuống 3 dòng */}
+      <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
         {([
           { key: 'all', label: 'Tất cả', n: allUsers.length },
-          ...[1, 2, 3, 4].map(lv => ({ key: String(lv), label: `Level ${lv}`, n: allUsers.filter(u => effOf(u) === lv).length })),
+          ...[1, 2, 3, 4].map(lv => ({ key: String(lv), label: `Level ${lv}`, short: `L${lv}`, n: allUsers.filter(u => effOf(u) === lv).length })),
           { key: '5', label: 'Quản trị', n: allUsers.filter(u => effOf(u) >= 5).length },
           { key: 'blocked', label: 'Đã chặn', n: allUsers.filter(u => u.isBlocked).length },
         ]).map(c => {
@@ -286,8 +291,8 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           return (
             <button key={c.key} type="button" aria-pressed={active}
               onClick={() => { if (c.key === 'blocked') { setRoleFilter('blocked'); setLevelFilter('all'); } else { setRoleFilter('all'); setLevelFilter(c.key as any); } }}
-              className={`h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${active ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
-              {c.label}<span className={`tabular-nums ${active ? 'text-indigo-100' : 'text-slate-400'}`}>{c.n}</span>
+              className={`shrink-0 whitespace-nowrap h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${active ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+              {(c as any).short ? <><span className="sm:hidden">{(c as any).short}</span><span className="hidden sm:inline">{c.label}</span></> : c.label}<span className={`tabular-nums ${active ? 'text-indigo-100' : 'text-slate-400'}`}>{c.n}</span>
             </button>
           );
         })}
@@ -408,8 +413,9 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
       </section>}
 
       {/* User Search & Filters */}
-      <div className="flex flex-col lg:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
-        <div className="relative w-full lg:w-64">
+      {/* v19.4: điện thoại một hàng gọn: ô tìm, lọc Lưu trữ, làm mới, thêm người dùng (chỉ biểu tượng) */}
+      <div className="flex items-center justify-between gap-2 sm:gap-3 bg-white p-2 sm:p-3 rounded-2xl border border-slate-200">
+        <div className="relative flex-1 min-w-0 lg:flex-none lg:w-64">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
           <input
             type="text"
@@ -420,23 +426,24 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
           <select
             value={storageFilter}
             onChange={(e) => setStorageFilter(e.target.value as any)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none font-medium cursor-pointer"
+            aria-label="Lọc theo gói Lưu trữ bản dịch"
+            className="h-9 w-[92px] sm:w-auto px-2 sm:px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none font-medium cursor-pointer"
           >
-            <option value="all">Tất cả Lưu trữ</option>
-            <option value="enabled">Đã bật Lưu trữ</option>
-            <option value="disabled">Chưa bật Lưu trữ</option>
+            <option value="all">Lưu trữ: tất cả</option>
+            <option value="enabled">Lưu trữ: đã bật</option>
+            <option value="disabled">Lưu trữ: chưa bật</option>
           </select>
 
 
           <button
             onClick={onRefresh}
             aria-label="Làm mới danh sách"
-            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
+            className="h-9 w-9 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
             title="Làm mới danh sách"
           >
             <RefreshCcw className="w-4 h-4" />
@@ -445,10 +452,11 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
             type="button"
             onClick={() => setShowCreate(v => !v)}
             aria-expanded={showCreate}
-            className="h-9 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            aria-label={showCreate ? 'Đóng biểu mẫu' : 'Thêm người dùng'} title={showCreate ? 'Đóng biểu mẫu' : 'Thêm người dùng'}
+            className="h-9 w-9 sm:w-auto sm:px-3 justify-center rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            {showCreate ? 'Đóng biểu mẫu' : 'Thêm người dùng'}
+            {showCreate ? <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <UserPlus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
+            <span className="hidden sm:inline">{showCreate ? 'Đóng biểu mẫu' : 'Thêm người dùng'}</span>
           </button>
         </div>
       </div>
@@ -475,8 +483,111 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
               const levelText = effLevel <= 1 && !u.levelExpiresAt ? 'Miễn phí' : expInfo.text;
               const storageText = storageEnabled ? storageExpInfo.text : (u.cloudStorageEnabled && storageExpInfo.isExpired ? 'Hết hạn' : 'Chưa bật');
               const label = '@3xl:hidden block text-[11px] text-slate-400 mb-1';
+              const menuOpen = rowMenuUid === u.uid;
+              const chipBtn = 'inline-flex items-center gap-1 h-7 px-2 rounded-lg border text-[11px] font-medium whitespace-nowrap';
               return (
-                <li key={u.uid} className={`grid grid-cols-2 @lg:grid-cols-4 @3xl:grid-cols-[minmax(150px,1.6fr)_minmax(150px,1.3fr)_minmax(88px,0.9fr)_minmax(72px,0.8fr)_minmax(116px,0.9fr)_172px] gap-x-3 gap-y-3 px-4 py-3.5 items-center hover:bg-slate-50/60 transition-colors ${u.isBlocked ? 'bg-rose-50/40' : ''}`}>
+                <li key={u.uid} className={`hover:bg-slate-50/60 transition-colors ${u.isBlocked ? 'bg-rose-50/40' : ''}`}>
+                  {/* v19.4: điện thoại/máy tính bảng hẹp — thẻ gọn 3 hàng: người dùng + Level · hạn/key/lưu trữ · vai trò + thao tác */}
+                  <div className="@3xl:hidden px-3 py-3 space-y-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm text-white shrink-0 ${avatarColor(effLevel)}`}>
+                        {(u.displayName || u.email || 'U').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-slate-900 text-sm truncate">{u.displayName || u.email.split('@')[0]}</span>
+                          {u.isBlocked && <span className="shrink-0 px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[10px] font-semibold rounded">Bị chặn</span>}
+                        </div>
+                        <span className="text-xs text-slate-500 block truncate" title={u.email}>{u.email}</span>
+                      </div>
+                      <span className={`shrink-0 inline-flex items-center h-6 px-2 rounded-md text-[11px] font-semibold whitespace-nowrap ${levelBadge(effLevel)}`} title={`Level ${effLevel} · ${levelName(effLevel)}`}>
+                        L{effLevel} · {SHORT_LEVEL[Math.min(effLevel, 6)] || levelName(effLevel)}
+                      </span>
+                    </div>
+                    <div className="relative flex flex-wrap items-center gap-1.5 pl-[46px]">
+                      {isMember && (
+                        <span>
+                          <button type="button" onClick={() => setDurationPickerUid(durationPickerUid === u.uid ? null : u.uid)}
+                            className={`${chipBtn} ${expInfo.isExpired ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-600'}`} title="Gia hạn Level">
+                            <Clock className="w-3 h-3" />{levelText}<ChevronDown className="w-3 h-3 text-slate-400" />
+                          </button>
+                          {durationPickerUid === u.uid && (
+                            <DurationPicker pos="absolute left-0 top-full mt-1" title="Thời hạn Level" currentText={levelText} tone="indigo"
+                              onAdjust={(d) => onUpdateLevel(u.uid, Math.max(2, effLevel), d)}
+                              onPermanent={() => onUpdateLevel(u.uid, Math.max(2, effLevel), null)}
+                              onClose={() => setDurationPickerUid(null)} />
+                          )}
+                        </span>
+                      )}
+                      <button type="button" onClick={() => setManagedKeyUser(u)} className={`${chipBtn} border-slate-200 bg-white text-slate-600`} title="Quản lý key của tài khoản này">
+                        <KeyRound className="w-3 h-3" /><b className="font-semibold text-emerald-700 tabular-nums">{keyCounts.freeCount}</b>
+                        {keyCounts.shopAiCount > 0 && <span className="tabular-nums">· <b className="font-semibold text-purple-700">{keyCounts.shopAiCount}</b> proxy</span>}
+                        {(keyCounts.supportCount || 0) > 0 && <span className="tabular-nums">· <b className="font-semibold text-amber-700">{keyCounts.supportCount}</b> hỗ trợ</span>}
+                      </button>
+                      {isAdminRole ? (
+                        <span className={`${chipBtn} border-emerald-100 bg-emerald-50 text-emerald-700`}><HardDrive className="w-3 h-3" />Có sẵn</span>
+                      ) : (
+                        <span>
+                          <button type="button" onClick={() => setStoragePickerUid(storagePickerUid === u.uid ? null : u.uid)} title="Gói Lưu trữ bản dịch"
+                            className={`${chipBtn} ${storageEnabled ? 'border-emerald-100 bg-emerald-50 text-emerald-700' : u.cloudStorageEnabled && storageExpInfo.isExpired ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-500'}`}>
+                            <HardDrive className="w-3 h-3" />{storageText}<ChevronDown className="w-3 h-3 opacity-60" />
+                          </button>
+                          {storagePickerUid === u.uid && (
+                            <DurationPicker pos="absolute left-0 top-full mt-1" title="Gói Lưu trữ bản dịch" currentText={storageText} tone="emerald"
+                              onAdjust={(d) => onUpdateCloudStorage(u.uid, true, d)}
+                              onPermanent={() => onUpdateCloudStorage(u.uid, true, null)}
+                              onClose={() => setStoragePickerUid(null)}
+                              extra={<button type="button" onClick={() => { onUpdateCloudStorage(u.uid, false, null); setStoragePickerUid(null); }} className="w-full text-left px-2 h-8 text-xs rounded-lg font-semibold text-rose-600 hover:bg-rose-50">Tắt gói Lưu trữ</button>} />
+                          )}
+                        </span>
+                      )}
+                      {monthPages?.[u.uid] ? <span className="text-[11px] text-indigo-700 whitespace-nowrap tabular-nums" title="Số trang dịch trong tháng này">{monthPages[u.uid].toLocaleString('vi-VN')} trang/tháng</span> : null}
+                    </div>
+                    <div className="flex items-center gap-1.5 pl-[46px]">
+                      <div className="min-w-0 flex-1">
+                        {isPrimaryUser ? (
+                          <span className="text-xs font-medium text-slate-600">Quản trị chính</span>
+                        ) : isPrimaryAdmin ? (
+                          <select value={isAdminRole ? 'admin' : 'user'} onChange={(e) => onUpdateRole(u.uid, u.email, e.target.value as 'admin' | 'user')} aria-label={`Vai trò của ${u.email}`}
+                            className="h-8 max-w-[150px] pl-2 pr-1 rounded-lg text-xs bg-white text-slate-700 border border-slate-200 outline-none cursor-pointer">
+                            <option value="user">Thành viên</option>
+                            <option value="admin">Quản trị (L5)</option>
+                          </select>
+                        ) : (
+                          <span className="text-xs text-slate-600">{isAdminRole ? 'Quản trị (L5+)' : 'Thành viên'}</span>
+                        )}
+                      </div>
+                      {isMember && (
+                        <span className="inline-flex items-center h-8 rounded-lg border border-slate-200 bg-white shrink-0">
+                          <button onClick={() => onUpdateLevel(u.uid, Math.max(1, effLevel - 1))} disabled={effLevel <= 1} className="w-8 h-8 flex items-center justify-center text-slate-500 disabled:opacity-30" title="Giảm Level" aria-label="Giảm Level"><Minus className="w-3.5 h-3.5" /></button>
+                          <span className="w-px h-4 bg-slate-200" />
+                          <button onClick={() => onUpdateLevel(u.uid, Math.min(4, effLevel + 1))} disabled={effLevel >= 4} className="w-8 h-8 flex items-center justify-center text-slate-500 disabled:opacity-30" title="Tăng Level" aria-label="Tăng Level"><Plus className="w-3.5 h-3.5" /></button>
+                        </span>
+                      )}
+                      <button type="button" onClick={() => setHistoryUser(u)} aria-label={`Nhật ký của ${u.email}`} title="Nhật ký"
+                        className="w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><History className="w-4 h-4" /></button>
+                      {canManage && (
+                        <span className="relative shrink-0">
+                          <button type="button" onClick={() => setRowMenuUid(menuOpen ? null : u.uid)} aria-label={`Thao tác khác với ${u.email}`} aria-expanded={menuOpen}
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"><MoreHorizontal className="w-4 h-4" /></button>
+                          {menuOpen && (
+                            <>
+                              <div className="fixed inset-0 z-20" onClick={() => setRowMenuUid(null)} />
+                              <div role="menu" className="absolute right-0 top-full mt-1 z-30 w-56 bg-white border border-slate-200 rounded-xl shadow-xl p-1">
+                                <button role="menuitem" type="button" onClick={() => { setRowMenuUid(null); onSendResetEmail(u.email); }} className="w-full h-10 px-3 rounded-lg text-left text-sm text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"><Mail className="w-4 h-4 text-indigo-600" />Gửi email đổi mật khẩu</button>
+                                {isFull && <button role="menuitem" type="button" onClick={() => { setRowMenuUid(null); setPendingPasswordUid(u.uid); }} className="w-full h-10 px-3 rounded-lg text-left text-sm text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2"><KeyRound className="w-4 h-4 text-amber-600" />Đổi mật khẩu trực tiếp</button>}
+                                <button role="menuitem" type="button" onClick={() => { setRowMenuUid(null); onToggleBlock(u.uid, u.email, !!u.isBlocked); }} className="w-full h-10 px-3 rounded-lg text-left text-sm text-slate-700 hover:bg-slate-50 inline-flex items-center gap-2">{u.isBlocked ? <><ShieldCheck className="w-4 h-4 text-emerald-600" />Bỏ chặn tài khoản</> : <><ShieldAlert className="w-4 h-4 text-rose-600" />Chặn tài khoản</>}</button>
+                                {isFull && staffCan('delete') && <button role="menuitem" type="button" onClick={() => { setRowMenuUid(null); setPendingDeleteUid(u.uid); setDeleteReason(''); }} className="w-full h-10 px-3 rounded-lg text-left text-sm text-rose-600 hover:bg-rose-50 inline-flex items-center gap-2"><Trash2 className="w-4 h-4" />Xoá tài khoản</button>}
+                                {(u as any).createdAt && <p className="px-3 pt-1.5 pb-1 text-[11px] text-slate-400 border-t border-slate-100 mt-1">Tạo {formatCreated((u as any).createdAt)}</p>}
+                              </div>
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="hidden @3xl:grid grid-cols-[minmax(150px,1.6fr)_minmax(150px,1.3fr)_minmax(88px,0.9fr)_minmax(72px,0.8fr)_minmax(116px,0.9fr)_172px] gap-x-3 px-4 py-3.5 items-center">
                   {/* Người dùng */}
                   <div className="col-span-2 @lg:col-span-4 @3xl:col-span-1 flex items-center gap-3 min-w-0">
                     <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm text-white shrink-0 ${avatarColor(effLevel)}`}>
@@ -642,6 +753,7 @@ export const UserAccountsManager: React.FC<UserAccountsManagerProps> = ({
                             </button>
                           )}
                         </div>
+                  </div>
                   </div>
                 </li>
               );

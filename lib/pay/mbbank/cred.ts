@@ -20,21 +20,22 @@ export const secretOk = () => bankSecret().length >= MIN_SECRET;
 const AAD = Buffer.from("medtran:payConfig/mbbankCred:v1");
 const encKey = (secret: string) => createHash("sha256").update(`medtran-mbcred-v1:${secret}`).digest();
 /** dấu vân tay ngắn của mã bí mật: biết được bản lưu có được mã hoá bằng mã hiện tại không (không suy ngược ra mã) */
-const fingerprint = (secret: string) => createHmac("sha256", secret).update("medtran-mbcred-fp").digest("hex").slice(0, 16);
+export const fingerprint = (secret: string) => createHmac("sha256", secret).update("medtran-mbcred-fp").digest("hex").slice(0, 16);
 
 export interface SealedBox { v: 1; iv: string; tag: string; data: string }
-export function seal(obj: unknown, secret: string): SealedBox {
+/** v19.4: aad cho phép dùng chung cho mã bot Telegram riêng (mỗi loại dữ liệu một nhãn, không đổi chỗ cho nhau được) */
+export function seal(obj: unknown, secret: string, aad: Buffer = AAD): SealedBox {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", encKey(secret), iv);
-  c.setAAD(AAD);
+  c.setAAD(aad);
   const data = Buffer.concat([c.update(JSON.stringify(obj), "utf8"), c.final()]);
   return { v: 1, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
 }
-export function unseal<T = any>(box: any, secret: string): T | null {
+export function unseal<T = any>(box: any, secret: string, aad: Buffer = AAD): T | null {
   try {
     if (!box || box.v !== 1) return null;
     const d = createDecipheriv("aes-256-gcm", encKey(secret), Buffer.from(String(box.iv), "base64"));
-    d.setAAD(AAD);
+    d.setAAD(aad);
     d.setAuthTag(Buffer.from(String(box.tag), "base64"));
     const out = Buffer.concat([d.update(Buffer.from(String(box.data), "base64")), d.final()]);
     return JSON.parse(out.toString("utf8")) as T;

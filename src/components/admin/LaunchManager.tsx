@@ -1,5 +1,5 @@
 /**
- * v11.21: Quản trị → "Ra mắt & thông báo".
+ * v11.21: Quản trị → "Thông báo & khuyến mại".
  *  - Chạy thử (demo): ẩn chuyển khoản, người cần nâng cấp liên hệ qua email; mỗi tài khoản đăng nhập trong thời gian này
  *    được tặng Level (mặc định 2) trong N ngày (mặc định 7), nhận một lần. Tắt chạy thử → trở lại bình thường,
  *    tài khoản đã nhận vẫn giữ ưu đãi tới hết hạn.
@@ -238,7 +238,7 @@ export const LaunchManager: React.FC<Props> = ({ settings, currentUserEmail, sho
   return (
     <div className="space-y-5 max-w-3xl">
       <div>
-        <h3 className="text-base font-semibold text-slate-900">Ra mắt & thông báo</h3>
+        <h3 className="text-base font-semibold text-slate-900">Thông báo & khuyến mại</h3>
         <p className="mt-1 text-xs text-slate-500">Bật giai đoạn chạy thử hoặc khuyến mãi, và soạn thông báo hiện trong ứng dụng. Mỗi mục tự hết hiệu lực sau ngày kết thúc.</p>
       </div>
 

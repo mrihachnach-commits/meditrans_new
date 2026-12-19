@@ -18,6 +18,7 @@ import { requireAdminDb } from "./_utils.js";
  *   POST /api/site { type: 'promoApply', code, pkg?, period? } (+ Bearer) → v16: mã khuyến mại (lib/promo/promoCodes.ts)
  *   POST /api/site { type: 'stats', day, c, err, dev, docs } (+ Bearer) → v12.15: cộng dồn thống kê dịch (lib/stats)
  *   POST /api/site?pay=sepay                → v12.7: SePay báo giao dịch → tự duyệt nâng cấp (mặc định tắt)
+ *   GET  /api/site?qr=1&amount=&memo=MT… → v19.4: ảnh QR chuyển khoản (cùng tên miền, để nút Lưu ảnh QR)
  *   GET  /api/site?daily=1 (Vercel Cron)    → v12.5: tổng kết cuối ngày gửi Telegram
  *
  * Chống spam: ô bẫy `website` phải trống; biểu mẫu phải mở ≥ 3 giây (`t` = thời điểm mở); tối đa 2 liên kết;
@@ -87,6 +88,33 @@ export default async function handler(req: any, res: any) {
     const data = await readPublicSiteConfig();
     res.setHeader?.("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
     return res.status(200).json(data);
+  }
+
+  // v19.4: ảnh QR chuyển khoản cùng tên miền → nút "Lưu ảnh QR" tải được trên iPhone (ảnh img.vietqr.io không cho đọc chéo tên miền).
+  // Chỉ dựng từ số tài khoản đã lưu trong Cài đặt (không nhận địa chỉ tuỳ ý), số tiền và mã đơn được kiểm tra chặt.
+  if (req.method === "GET" && String(req.query?.qr || "") === "1") {
+    const amount = Math.round(Number(req.query?.amount));
+    const memo = String(req.query?.memo || "").toUpperCase();
+    if (!Number.isFinite(amount) || amount < 1000 || amount > 100_000_000 || !/^M[TK][A-HJ-NP-Z2-9]{6}$/.test(memo)) {
+      return res.status(400).json({ error: "Thiếu hoặc sai số tiền / mã chuyển khoản" });
+    }
+    try {
+      const cfg = await readPublicSiteConfig();
+      const url = cfg.bankTransfer ? buildBankQrUrl(cfg.bankTransfer as any, { amount, addInfo: memo }) : "";
+      if (!url || !url.startsWith("https://img.vietqr.io/")) return res.status(404).json({ error: "Chưa có số tài khoản nhận tiền" });
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(tm));
+      const type = String(r.headers.get("content-type") || "");
+      if (!r.ok || !/^image\/(png|jpeg)/.test(type)) return res.status(502).json({ error: "Không lấy được ảnh QR" });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 2_000_000) return res.status(502).json({ error: "Ảnh QR quá lớn" });
+      res.setHeader?.("Content-Type", type.split(";")[0]);
+      res.setHeader?.("Cache-Control", "private, max-age=600");
+      res.setHeader?.("Content-Disposition", `inline; filename="MedTran-QR-${memo}.png"`);
+      return res.status(200).send(buf);
+    } catch {
+      return res.status(502).json({ error: "Không lấy được ảnh QR" });
+    }
   }
 
   if (req.method === "POST" && req.body && typeof req.body === "object" && req.body.type === "launchGift") {
