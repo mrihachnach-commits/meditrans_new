@@ -3,6 +3,7 @@ import { verifyUserToken, isPrimaryAdminToken, requireAdminDb, sendApiError } fr
 import { APP_URL } from "../notify/telegram.js";
 import { analyse, extractCodes, recentBankEvents, OUTCOME_LABEL, type Outcome } from "./bankCore.js";
 import { loadSepayConfig } from "./sepay.js";
+import { forget } from "../cache/memo.js";
 import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, loadMbConfig } from "./mbbank/poll.js";
 import { getMbCreds, saveMbCreds, deleteMbCreds } from "./mbbank/cred.js";
 import { stationAdminState, newStationKey, revokeStation, renameStation, setStationPaused, makeStationActive, requestStationCheck, loadStation, stationOnline, stationCount, STATION_MAX } from "./mbbank/station.js";
@@ -57,13 +58,13 @@ export default async function bankAdminHandler(req: any, res: any) {
       const enabled = b.enabled === true, autoApprove = b.autoApprove !== false;
       if (enabled && !cur.apiKey) return res.status(400).json({ error: "Đặt SEPAY_API_KEY trên Vercel (hoặc tạo khoá) trước khi bật SePay." });
       const accountNumber = String(b.accountNumber || "").replace(/\D/g, "").slice(0, 30);
-      await db.collection("payConfig").doc("sepay").set({ enabled, autoApprove, accountNumber, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      await db.collection("payConfig").doc("sepay").set({ enabled, autoApprove, accountNumber, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true }); forget("pay:"); forget("mb:");
       req.auditSummary = `Ngân hàng tự động · SePay: ${enabled ? "BẬT" : "tắt"}, ${autoApprove ? "tự duyệt" : "chỉ báo"}${accountNumber ? `, tài khoản …${accountNumber.slice(-4)}` : ""}`;
       return res.status(200).json(await state());
     }
     if (op === "genKey") {
       const key = `mt_${randomBytes(24).toString("base64url")}`;
-      await db.collection("payConfig").doc("sepay").set({ apiKey: key, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      await db.collection("payConfig").doc("sepay").set({ apiKey: key, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true }); forget("pay:"); forget("mb:");
       req.auditSummary = "Ngân hàng tự động · tạo khoá API SePay mới (khoá cũ hết hiệu lực)";
       return res.status(200).json({ ...(await state()), newKey: key });
     }
@@ -95,7 +96,7 @@ export default async function bankAdminHandler(req: any, res: any) {
     }
     if (op === "mbMode") {
       const mode = b.mode === "station" ? "station" : "vercel";
-      await db.collection("payConfig").doc("mbbank").set({ mode, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      await db.collection("payConfig").doc("mbbank").set({ mode, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true }); forget("pay:"); forget("mb:");
       req.auditSummary = `Ngân hàng tự động · MB Bank: đọc bằng ${mode === "station" ? "trạm ở nhà" : "máy chủ"}`;
       return res.status(200).json(await state());
     }

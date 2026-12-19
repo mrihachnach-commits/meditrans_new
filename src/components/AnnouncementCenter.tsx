@@ -35,7 +35,7 @@ export function usePersonalNotices(uid: string | null | undefined) {
   const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
     if (!uid) { setRaw([]); return; }
-    const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(30));
+    const q = query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(15)); // v19.7: 15 tin gần nhất (trước 30) — mỗi lần mở web đọc ngần ấy tài liệu
     return onSnapshot(q, snap => setRaw(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))), () => setRaw([]));
   }, [uid]);
   // mở ứng dụng qua đêm: tính lại hạn mỗi giờ

@@ -124,6 +124,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
   nút **Tôi đã chuyển khoản** ("+ Thêm ghi chú" nếu cần) và người dùng nhận thông báo "Đã gửi yêu cầu, đang chờ duyệt" ở chuông.
   Không tự kích hoạt được thì quản trị viên kích hoạt (thường trong ngày). Xong thì chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.
+  Mở cửa sổ mà chưa chuyển khoản: sau 24 giờ đơn tạm đóng; mở lại cùng gói + thời hạn vẫn là mã cũ, tiền chuyển theo mã cũ vẫn được nhận.
 - Mã khuyến mại: trong cửa sổ Nâng cấp có ô **Mã khuyến mại** dưới danh sách gói, nhập mã rồi bấm **Áp dụng**. Mã giảm giá giảm % cho
   các gói ghi trong mã (giá, số tiền và mã QR đổi ngay; không cộng dồn với khuyến mãi ra mắt, lấy mức cao hơn). Mã nhận quà cấp ngay
   (Level trong số ngày, gói Lưu trữ, hoặc 1 key hỗ trợ). Mỗi mã có số lượt và ngày kết thúc, mỗi tài khoản dùng một mã một lần.

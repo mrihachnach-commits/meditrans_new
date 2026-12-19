@@ -1,4 +1,5 @@
 import { requireAdminDb, sendApiError } from "../../api/_utils.js";
+import { memo } from "../cache/memo.js";
 
 /**
  * v12.23: Báo cáo doanh thu (quyền "revenue", chỉ xem — không sửa, không duyệt).
@@ -52,7 +53,8 @@ export default async function handler(req: any, res: any) {
       db.collection("upgradeRequests").where("status", "==", "approved").get(),
       db.collection("upgradeRequests").where("status", "in", ["pending", "awaiting"]).get(),
       db.collection("payEvents").where("receivedAt", ">=", new Date(fromMs)).orderBy("receivedAt", "desc").limit(500).get().catch(() => ({ docs: [] as any[] })),
-      db.collection("users").select("level", "levelExpiresAt", "cloudStorageEnabled", "cloudStorageExpiresAt", "createdAt", "role").get(),
+      // v19.7: danh sách tài khoản đọc qua bộ nhớ đệm 2 phút (mỗi lần mở đọc lại toàn bộ tài khoản)
+      memo<any>("users:rev", 120_000, () => db.collection("users").select("level", "levelExpiresAt", "cloudStorageEnabled", "cloudStorageExpiresAt", "createdAt", "role").get()),
     ]);
 
     // ---- Giao dịch đã duyệt trong khoảng ----

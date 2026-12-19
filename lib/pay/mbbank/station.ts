@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { notify, tgEsc, APP_URL } from "../../notify/telegram.js";
-import { loadMbConfig, openOrders, receivingAccount, processMbTxs, recordMbOk, recordMbError, mbCutoff, type PollResult, type RawMbTx } from "./poll.js";
-import { getMbCreds, credsTag } from "./cred.js";
+import { loadMbConfig, loadMbConfigCached, openOrders, receivingAccount, processMbTxs, recordMbOk, recordMbError, mbCutoff, type PollResult, type RawMbTx } from "./poll.js";
+import { getMbCredsCached, credsTag } from "./cred.js";
+import { memo } from "../../cache/memo.js";
 import { wrapForStation, stationKeyHash, versionAtLeast } from "./stationWrap.js";
 
 /**
@@ -30,6 +31,7 @@ import { wrapForStation, stationKeyHash, versionAtLeast } from "./stationWrap.js
 
 export const STATION_MIN_VERSION = "19.2.0";
 export const STATION_PULL_MS = 60_000;
+export const STATION_HEARTBEAT_WRITE_MS = 90_000; // v19.7: ghi "còn sống" tối đa 1 lần/90 giây (vẫn dưới mốc mất kết nối 3,5 phút)
 export const STATION_OFFLINE_MS = 210_000; // trễ hơn 3 lần hỏi liền (3,5 phút)
 export const STATION_LEASE_MS = 180_000;   // máy giữ lượt im lặng quá 3 phút → máy chờ nhận lượt
 export const STATION_YIELD_AFTER = 3;      // lỗi mạng liền 3 lần mà có máy khác đang chờ → nhường lượt
@@ -56,6 +58,8 @@ export interface StationDoc {
   stations: Record<string, StationRec>;
   activeId: string; leaseUntil: number;
   checkRequestedAt: number; checkDoneAt: number; offlineNotifiedAt: number; hotUntil: number;
+  /** v19.7: lúc có đơn chuyển khoản mới / mở lại (events.ts ghi) và lúc trạm vừa xác nhận không có đơn nào đang chờ */
+  ordersAt: number; ordersEmptyAt: number;
   legacy?: boolean;
 }
 
@@ -70,13 +74,13 @@ const rec = (r: any, order = 0): StationRec => ({
 
 /** Đọc tài liệu trạm; tài liệu kiểu v19.2 (một mã ở cấp trên cùng) được hiểu thành một máy "Máy 1" */
 function norm(d: any): StationDoc {
-  const out: StationDoc = { stations: {}, activeId: String(d?.activeId || ""), leaseUntil: num(d?.leaseUntil), checkRequestedAt: num(d?.checkRequestedAt), checkDoneAt: num(d?.checkDoneAt), offlineNotifiedAt: num(d?.offlineNotifiedAt), hotUntil: num(d?.hotUntil) };
+  const out: StationDoc = { stations: {}, activeId: String(d?.activeId || ""), leaseUntil: num(d?.leaseUntil), checkRequestedAt: num(d?.checkRequestedAt), checkDoneAt: num(d?.checkDoneAt), offlineNotifiedAt: num(d?.offlineNotifiedAt), hotUntil: num(d?.hotUntil), ordersAt: num(d?.ordersAt), ordersEmptyAt: num(d?.ordersEmptyAt) };
   const m = d?.stations && typeof d.stations === "object" ? d.stations : {};
   for (const [id, r] of Object.entries(m)) if ((r as any)?.keyHash) out.stations[id] = rec(r);
   if (d?.keyHash && !Object.keys(out.stations).length) { out.stations.may1 = rec({ ...d, name: "Máy 1", order: 1 }); out.legacy = true; }
   return out;
 }
-const docData = (st: StationDoc) => ({ stations: st.stations, activeId: st.activeId, leaseUntil: st.leaseUntil, checkRequestedAt: st.checkRequestedAt, checkDoneAt: st.checkDoneAt, offlineNotifiedAt: st.offlineNotifiedAt, hotUntil: st.hotUntil });
+const docData = (st: StationDoc) => ({ stations: st.stations, activeId: st.activeId, leaseUntil: st.leaseUntil, checkRequestedAt: st.checkRequestedAt, checkDoneAt: st.checkDoneAt, offlineNotifiedAt: st.offlineNotifiedAt, hotUntil: st.hotUntil, ordersAt: st.ordersAt, ordersEmptyAt: st.ordersEmptyAt });
 
 export async function loadStation(db: any): Promise<StationDoc | null> {
   const s = await stRef(db).get().catch(() => null);
@@ -133,6 +137,16 @@ export async function markStationHot(db: any, st: StationDoc | null) {
   if (!st || !stationCount(st) || st.hotUntil > now + 60_000) return;
   await stRef(db).set({ hotUntil: now + 120_000 }, { merge: true }).catch(() => {});
 }
+
+/**
+ * v19.7: có đơn chuyển khoản mới (hoặc mở lại đơn cũ) → đánh dấu để trạm đọc lại danh sách đơn ở lần hỏi kế tiếp.
+ * Chỉ sửa khi đã có tài liệu trạm (update, không tạo mới); lỗi thì bỏ qua (trạm vẫn tự đọc lại sau tối đa 5 phút).
+ */
+export async function stampStationOrders(db: any) {
+  await stRef(db).update({ ordersAt: Date.now() }).catch(() => {});
+}
+/** v19.7: trang khách hỏi trạng thái mỗi 20 giây → đọc tài liệu trạm qua bộ nhớ đệm 15 giây */
+export const loadStationCached = (db: any) => memo("st:doc", 15_000, () => loadStation(db));
 
 /** Tạm dừng / chạy lại một máy (máy tạm dừng không đọc MB, đang giữ lượt thì trả lượt ở lần hỏi kế tiếp) */
 export async function setStationPaused(db: any, id: string, paused: boolean): Promise<string> {
@@ -219,6 +233,8 @@ async function contact(db: any, key: string, b: any, report?: { ok: boolean; net
     if (!id) return null;
     const now = Date.now();
     const me = st.stations[id];
+    const prevSeen = me.lastSeenAt, prevLease = st.leaseUntil;
+    const before = JSON.stringify(docData({ ...st, leaseUntil: 0, stations: { ...st.stations, [id]: { ...me, lastSeenAt: 0 } } }));
     const wasDown = !!(st.offlineNotifiedAt && st.offlineNotifiedAt >= lastAnySeen(st));
     me.lastSeenAt = now; me.version = clip(b?.version, 20); me.host = clip(b?.host, 60);
     if (report) {
@@ -247,7 +263,12 @@ async function contact(db: any, key: string, b: any, report?: { ok: boolean; net
     if (wasDown) st.offlineNotifiedAt = 0;
     const force = active && st.checkRequestedAt > st.checkDoneAt;
     if (report && force && b?.force) st.checkDoneAt = now;
-    trx.set(stRef(db), docData(st));
+    // v19.7: lần hỏi chỉ để "báo còn sống" (không đổi gì khác) → ghi tối đa 1 lần/90 giây mỗi máy thay vì mỗi lần hỏi
+    const after = JSON.stringify(docData({ ...st, leaseUntil: 0, stations: { ...st.stations, [id]: { ...me, lastSeenAt: 0 } } }));
+    const quiet = !report && before === after && prevSeen && now - prevSeen < STATION_HEARTBEAT_WRITE_MS
+      && (active ? prevLease - now >= STATION_LEASE_MS - STATION_HEARTBEAT_WRITE_MS : st.leaseUntil === prevLease);
+    if (quiet) { me.lastSeenAt = prevSeen; st.leaseUntil = prevLease; }
+    else trx.set(stRef(db), docData(st));
     return { st, id, me, active, takeover, reconnect: wasDown, force };
   });
 }
@@ -274,6 +295,15 @@ export async function noteStationOffline(db: any, st: StationDoc | null) {
     [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
 }
 
+/** v19.7: xác nhận "không có đơn" còn dùng được tối đa 5 phút, và chỉ khi sau đó chưa có đơn mới / khách mở màn chuyển khoản */
+export const STATION_EMPTY_TRUST_MS = 5 * 60_000;
+export function ordersKnownEmpty(st: StationDoc, now = Date.now()) {
+  const e = st.ordersEmptyAt;
+  if (!e || now - e > STATION_EMPTY_TRUST_MS) return false;
+  const hotMarkedAt = st.hotUntil ? st.hotUntil - 120_000 : 0; // markStationHot ghi hotUntil = lúc đánh dấu + 2 phút
+  return e > st.ordersAt && e > hotMarkedAt;
+}
+
 const BAD_KEY = "Mã trạm không đúng hoặc đã bị thu hồi. Tạo mã mới ở Quản trị → Ngân hàng tự động rồi chạy lại cai-dat.bat.";
 
 /** Trạm hỏi việc (mỗi 60 giây) */
@@ -287,19 +317,24 @@ export async function stationPull(db: any, req: any, res: any) {
   const base: any = { ok: true, serverTime: now, pullMs: c.active ? STATION_IDLE_MS : STATION_PULL_MS, minVersion: STATION_MIN_VERSION, update: !versionAtLeast(String(b.version || ""), STATION_MIN_VERSION), station: label(c.me), active: c.active };
   const idle = (why: string, message: string) => res.status(200).json({ ...base, run: false, why, message });
 
-  const cfg = await loadMbConfig(db);
+  const cfg = await loadMbConfigCached(db); // v19.7: bộ nhớ đệm 60 giây
   if (!cfg.enabled) return idle("off", "MB Bank tự động đang tắt ở Quản trị.");
   if (cfg.mode !== "station") return idle("mode", "Quản trị chưa chọn \"Đọc bằng trạm ở nhà\".");
   if (cfg.authBlock) return idle("blocked", `Đang tạm dừng vì MB từ chối đăng nhập (${cfg.authBlock.code}). Sửa tài khoản MB ở Quản trị hoặc bấm Thử lại.`);
   if (c.me.paused) return idle("paused", "Máy này đang tạm dừng (Quản trị hoặc Telegram). Bấm Chạy lại để dùng tiếp.");
   if (!c.active) return idle("standby", `Máy dự phòng: ${label(c.st.stations[c.st.activeId], "máy khác")} đang đọc MB, máy này chờ sẵn và tự thay khi máy kia tắt.`);
-  const creds = await getMbCreds(db);
+  const creds = await getMbCredsCached(db); // v19.7: bộ nhớ đệm 5 phút
   if (!creds.hasCreds) return idle("nocreds", "Chưa lưu (hoặc chưa mở được) tài khoản MB ở Quản trị.");
   const account = await receivingAccount(db, creds);
   if (!account) return idle("noaccount", "Chưa có số tài khoản nhận.");
+  // v19.7: lần trước đã thấy không có đơn nào, từ đó chưa có đơn mới, chưa có khách mở màn chuyển khoản → khỏi đọc lại
+  if (!c.force && ordersKnownEmpty(c.st, now)) return idle("noorders", "Không có đơn nào đang chờ tiền (không gọi MB).");
   const all = await openOrders(db);
   const orders = all.filter(o => o.status === "awaiting" || !o.at || now - o.at < STATION_PENDING_MAX_MS);
-  if (!orders.length && !c.force) return idle("noorders", "Không có đơn nào đang chờ tiền (không gọi MB).");
+  if (!orders.length && !c.force) {
+    await stRef(db).update({ ordersEmptyAt: now }).catch(() => {});
+    return idle("noorders", "Không có đơn nào đang chờ tiền (không gọi MB).");
+  }
   const hot = c.st.hotUntil > now || orders.some(o => o.at && now - o.at < STATION_HOT_WINDOW_MS);
   const every = hot ? STATION_HOT_MS : STATION_WARM_MS;
   return res.status(200).json({

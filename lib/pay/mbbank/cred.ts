@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
+import { memo, forget } from "../../cache/memo.js";
 
 /**
  * v19: tài khoản internet banking MB nhập ở Quản trị → Ngân hàng tự động (thay cho biến môi trường MBBANK_*).
@@ -87,6 +88,9 @@ export async function getMbCreds(db: any): Promise<MbCreds> {
   return { username: "", password: "", accountNo: env.accountNo, hasCreds: false, source: "none", issue, stored };
 }
 
+/** v19.7: bản đọc qua bộ nhớ đệm 5 phút cho trạm hỏi việc (chỉ trong bộ nhớ máy chủ, không ghi ra đâu) */
+export const getMbCredsCached = (db: any) => memo("mb:cred", 5 * 60_000, () => getMbCreds(db));
+
 /**
  * Lưu tài khoản nhập trên web. Mật khẩu để trống = giữ mật khẩu đã lưu (chỉ đổi tên đăng nhập hoặc số tài khoản).
  * Trả lỗi dạng chuỗi tiếng Việt, hoặc "" khi lưu xong.
@@ -112,11 +116,13 @@ export async function saveMbCreds(db: any, input: { username: any; password: any
   // tài khoản mới → bỏ tạm dừng do MB từ chối đăng nhập trước đó
   await db.collection("payConfig").doc("mbbank").set({ authBlock: FieldValue.delete(), updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
   await db.collection("payConfig").doc("mbbankRun").set({ errorStreak: 0 }, { merge: true });
+  forget("mb:");
   return "";
 }
 
 export async function deleteMbCreds(db: any) {
   await credRef(db).delete();
+  forget("mb:");
 }
 
 /** dùng để biết phiên MB đang giữ trong bộ nhớ còn đúng tài khoản không (đổi mật khẩu → đăng nhập lại) */

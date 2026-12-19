@@ -1,4 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
+import { memo } from "../cache/memo.js";
+import { forgetSystemKeys, bumpSystemKeysVersion } from "../systemKeys/activeKeys.js";
 import { isSafeBaseUrlResolved } from "../../api/_safeUrl.js";
 import { CustomRequest } from "../firebaseAdmin.js";
 import { checkAdmin, maskKeyServer, requireAdminDb, sendApiError } from "../../api/_utils.js";
@@ -140,8 +142,9 @@ export default async function handler(req: CustomRequest, res: any) {
     const db = requireAdminDb();
     const col = db.collection("systemShopAiKeys");
 
+    if (req.method !== "GET") forgetSystemKeys(); // v19.7: sửa key → máy chủ này đọc lại danh sách key đang bật ngay
     if (req.method === "GET") {
-      const [snap, us] = await Promise.all([col.get(), db.collection("users").select("email", "displayName", "level", "levelExpiresAt", "role", "isBlocked").get()]);
+      const [snap, us] = await Promise.all([col.get(), memo<any>("users:sk", 120_000, () => db.collection("users").select("email", "displayName", "level", "levelExpiresAt", "role", "isBlocked").get())]); // v19.7: đệm 2 phút
       const keys = snap.docs.map((d: any) => toPublic(d.id, d.data()));
       keys.sort((a: any, b: any) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
       // danh sách để chọn người nhận (không cần quyền "Tài khoản")
@@ -426,5 +429,8 @@ export default async function handler(req: CustomRequest, res: any) {
     return res.status(400).json({ error: "Thao tác không hợp lệ." });
   } catch (err: any) {
     return sendApiError(res, err);
+  } finally {
+    // v19.7: báo mọi máy chủ đọc lại danh sách key (mỗi máy hỏi số phiên bản tối đa 1 lần/phút)
+    if (req.method !== "GET") { try { await bumpSystemKeysVersion(requireAdminDb()); } catch { forgetSystemKeys(); } }
   }
 }

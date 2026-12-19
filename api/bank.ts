@@ -1,8 +1,9 @@
 import { verifyUserToken, requireAdminDb, sendApiError } from "./_utils.js";
-import { loadMbConfig, runMbPoll } from "../lib/pay/mbbank/poll.js";
+import { loadMbConfig, loadMbConfigCached, runMbPoll } from "../lib/pay/mbbank/poll.js";
+import { memo } from "../lib/cache/memo.js";
 import { loadSepayConfig } from "../lib/pay/sepay.js";
 import { cronKey, sameSecret as same } from "../lib/pay/mbbank/cred.js";
-import { stationPull, stationReport, loadStation, stationOnline, noteStationOffline, markStationHot } from "../lib/pay/mbbank/station.js";
+import { stationPull, stationReport, loadStation, loadStationCached, stationOnline, noteStationOffline, markStationHot } from "../lib/pay/mbbank/station.js";
 
 /**
  * v18: Ngân hàng tự động — đọc giao dịch MB Bank (hàm riêng, vì cần bộ đọc mã captcha chạy bằng WebAssembly).
@@ -63,8 +64,9 @@ export default async function handler(req: any, res: any) {
       target = docs.find((d: any) => d.status === "pending") || docs[0] || null;
     }
 
-    const [cfg, sp] = await Promise.all([loadMbConfig(db), loadSepayConfig(db).catch(() => null)]);
-    const station = cfg.mode === "station" ? await loadStation(db) : null;
+    // v19.7: cấu hình MB / SePay và tài liệu trạm đọc qua bộ nhớ đệm (60 / 60 / 15 giây) — trang khách hỏi mỗi 20 giây
+    const [cfg, sp] = await Promise.all([loadMbConfigCached(db), memo("pay:sepay", 60_000, () => loadSepayConfig(db)).catch(() => null)]);
+    const station = cfg.mode === "station" ? await loadStationCached(db) : null;
     const stationOk = cfg.mode !== "station" || stationOnline(station);
     const mb = cfg.enabled && !cfg.authBlock && stationOk;
     const sepay = !!(sp?.enabled && sp.apiKey && sp.autoApprove);

@@ -1,4 +1,5 @@
 import { redactKeys } from "../../src/utils/redactKeys.js";
+import { memo } from "../cache/memo.js";
 import { FieldValue } from "firebase-admin/firestore";
 import { checkStaff, requireAdminDb, sendApiError, verifyUserToken } from "../../api/_utils.js";
 
@@ -164,7 +165,7 @@ export async function statsAdminHandler(req: any, res: any) {
     });
     let users: any[] = [];
     if (String(req.query?.users || "1") !== "0") {
-      const us = await db.collection("users").select("email", "displayName", "level", "role", "levelExpiresAt", "isBlocked").get();
+      const us: any = await memo("users:ts", 120_000, () => db.collection("users").select("email", "displayName", "level", "role", "levelExpiresAt", "isBlocked").get()); // v19.7: đệm 2 phút
       users = us.docs.map((d: any) => {
         const u = d.data() || {};
         const exp = u.levelExpiresAt?.toMillis ? u.levelExpiresAt.toMillis() : null;

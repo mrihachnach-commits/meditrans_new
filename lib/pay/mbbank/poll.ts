@@ -3,6 +3,8 @@ import { notify, tgEsc, vnd, APP_URL } from "../../notify/telegram.js";
 import { extractCodes, processBankTx, type Outcome } from "../bankCore.js";
 import { getMbCreds, credsTag, cronKey, secretOk, type MbCreds } from "./cred.js";
 import { serverRegion, regionNearVn, NET_CODES } from "./net.js";
+import { memo, forget } from "../../cache/memo.js";
+import { closeStaleAwaiting } from "../expireAwaiting.js";
 
 /**
  * v18: tự đọc giao dịch tiền vào tài khoản MB Bank rồi đối soát đơn nâng hạng (miễn phí, không qua cổng thanh toán).
@@ -40,11 +42,17 @@ export async function loadMbConfig(db: any): Promise<MbConfig> {
   };
 }
 
+/** v19.7: bản đọc qua bộ nhớ đệm 60 giây (trạm hỏi việc, trang khách hỏi trạng thái) — đỡ 1 lượt đọc mỗi lần gọi */
+export const loadMbConfigCached = (db: any) => memo("mb:cfg", 60_000, () => loadMbConfig(db));
+
 /** Số tài khoản nhận: số đi kèm tài khoản MB đã lưu (hoặc MBBANK_ACCOUNT_NO), nếu trống thì lấy ở Gói & bảng giá */
 export async function receivingAccount(db: any, creds: MbCreds): Promise<string> {
   if (creds.accountNo) return creds.accountNo;
-  const s = await db.collection("appConfig").doc("settings").get().catch(() => null);
-  return String(s?.data?.()?.bankTransfer?.accountNumber || "").replace(/\D/g, "");
+  // v19.7: số tài khoản ở Gói & bảng giá ít khi đổi → giữ 5 phút
+  return memo("mb:acct", 5 * 60_000, async () => {
+    const s = await db.collection("appConfig").doc("settings").get().catch(() => null);
+    return String(s?.data?.()?.bankTransfer?.accountNumber || "").replace(/\D/g, "");
+  });
 }
 
 /** Đơn đang chờ tiền: đã báo chuyển khoản (pending, trong 7 ngày) hoặc vừa lấy mã chuyển khoản (awaiting, trong 3 giờ) */
@@ -56,7 +64,9 @@ export async function openOrders(db: any) {
   ]);
   const out: Array<{ id: string; code: string; amount: number; status: string; at: number }> = [];
   for (const d of p.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 7 * 86400_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "pending", at: ms(r.updatedAt || r.createdAt) }); }
-  for (const d of a.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 3 * 3600_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "awaiting", at: ms(r.updatedAt || r.createdAt) }); }
+  // v19.7: đơn chưa báo chuyển khoản để quá 24 giờ → đóng luôn, các lần sau khỏi đọc lại
+  const closed = await closeStaleAwaiting(db, a.docs, now);
+  for (const d of a.docs) { if (closed.has(d.id)) continue; const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 3 * 3600_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "awaiting", at: ms(r.updatedAt || r.createdAt) }); }
   return out;
 }
 
@@ -175,6 +185,7 @@ export async function recordMbError(db: any, reason: PollReason, e: { isAuth: bo
   const streak = Number(prev.errorStreak || 0) + 1;
   await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: false, lastReason: reason, lastError: msg, lastErrorCode: code, errorStreak: streak }, { merge: true });
   if (e.isAuth) {
+    forget("mb:");
     await db.collection("payConfig").doc("mbbank").set({ authBlock: { at: new Date().toISOString(), code, message: msg } }, { merge: true });
     await notify(db, "station",
       `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(code)}): ${tgEsc(msg)}\n` +
@@ -194,10 +205,12 @@ export async function saveMbConfig(db: any, patch: { enabled: boolean; autoAppro
   const data: any = { enabled: patch.enabled, autoApprove: patch.autoApprove, updatedAt: new Date().toISOString(), updatedBy: by };
   if (patch.enabled && !cur.enabled) data.enabledAt = Date.now();
   await db.collection("payConfig").doc("mbbank").set(data, { merge: true });
+  forget("mb:");
 }
 export async function clearMbBlock(db: any, by: string) {
   await db.collection("payConfig").doc("mbbank").set({ authBlock: FieldValue.delete(), updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
   await db.collection("payConfig").doc("mbbankRun").set({ errorStreak: 0 }, { merge: true });
+  forget("mb:");
 }
 
 /** Trạng thái hiển thị ở Quản trị (không có mật khẩu, tên đăng nhập chỉ 2 ký tự cuối, tài khoản chỉ 4 số cuối) */

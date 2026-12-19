@@ -3,6 +3,8 @@ import { requireAdminDb, sendApiError } from "../../api/_utils.js";
 import { requirePerm, assertPerm } from "../admin/perms.js";
 import { stationAdminState } from "../pay/mbbank/station.js";
 import { KINDS, ERRS } from "./translationStats.js";
+import { memo } from "../cache/memo.js";
+import { closeStaleAwaiting } from "../pay/expireAwaiting.js";
 
 /**
  * v19.3: Tổng quan kinh doanh (trang /app/tong-quan, tự làm mới 30 giây).
@@ -12,15 +14,16 @@ import { KINDS, ERRS } from "./translationStats.js";
  *
  * Giữ chi phí đọc Firestore thấp khi trang để mở cả ngày:
  *  - Phần "chậm" (tổng thành viên, thành viên còn hạn trả phí, thành viên mới 30 ngày, giao dịch 30 ngày) tính lại
- *    tối đa 5 phút một lần, lưu ở adminCache/overview (mọi máy chủ dùng chung) → các lần làm mới khác chỉ tốn 1 lượt đọc.
+ *    tối đa 30 phút một lần (v19.7), lưu ở adminCache/overview (mọi máy chủ dùng chung) → các lần làm mới khác chỉ tốn 1 lượt đọc.
  *  - Phần "sống" (hôm nay) dùng truy vấn đếm (count) và truy vấn theo ngày, mỗi lần vài lượt đọc.
  *  - Số trang dịch đọc từ tài liệu cộng dồn toàn trang translationTotals/{YYYY-MM} (1 tài liệu / tháng), máy chủ ghi
  *    cùng lúc với thống kê từng người. Tháng chưa có tài liệu này (dữ liệu trước v19.3) được cộng lại MỘT lần.
  */
 const DAY = 86_400_000;
 const VN_OFFSET = 7 * 3_600_000;
-const SLOW_MS = 5 * 60_000;
-const LIVE_MS = 15_000;
+// v19.7: phần chậm 30 phút (trước 5), kết quả dùng chung 45 giây (trước 15) — trang tự làm mới 60 giây
+const SLOW_MS = 30 * 60_000; // v19.7: biểu đồ 30 ngày tính lại mỗi 30 phút (trước 5 phút, rồi 10 phút)
+const LIVE_MS = 45_000;
 const vnDay = (t: number) => new Date(t + VN_OFFSET).toISOString().slice(0, 10);
 const vnStart = (day: string) => Date.parse(`${day}T00:00:00Z`) - VN_OFFSET;
 const ms = (v: any): number | null => {
@@ -148,8 +151,9 @@ export async function buildOverview(db: any, now = Date.now()) {
     countNewUsers(db, t0),
     db.collection("upgradeRequests").where("decidedAt", ">=", Timestamp.fromMillis(t0)).get(),
     db.collection("upgradeRequests").where("status", "in", ["pending", "awaiting"]).get(),
-    translationTotals(db, month),
-    translationTotals(db, prevMonth),
+    // v19.7: tháng này giữ 60 giây, tháng trước (không còn đổi) giữ 1 giờ
+    memo(`ov:tot:${month}`, 60_000, () => translationTotals(db, month)),
+    memo(`ov:tot:${prevMonth}`, 3_600_000, () => translationTotals(db, prevMonth)),
     countOf(db.collection("translationStats").where("lastDay", "==", today)),
     stationAdminState(db).catch(() => null),
   ]);
@@ -188,7 +192,9 @@ export async function buildOverview(db: any, now = Date.now()) {
   for (const k of ERRS) errMonth[k] = num(curTot?.err?.[k]);
 
   // ---- Đơn hàng đang mở ----
-  const open = openSnap.docs.map((d: any) => ({ id: d.id, x: d.data() || {} }))
+  // v19.7: đơn chưa báo chuyển khoản quá 24 giờ → tự đóng (lần sau khỏi đọc lại)
+  const closedNow = await closeStaleAwaiting(db, openSnap.docs, now);
+  const open = openSnap.docs.filter((d: any) => !closedNow.has(d.id)).map((d: any) => ({ id: d.id, x: d.data() || {} }))
     .map(({ id, x }: any) => ({ id, status: String(x.status), at: ms(x.updatedAt) ?? ms(x.createdAt) ?? 0, amount: Math.max(0, Math.round(num(x.amount))), pkg: PKG_SHORT[x.pkg] || String(x.pkg || ""), who: maskEmail(x.email) }));
   const pending = open.filter((o: any) => o.status === "pending");
   const awaiting = open.filter((o: any) => o.status === "awaiting" && now - o.at < DAY);

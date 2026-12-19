@@ -4,6 +4,8 @@ import { accessibleKeys } from "../../lib/systemKeys/access.js";
 import { mySupportKeys } from "../../lib/supportKeys/supportKeys.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
 import { isPrimaryAdminToken } from "../_utils.js";
+import { memo } from "../../lib/cache/memo.js";
+import { activeSystemKeys } from "../../lib/systemKeys/activeKeys.js";
 import { trialConfigFrom, trialKeys, hasOwnKey, readTrialUsage } from "../../lib/trial/trial.js";
 
 /**
@@ -29,12 +31,13 @@ export default async function handler(req: any, res: any) {
   try {
     const dbId = firebaseConfig.firestoreDatabaseId || 'ai-studio-274cca7a-128b-4f84-92a2-6b79856d515b';
     const db = getAdminFirestore(adminApp, dbId);
-    const [snap, us] = await Promise.all([db.collection("systemShopAiKeys").where("isActive", "==", true).get(), db.collection("users").doc(decoded.uid).get()]);
+    // v19.7: key hệ thống đọc qua bộ nhớ đệm 60 giây (trước đây mỗi lần hỏi đọc lại mọi key)
+    const [keys, us] = await Promise.all([activeSystemKeys(db), db.collection("users").doc(decoded.uid).get()]);
     const primary = isPrimaryAdminToken(decoded);
     const profile: any = us.exists ? us.data() : null;
     if (profile?.isBlocked && !primary) return res.status(200).json({ available: false });
     const level = getEffectiveUserLevel(profile, primary);
-    const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+    const docs = keys.map((k: any) => ({ ...k }));
     const { mine, pool } = accessibleKeys(docs, decoded.uid, level);
     // v13: key hỗ trợ đã mua — chỉ báo "có", không trả key về trình duyệt
     const support = (await mySupportKeys(db, decoded.uid).catch(() => [])).length > 0;
@@ -44,8 +47,9 @@ export default async function handler(req: any, res: any) {
     // v12.22: dịch thử — chỉ báo số trang còn lại, không báo số key
     let trial: { left: number; total: number; request?: any } | undefined;
     if (!available) {
-      const cfgSnap = await db.collection("appConfig").doc("settings").get().catch(() => null);
-      const cfg = trialConfigFrom(cfgSnap?.data?.());
+      // v19.7: cấu hình dịch thử dùng chung cho mọi người → đệm 60 giây
+      const cfgData = await memo("cfg:settings", 60_000, async () => (await db.collection("appConfig").doc("settings").get()).data?.() ?? null).catch(() => null);
+      const cfg = trialConfigFrom(cfgData ?? undefined);
       if (cfg.enabled && trialKeys(docs).length && !(await hasOwnKey(db, decoded.uid))) {
         const u = await readTrialUsage(db, decoded.uid);
         const total = cfg.pages + u.bonus; // v13: trang chung + trang được duyệt thêm riêng cho tài khoản này

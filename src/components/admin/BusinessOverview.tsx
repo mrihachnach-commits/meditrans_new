@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * v19.3: Tổng quan kinh doanh — trang riêng /app/tong-quan, kiểu màn hình treo tường.
  *  - Vừa đúng một màn hình, không cuộn; tự co giãn cho máy tính, máy tính bảng (ngang/dọc) và điện thoại.
- *  - Tự làm mới 30 giây một lần; tạm dừng khi thẻ trình duyệt bị ẩn, tải ngay khi quay lại.
+ *  - Tự làm mới 60 giây một lần; tạm dừng khi thẻ trình duyệt bị ẩn, tải ngay khi quay lại.
  *  - Làm mới chỉ thay số, không hiện vòng tải lại → không nhấp nháy. Mất mạng thì giữ số cũ và báo nhỏ ở góc.
  *  - Quyền xem do máy chủ kiểm tra (/api/admin/overview).
  */
@@ -19,7 +19,7 @@ export interface OverviewData {
   station: null | { total: number; online: number; lastReportAt: string | null; list: { name: string; state: string }[] };
 }
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 60_000; // v19.7: 60 giây (trước 30) — đỡ một nửa lượt đọc khi để trang mở cả ngày
 const nf = new Intl.NumberFormat('vi-VN');
 const n = (v: number) => nf.format(Math.round(v || 0));
 /** tiền: dưới 1 triệu ghi đủ; từ 1 triệu ghi gọn "1,25 tr" */
@@ -183,7 +183,7 @@ function Dashboard({ d, err, onFull }: { d: OverviewData; err: string; onFull: (
         <h1><b>MedTran</b> · Tổng quan kinh doanh</h1>
         <div className="bo-meta">
           <span><span className={`bo-dot${err ? ' off' : ''}`} />{err ? 'Đang thử kết nối lại' : `Cập nhật ${hm(d.at)}`}</span>
-          <span className="bo-hide-sm">Tự làm mới 30 giây</span>
+          <span className="bo-hide-sm">Tự làm mới 60 giây</span>
           <button type="button" className="bo-btn bo-hide-sm" onClick={onFull}>Toàn màn hình</button>
           <a className="bo-btn" href="/app/">Về ứng dụng</a>
         </div>
@@ -334,7 +334,7 @@ export const BusinessOverview = React.memo(function BusinessOverview({ getIdToke
   if (!data) {
     return (
       <div className="bo-gate"><style>{CSS}</style>
-        <div>{err ? <><p style={{ margin: '0 0 12px' }}>Chưa tải được số liệu: {err}</p><p style={{ color: '#a8b6d6', margin: 0 }}>Trang sẽ tự thử lại sau 30 giây.</p></> : <p style={{ margin: 0, color: '#a8b6d6' }}>Đang tải số liệu…</p>}</div>
+        <div>{err ? <><p style={{ margin: '0 0 12px' }}>Chưa tải được số liệu: {err}</p><p style={{ color: '#a8b6d6', margin: 0 }}>Trang sẽ tự thử lại sau 60 giây.</p></> : <p style={{ margin: 0, color: '#a8b6d6' }}>Đang tải số liệu…</p>}</div>
       </div>
     );
   }

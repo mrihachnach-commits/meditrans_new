@@ -9,6 +9,10 @@ import {
 import { writeAdminLog } from "./adminLog.js";
 import { pickFreeSupportKey, notifySupportStock } from "../supportKeys/supportKeys.js";
 import { checkPercentPromo, readPromoForApproval, priceWithPromo, launchPercentFor, normCode } from "../promo/promoCodes.js";
+/** v19.7: báo trạm MB có đơn chờ tiền mới (nạp trễ như các lệnh /tram bên dưới; lỗi thì bỏ qua) */
+async function stampStationOrders(db: any) {
+  try { await (await import("../pay/mbbank/station.js")).stampStationOrders(db); } catch { /* trạm tự đọc lại sau tối đa 5 phút */ }
+}
 
 /**
  * v12.5: sự kiện gửi Telegram cho quản trị + yêu cầu nâng hạng.
@@ -209,6 +213,9 @@ export async function upgradeIntentHandler(req: any, res: any) {
       const x = same.data() || {};
       const reopen = x.status === "closed";
       const changed = Number(x.amount) !== pr.amount || String(x.promoCode || "") !== pr.promoCode;
+      // v19.7: khách mở lại đơn chờ tiền đã lâu (trạm chỉ theo dõi đơn chờ tiền cập nhật trong 3 giờ) → làm mới giờ cập nhật
+      const stale = x.status === "awaiting" && Date.now() - (toMillis(x.updatedAt) || 0) > 3600_000;
+      if (stale && !changed && !reopen) await same.ref.update({ updatedAt: FieldValue.serverTimestamp() });
       if ((changed || reopen) && x.status !== "pending") {
         await same.ref.update({
           amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, promoCode: pr.promoCode, promoCodePercent: pr.promoCodePercent,
@@ -216,6 +223,8 @@ export async function upgradeIntentHandler(req: any, res: any) {
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
+      // v19.7: đơn chờ tiền (mới mở lại / đổi số tiền / còn awaiting) → trạm đọc lại danh sách đơn ở lần hỏi kế tiếp
+      if (x.status !== "pending" || reopen) await stampStationOrders(db);
       return res.status(200).json({ code: x.code, amount: x.status === "pending" ? x.amount : pr.amount, mode: "transfer", id: same.id, status: x.status === "pending" ? "pending" : "awaiting", promoCode: x.status === "pending" ? String(x.promoCode || "") : pr.promoCode });
     }
     const todayCount = mine.docs.filter((d: any) => (toMillis(d.data()?.createdAt) || 0) >= vnDayStart().getTime()).length;
@@ -233,6 +242,7 @@ export async function upgradeIntentHandler(req: any, res: any) {
       amount: pr.amount, listAmount: pr.listAmount, promo: pr.promo, promoCode: pr.promoCode, promoCodePercent: pr.promoCodePercent, mode: "transfer",
       code, memo: code, note: "", status: "awaiting", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
+    await stampStationOrders(db); // v19.7: trạm đọc lại danh sách đơn ở lần hỏi kế tiếp
     return res.status(200).json({ code, amount: pr.amount, mode: "transfer", id: ref.id, status: "awaiting", promoCode: pr.promoCode });
   } catch (err: any) { return sendApiError(res, err); }
 }
@@ -293,6 +303,7 @@ export async function upgradeRequestHandler(req: any, res: any) {
     const wasPending = !!pending && pending.data()?.status === "pending";
     if (pending) { id = pending.id; await pending.ref.update({ ...data, closedAt: FieldValue.delete(), closedBy: FieldValue.delete(), closedReason: FieldValue.delete(), supersededBy: FieldValue.delete() }); }
     else { const r = await col.add({ ...data, createdAt: FieldValue.serverTimestamp() }); id = r.id; }
+    if (mode === "transfer") await stampStationOrders(db); // v19.7: có đơn báo chuyển khoản → trạm đọc lại danh sách đơn
 
     // Báo cho chính người gửi: đã gửi, đang chờ duyệt
     try {
@@ -666,6 +677,13 @@ export async function telegramWebhookHandler(req: any, res: any) {
     if (m?.chat?.id !== undefined) {
       const cid = String(m.chat.id), fid = String(m.from?.id ?? "");
       const isTram = /^\/(tram|trạm)(@\w+)?\b/i.test(String(m.text || "").trim());
+      // v19.6: trả lời tin "Nhập số trang" (xin thêm trang dịch thử) — chỉ bot chính hoặc bot Duyệt đơn
+      if (m.reply_to_message && (!bot || botParam === "approve")) {
+        const canAct = bot ? (!!B!.botRecipient(bot, cid) && B!.botAllows(bot, cid, fid, String(m.chat.type || "")))
+          : (!!cfg.chatId && cid === cfg.chatId && (cfg.approverIds.includes(fid) || (m.chat.type === "private" && cid === fid)));
+        const { handleTrialReply } = await import("../trial/trialRequests.js");
+        if (await handleTrialReply(db, tok, key, m, canAct).catch((e: any) => { console.warn("[tg trial reply]", e?.message || e); return false; })) return res.status(200).json({ ok: true });
+      }
       if (bot) {
         // bot riêng: người lạ nhắn /start → chờ quản trị chấp nhận; /tram chỉ ở bot Hệ thống, cho người nhận đã được chấp nhận
         if (isTram && botParam === "system" && B!.botRecipient(bot, cid)) {
@@ -730,6 +748,19 @@ export async function telegramWebhookHandler(req: any, res: any) {
       return res.status(200).json({ ok: true });
     }
     if (bot && botParam !== "approve") { await ans("Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
+    // v19.6: nút trên tin xin thêm trang dịch thử (+5/+10/+20/+50, Số khác, Từ chối)
+    {
+      const T = await import("../trial/trialRequests.js");
+      if (T.TRIAL_OPS.includes(op)) {
+        const parts = String(cq.data || "").split(":");
+        const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || fromId;
+        await T.handleTrialCallback({
+          db, tok, key, chatId, msgId, fromId, who, actorBase, ans, edit,
+          log: (summary, uid, email) => writeAdminLog({ actorUid: `telegram:${fromId}`, actorEmail: actorBase, action: "trial-requests", summary, targetUid: uid, targetEmail: email }).then(() => undefined, () => undefined),
+        }, op, String(parts[1] || ""), String(parts[2] || ""), String(parts[3] || ""));
+        return res.status(200).json({ ok: true });
+      }
+    }
     if (!id || !/^[A-Za-z0-9]{3,40}$/.test(id)) { await ans("Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
     const snap = await db.collection("upgradeRequests").doc(id).get();
     if (!snap.exists) { await ans("Yêu cầu không còn tồn tại.", true); await edit(`${tgEsc(cq.message?.text || "")}\n\n<i>Yêu cầu đã bị xoá.</i>`); return res.status(200).json({ ok: true }); }

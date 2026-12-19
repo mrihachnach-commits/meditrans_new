@@ -83,7 +83,7 @@ export type TgButton = { text: string; url: string };
 export type SentRef = { b: string; c: string; m: number };
 
 /** Gửi một tin vào cuộc trò chuyện đã kết nối. Trả true nếu gửi được. Không bao giờ ném lỗi. */
-export async function notify(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = [], skipKey?: string, callbacks?: TgCallbackButton[]): Promise<boolean> {
+export async function notify(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = [], skipKey?: string, callbacks?: CbRows): Promise<boolean> {
   return (await notifyEx(db, event, html, buttons, skipKey, callbacks)).length > 0;
 }
 
@@ -92,7 +92,7 @@ export async function notify(db: any, event: NotifyEvent, html: string, buttons:
  * từng người nhận của bot đó; chưa có → gửi qua bot chính như trước. Bật/tắt từng loại vẫn dùng chung (notifyConfig/main.events).
  * skipKey "<bot>:<chatId>" = bỏ qua cuộc trò chuyện vừa bấm nút. Trả danh sách tin đã gửi. Không bao giờ ném lỗi.
  */
-export async function notifyEx(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = [], skipKey?: string, callbacks?: TgCallbackButton[]): Promise<SentRef[]> {
+export async function notifyEx(db: any, event: NotifyEvent, html: string, buttons: TgButton[] = [], skipKey?: string, callbacks?: CbRows): Promise<SentRef[]> {
   const out: SentRef[] = [];
   try {
     const cfg = await loadNotifyConfig(db);
@@ -120,7 +120,7 @@ export async function notifyEx(db: any, event: NotifyEvent, html: string, button
 }
 
 export type TgCallbackButton = { text: string; data: string };
-type CbRows = TgCallbackButton[] | TgCallbackButton[][];
+export type CbRows = TgCallbackButton[] | TgCallbackButton[][];
 const keyboard = (buttons: TgButton[] = [], callbacks: CbRows = []) => {
   const rows: any[] = [];
   const cbRows: TgCallbackButton[][] = callbacks.length && Array.isArray(callbacks[0]) ? (callbacks as TgCallbackButton[][]) : callbacks.length ? [callbacks as TgCallbackButton[]] : [];

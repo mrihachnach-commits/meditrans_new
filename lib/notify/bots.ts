@@ -32,7 +32,7 @@ export const BOT_META: Record<BotId, { name: string; username: string; about: st
   approve: {
     name: "MeT Duyệt đơn", username: "MedTranDuyetDonBot",
     short: "Duyệt đơn nâng cấp MedTran.",
-    about: "Bot nội bộ của MedTran: đơn chờ duyệt có nút Duyệt / Từ chối và kết quả duyệt. Chỉ người được quản trị chấp nhận mới nhận tin.",
+    about: "Bot nội bộ của MedTran: đơn chờ duyệt có nút Duyệt / Từ chối, xin thêm trang dịch thử có nút chọn số trang, và kết quả duyệt. Chỉ người được quản trị chấp nhận mới nhận tin.",
     control: "Được bấm Duyệt / Từ chối",
   },
   system: {

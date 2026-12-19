@@ -1,6 +1,8 @@
 import { redactKeys } from "../../src/utils/redactKeys.js";
 import { accessibleKeys, orderKeys } from "../../lib/systemKeys/access.js";
 import { mySupportKeys } from "../../lib/supportKeys/supportKeys.js";
+import { activeSystemKeys } from "../../lib/systemKeys/activeKeys.js";
+import { memo, forget } from "../../lib/cache/memo.js";
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { firebaseConfig, getAdminApp, getAdminFirestore } from "../../lib/firebaseAdmin.js";
 import { getEffectiveUserLevel } from "../../src/types.js";
@@ -129,10 +131,9 @@ export default async function handler(req: any, res: any) {
 
   let userProfile: any = null;
   try {
-    const snap = await adminDb.collection("users").doc(uid).get();
-    if (snap.exists) {
-      userProfile = snap.data();
-    }
+    // v19.7: hồ sơ giữ 60 giây trong bộ nhớ máy chủ (dịch một tài liệu gọi hàng chục trang liền nhau).
+    // Hồ sơ không cho dùng key hệ thống (bị khoá / thiếu Level) thì đọc lại bản mới ngay, để vừa được duyệt là dùng được.
+    userProfile = await memo(`u:${uid}`, 60_000, async () => { const s = await adminDb.collection("users").doc(uid).get(); return s.exists ? s.data() : null; });
   } catch (e: any) {
     console.error("[api/ai/chat] Error reading user doc:", e.message);
     // v11.20: không đọc được hồ sơ (mạng, hết hạn mức Firestore) → 503, không trả nhầm "chưa đủ Level 2"
@@ -149,20 +150,33 @@ export default async function handler(req: any, res: any) {
     return res.status(403).json({ error: "Tài khoản của bạn đã bị khóa." });
   }
 
-  const effectiveLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
+  let effectiveLevel = getEffectiveUserLevel(userProfile, isPrimaryAdmin);
 
   // v12.20: key hệ thống được chia sẻ riêng (mọi Level) hoặc toàn hệ thống (từ Level quản trị đặt, mặc định 4)
   let allSysKeys: any[] = [];
   try {
-    const snap = await adminDb.collection("systemShopAiKeys").where("isActive", "==", true).get();
-    allSysKeys = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+    allSysKeys = (await activeSystemKeys(adminDb)).map(k => ({ ...k })); // v19.7: bộ nhớ đệm 60 giây
   } catch (e: any) {
     console.error("[api/ai/chat] Error fetching systemShopAiKeys:", redactKeys(e.message));
   }
   const access = accessibleKeys(allSysKeys, uid, effectiveLevel);
   // v13: key hỗ trợ đã mua (kho riêng supportKeys) chạy như key chia sẻ riêng → mọi Level, dùng trước key toàn hệ thống
-  try { access.mine.unshift(...(await mySupportKeys(adminDb, uid))); }
+  try { access.mine.unshift(...(await memo(`sk:${uid}`, 60_000, () => mySupportKeys(adminDb, uid)))); }
   catch (e: any) { console.error("[api/ai/chat] Error fetching supportKeys:", redactKeys(e.message)); }
+  // v19.7: bản giữ trong bộ nhớ cho thấy chưa được dùng key nào → đọc lại hồ sơ và key hỗ trợ bản mới (vừa được duyệt / vừa mua)
+  if (!access.mine.length && !access.pool.length && !isPrimaryAdmin) {
+    forget(`u:${uid}`); forget(`sk:${uid}`);
+    try {
+      const fresh = await adminDb.collection("users").doc(uid).get();
+      userProfile = fresh.exists ? fresh.data() : null;
+      if (userProfile?.isBlocked) return res.status(403).json({ error: "Tài khoản của bạn đã bị khóa." });
+      effectiveLevel = getEffectiveUserLevel(userProfile, false);
+      const again = accessibleKeys(allSysKeys, uid, effectiveLevel);
+      access.mine.splice(0, access.mine.length, ...again.mine);
+      access.pool.splice(0, access.pool.length, ...again.pool);
+      access.mine.unshift(...(await mySupportKeys(adminDb, uid)));
+    } catch (e: any) { console.error("[api/ai/chat] Error re-reading profile:", redactKeys(e.message)); }
+  }
   // v12.22: dịch thử — tài khoản chưa có key riêng, chưa được chia sẻ key hệ thống → dùng key Gemini của hệ thống, N trang/tài khoản
   let trialPageId = "";
   let trialMode = false;

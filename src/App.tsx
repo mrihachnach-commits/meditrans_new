@@ -1493,6 +1493,7 @@ export default function App() {
   useEffect(() => { userRoleRef.current = userRole; }, [userRole]);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [allUsers, setAllUsers] = useState<any[]>([]);
+  type UsersFetchMode = 'open' | 'soft' | 'force';
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
   const [isUserProfileLoaded, setIsUserProfileLoaded] = useState(false);
   const [systemShopAiKeys, setSystemShopAiKeys] = useState<SystemShopAiKey[]>([]);
@@ -1975,11 +1976,15 @@ export default function App() {
       } catch { /* mạng lỗi → giữ trạng thái cũ */ }
     };
     check();
-    const t = setInterval(check, 5 * 60 * 1000);
-    const onFocus = () => check();
+    // v19.7: hỏi lại mỗi 10 phút (trước 5); quay lại thẻ thì chỉ hỏi khi lần trước đã quá 2 phút — mỗi lần hỏi tốn lượt đọc Firestore
+    let lastAt = Date.now();
+    const run = () => { lastAt = Date.now(); void check(); };
+    const t = setInterval(run, 10 * 60 * 1000);
+    const onFocus = () => { if (Date.now() - lastAt > 2 * 60 * 1000) run(); };
+    const onPool = () => run();
     window.addEventListener('focus', onFocus);
-    window.addEventListener('meditrans:system-pool-changed', onFocus);
-    return () => { alive = false; clearInterval(t); window.removeEventListener('focus', onFocus); window.removeEventListener('meditrans:system-pool-changed', onFocus); };
+    window.addEventListener('meditrans:system-pool-changed', onPool);
+    return () => { alive = false; clearInterval(t); window.removeEventListener('focus', onFocus); window.removeEventListener('meditrans:system-pool-changed', onPool); };
   }, [user, effectiveUserLevel]);
 
   // v12.22: dịch thử miễn phí — chưa có key riêng, chưa được chia sẻ key hệ thống, còn trang dịch thử
@@ -3078,10 +3083,35 @@ export default function App() {
   // v19.3: hàm ổn định cho trang Quản trị. Trước đây truyền hàm viết tại chỗ → mỗi lần App vẽ lại là các mục quản trị
   // tải lại dữ liệu; một lần tải lỗi hiện thông báo → App vẽ lại → tải lại → lỗi… thành vòng lặp làm web nhấp nháy liên tục.
   const adminGetIdToken = useCallback(() => (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve('')), []);
-  const fetchAllUsersRef = useRef<() => Promise<void>>(async () => {});
-  const adminRefreshUsers = useCallback(() => fetchAllUsersRef.current(), []);
-  const fetchAllUsers = async () => {
+  const fetchAllUsersRef = useRef<(mode?: UsersFetchMode) => Promise<void>>(async () => {});
+  // v19.7: nút "Làm mới" (truyền sự kiện bấm) → tải lại ngay; các chỗ khác (duyệt đơn, khôi phục tài khoản) → tải lại tối đa 1 lần/phút
+  const adminRefreshUsers = useCallback((arg?: unknown) => fetchAllUsersRef.current(arg ? 'force' : 'soft'), []);
+  // v19.7: danh sách tài khoản đọc MỌI hồ sơ (1 lượt đọc Firestore / tài khoản). Mở lại Quản trị trong 5 phút → dùng lại danh sách cũ;
+  // sau khi khoá / đổi vai trò / xoá / tạo một tài khoản chỉ đọc lại đúng tài khoản đó (refreshOneUser).
+  const usersFetchedAtRef = useRef(0);
+  const usersSoftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshOneUser = async (uid: string) => {
+    if (!uid) return;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      const d: any = snap.exists() ? { ...snap.data(), uid } : null;
+      setAllUsers(prev => {
+        const rest = prev.filter(u => u.uid !== uid);
+        if (!d || d.deletedAt) return rest;
+        return prev.some(u => u.uid === uid) ? prev.map(u => (u.uid === uid ? d : u)) : [d, ...rest];
+      });
+    } catch { void fetchAllUsersRef.current('force'); }
+  };
+  const fetchAllUsers = async (mode: UsersFetchMode = 'open') => {
     if (!isStaff || !user || !staffCan('users')) return;
+    const age = Date.now() - usersFetchedAtRef.current;
+    if (mode === 'open' && age < 5 * 60_000 && allUsers.length) return;
+    if (mode === 'soft' && age < 60_000) {
+      if (!usersSoftTimerRef.current) usersSoftTimerRef.current = setTimeout(() => { usersSoftTimerRef.current = null; void fetchAllUsersRef.current('force'); }, 60_000 - age);
+      return;
+    }
+    if (usersSoftTimerRef.current) { clearTimeout(usersSoftTimerRef.current); usersSoftTimerRef.current = null; }
+    usersFetchedAtRef.current = Date.now();
     fetchUserKeysMap();
     setIsFetchingUsers(true);
     
@@ -3259,7 +3289,7 @@ export default function App() {
           }
         }
         if (data.uid) void logUserHistory(data.uid, { type: 'create', summary: `${data.reopened ? 'Quản trị mở lại tài khoản bị chặn' : 'Quản trị tạo tài khoản'} (${userData?.email || ''}, Level ${userData?.level ?? 1}${userData?.cloudStorageEnabled ? ', bật gói Lưu trữ' : ''})` });
-        await fetchAllUsers();
+        if (data.uid) await refreshOneUser(data.uid); else await fetchAllUsers('force');
         return { reopened: !!data.reopened };
       } else {
         if (data.apiLink) setApiActivationLink(data.apiLink);
@@ -3287,7 +3317,7 @@ export default function App() {
       void clearUserPermissionCache(uid); // v11.18: chặn/mở có hiệu lực ngay trên API hosting
       void logUserHistory(uid, { type: 'block', summary: currentBlocked ? 'Mở khoá tài khoản' : 'Khoá tài khoản', to: !currentBlocked });
       showToast(currentBlocked ? `Đã khôi phục tài khoản ${email}` : `Đã chặn tài khoản ${email}`, 'success');
-      await fetchAllUsers();
+      await refreshOneUser(uid);
     } catch (error: any) {
       console.error("Error toggling block status:", error);
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
@@ -3318,7 +3348,7 @@ export default function App() {
         ? { status: 'down', title: 'Vai trò đã thay đổi', body: 'Tài khoản của bạn không còn quyền Quản trị; quay về Level theo gói đang dùng.' }
         : { status: 'up', title: 'Bạn được cấp quyền Quản trị', body: 'Tài khoản của bạn được cấp quyền Quản trị (Level 5). Mở menu tài khoản → Quản trị để bắt đầu.' });
       showToast(`Đã cập nhật vai trò thành ${newRole === 'admin' || newRole === 'deputy' ? `Quản trị (Level 5)${groupName ? `, nhóm ${groupName}` : ''}` : 'Thành viên'}`, 'success');
-      await fetchAllUsers();
+      await refreshOneUser(uid);
     } catch (error: any) {
       console.error("Error updating role:", error);
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
@@ -3386,7 +3416,7 @@ export default function App() {
       if (data.success) {
         showToast(`Đã xoá ${email}. Tài khoản nằm ở mục Tài khoản đã xoá và khôi phục được.`, 'success');
         setPendingDeleteUid(null);
-        await fetchAllUsers();
+        await refreshOneUser(uid);
       } else {
         showToast(data.error || "Không thể xóa người dùng", 'error');
       }

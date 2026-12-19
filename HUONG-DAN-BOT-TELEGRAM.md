@@ -5,7 +5,7 @@ Không tạo bot nào thì MedTran vẫn gửi mọi tin qua bot chính như tr�
 | Tên hiển thị | Username gợi ý | Nhận tin |
 |---|---|---|
 | MeT Tiền về | MedTranTienVeBot | tiền vào, kết quả khớp đơn |
-| MeT Duyệt đơn | MedTranDuyetDonBot | đơn chờ duyệt, nút Duyệt / Từ chối |
+| MeT Duyệt đơn | MedTranDuyetDonBot | đơn chờ duyệt, nút Duyệt / Từ chối; xin thêm trang dịch thử, nút +5/+10/+20/+50, Số khác, Từ chối |
 | MeT Hệ thống | MedTranHeThongBot | trạm MB, kho key, báo cáo ngày, /tram |
 | MeT Chuyên môn | MedTranChuyenMonBot | tài khoản, dịch thuật, việc khác |
 
