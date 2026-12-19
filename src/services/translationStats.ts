@@ -18,7 +18,7 @@ export interface ErrDetail { k: StatKind; r: StatErr; st?: number; name?: string
 interface Batch { day: string; c: Partial<Record<StatKind, Cell>>; err: Partial<Record<StatErr, number>>; docs: number; n: number; errs?: ErrDetail[] }
 
 const PENDING_KEY = 'medtran_stats_pending';
-const APP_VERSION = '19.4.0';
+const APP_VERSION = '19.5.0';
 const DOCS_KEY = 'medtran_stats_docs';
 const FLUSH_AFTER_MS = 20_000;
 const FLUSH_AT = 15;

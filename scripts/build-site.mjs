@@ -377,10 +377,10 @@ function head({ title, description, url, type = "website", extra = "", ld, robot
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="icon" href="/favicon.ico?v=3" sizes="48x48" />
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
-<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png?v=3" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+<link rel="icon" href="/favicon.ico?v=4" sizes="48x48" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png?v=4" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=4" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}" />
 <meta name="robots" content="${robots}" />
