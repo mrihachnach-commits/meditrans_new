@@ -7,13 +7,21 @@ Tiền về tài khoản với nội dung là mã chuyển khoản (`MT…` ho�
 
 Cả hai đang **tắt** sau khi cài. Khi tắt, mọi thứ chạy như cũ: khách bấm "Tôi đã chuyển khoản", anh duyệt tay trong app hoặc trên Telegram. Hướng dẫn này cũng có ngay trong app: **Quản trị → Ngân hàng tự động**.
 
+## Có gì mới ở v19.3
+
+- **Máy trạm dự phòng:** mỗi máy một mã, có tên; chỉ một máy đọc MB, máy kia chờ sẵn và tự nhận việc khi máy chính im lặng quá 3 phút. Trang Quản trị hiện "X/Y máy trạm đang liên lạc" và danh sách từng máy (Đổi tên, Giao đọc MB, Tạm dừng, Thu hồi). Chi tiết: HUONG-DAN-TRAM-MB.md, mục "Thêm máy dự phòng".
+- **Lệnh /tram trên Telegram** (nhóm quản trị đã kết nối, người có quyền duyệt): xem máy nào đang chạy, giao đọc MB cho máy khác, tạm dừng một máy.
+- **Nhịp đọc MB theo đơn:** không có đơn chờ thì trạm không đụng tới MB; khách đang ở màn chuyển khoản thì đọc 20 giây/lần; đơn cũ hơn 10 phút thì 3 phút/lần.
+- **Nhanh hơn:** cửa sổ Nâng cấp của khách nghe trực tiếp đơn, được duyệt là đổi ngay; thường khách được nâng cấp trong khoảng nửa phút (trước đây có lúc hơn 2 phút).
+- Các màn đơn hàng ghi đúng nguồn **"MB Bank ghi nhận tiền về"** hay **"SePay ghi nhận tiền về"** (cả đơn cũ).
+
 ## Có gì mới ở v19.2: trạm ở nhà
 
 Đã kiểm chứng (bằng tệp thử trên Vercel và trên hosting): **MB không trả lời các máy chủ trên mạng**, kể cả hosting ở Hà Nội. Vì vậy từ v19.2, việc đăng nhập MB làm bằng **trạm ở nhà**: một chương trình nhỏ chạy trên máy Windows ở nhà, đọc MB qua mạng gia đình rồi gửi giao dịch về MedTran. Phần đối soát, tự duyệt, Telegram vẫn như dưới đây.
 
 - Bước 1 (`BANK_SECRET`) và bước 2 (tài khoản MB trên web) **giữ nguyên**.
 - Thêm bước 3 **Chọn ai đăng nhập MB** → **Trạm ở nhà**, tạo mã trạm, cài chương trình trên máy ở nhà. Hướng dẫn từng bước: tệp **HUONG-DAN-TRAM-MB.md** (cũng có trong thư mục chương trình trạm).
-- Ở chế độ trạm, mục "Khi nào MedTran đọc MB" và mục "quá giờ chờ" bên dưới không còn áp dụng: trạm tự hỏi MedTran mỗi 60 giây và chỉ đăng nhập MB khi có đơn chờ tiền.
+- Ở chế độ trạm, mục "Khi nào MedTran đọc MB" và mục "quá giờ chờ" bên dưới không còn áp dụng: trạm tự hỏi MedTran (v19.3: khoảng 30 giây một lần) và chỉ đăng nhập MB khi có đơn chờ tiền.
 
 ## Có gì mới ở v19
 

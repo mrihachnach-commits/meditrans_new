@@ -26,6 +26,12 @@ type Mb = {
 type Station = {
   hasKey: boolean; keyTail: string; createdAt: string | null; online: boolean; lastSeenAt: string | null; lastReportAt: string | null;
   version: string; host: string; minVersion: string; outdated: boolean; lastOk: boolean; lastError: string; lastErrorCode: string; checkPending: boolean; serverUrl: string;
+  // v19.3: nhiều máy trạm (máy dự phòng)
+  stations?: StationRow[]; activeId?: string; maxStations?: number;
+};
+type StationRow = {
+  id: string; name: string; keyTail: string; createdAt: string | null; online: boolean; active: boolean; lastSeenAt: string | null; lastReportAt: string | null;
+  version: string; host: string; outdated: boolean; lastOk: boolean; lastError: string; lastErrorCode: string; paused: boolean;
 };
 type State = { sepay: Sepay; mbbank: Mb; events: Ev[] };
 export type BankTab = 'overview' | 'mbbank' | 'sepay';
@@ -48,7 +54,8 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   const [check, setCheck] = React.useState<any>(null);
   const [cred, setCred] = React.useState({ user: '', pass: '', account: '' });
   const [showPass, setShowPass] = React.useState(false);
-  const [stationKey, setStationKey] = React.useState('');
+  const [stationKey, setStationKey] = React.useState<{ key: string; name: string } | null>(null);
+  const [newName, setNewName] = React.useState('');
 
   const call = React.useCallback(async (method: 'GET' | 'POST', body?: any) => {
     const token = await getIdToken();
@@ -66,7 +73,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   React.useEffect(() => { load(); }, [load]);
   // v19.2: đang chờ trạm ở nhà (vừa tạo mã, hoặc vừa nhờ trạm đọc MB) → tự tải lại mỗi 15 giây
   const stw = st?.mbbank?.mode === 'station' ? st.mbbank.station : undefined;
-  const waitStation = !!stw && (stw.checkPending || (stw.hasKey && !stw.lastSeenAt));
+  const waitStation = !!stw && (stw.checkPending || (stw.hasKey && (stw.stations ? stw.stations.some(x => !x.lastSeenAt) : !stw.lastSeenAt)));
   React.useEffect(() => { if (!waitStation) return; const t = setInterval(() => { load(); }, 15000); return () => clearInterval(t); }, [waitStation, load]);
   const pending = !!stw?.checkPending;
   React.useEffect(() => { if (!pending) setCheck((c: any) => (c?.why === 'station' ? null : c)); }, [pending]);
@@ -117,7 +124,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     const canOn = p === 'mbbank' ? mbReady : sepay.hasKey;
     const blocked = p === 'mbbank' && (!!mb.authBlock || (useStation && mb.enabled && !sta.online));
     const sub = p === 'mbbank'
-      ? (mb.authBlock ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock.code})` : useStation && mb.enabled && !sta.online ? (sta.hasKey ? 'Trạm ở nhà mất kết nối: đang duyệt tay' : 'Chưa cài trạm ở nhà') : !mb.hasSecret && !mb.hasCreds ? 'Chưa đặt BANK_SECRET trên Vercel' : !mbReady ? 'Chưa lưu tài khoản MB' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
+      ? (mb.authBlock ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock.code})` : useStation && mb.enabled && !sta.online ? (sta.hasKey ? 'Trạm ở nhà mất kết nối: đang duyệt tay' : 'Chưa cài trạm ở nhà') : useStation && sta.stations && sta.stations.length ? `${sta.stations.filter(x => x.online).length}/${sta.stations.length} máy trạm đang liên lạc${mb.lastRunAt ? ` · đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' (lỗi)'}` : ''}` : !mb.hasSecret && !mb.hasCreds ? 'Chưa đặt BANK_SECRET trên Vercel' : !mbReady ? 'Chưa lưu tài khoản MB' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
       : (!sepay.hasKey ? 'Chưa có khoá API' : `Khoá ${sepay.keySource === 'env' ? 'ở biến môi trường' : 'tạo trong app'}`);
     return (
       <div className={`rounded-xl border p-4 ${blocked ? 'border-rose-200 bg-rose-50/60' : on ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white'}`}>
@@ -168,20 +175,55 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     {netHint}
   </>);
 
-  /* ---------- v19.2: trạm ở nhà ---------- */
+  /* ---------- v19.2/v19.3: trạm ở nhà (nhiều máy, một máy đọc MB, các máy khác chờ sẵn) ---------- */
+  const rows: StationRow[] = sta.stations || [];
+  const onlineN = rows.filter(r => r.online).length;
+  const maxN = sta.maxStations || 5;
+  const badge = (r: StationRow) => r.paused ? ['Tạm dừng', 'bg-slate-200 text-slate-700']
+    : r.active ? ['Đang đọc MB', 'bg-emerald-100 text-emerald-800']
+    : r.online ? ['Chờ sẵn', 'bg-amber-100 text-amber-800']
+    : r.lastSeenAt ? ['Mất kết nối', 'bg-rose-100 text-rose-800'] : ['Chưa kết nối', 'bg-slate-100 text-slate-600'];
+  const renameStation = (r: StationRow) => {
+    const name = window.prompt('Tên máy trạm (ví dụ: Máy bàn ở nhà, Laptop phòng khám):', r.name);
+    if (name == null) return; const t = name.trim(); if (!t || t === r.name) return;
+    run('stationRename', { id: r.id, name: t }, 'Đã đổi tên máy trạm');
+  };
   const stationStatus = (
-    <div className={`rounded-lg border px-3 py-2 ${!sta.hasKey ? 'border-slate-200 bg-slate-50' : sta.online ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
-      <p className={`font-medium ${!sta.hasKey ? 'text-slate-700' : sta.online ? 'text-emerald-800' : 'text-rose-800'}`}>
-        {!sta.hasKey ? 'Chưa có trạm: tạo mã trạm rồi cài chương trình trên máy ở nhà.' : sta.online ? `Trạm đang chạy${sta.host ? ` trên máy ${sta.host}` : ''}` : sta.lastSeenAt ? 'Trạm mất kết nối: đơn đang duyệt tay trên Telegram' : 'Đã tạo mã, trạm chưa kết nối lần nào'}
-      </p>
-      {sta.hasKey && <p className="text-slate-600">
-        {sta.lastSeenAt ? `Liên lạc lần cuối ${when(sta.lastSeenAt)}` : `Mã …${sta.keyTail} tạo ${when(sta.createdAt)}`}
-        {sta.lastReportAt ? ` · đọc MB lần cuối ${when(sta.lastReportAt)}${sta.lastOk ? '' : ' (lỗi)'}` : ''}
-        {sta.version ? ` · bản ${sta.version}` : ''}
-      </p>}
-      {sta.hasKey && !sta.lastOk && sta.lastError && <p className="text-rose-700">{sta.lastError}</p>}
-      {sta.outdated && <p className="text-amber-700">Trạm đang chạy bản cũ (cần {sta.minVersion}): tải chương trình trạm mới, chạy lại cai-dat.bat.</p>}
-      {sta.checkPending && <p className="text-indigo-700">Đã báo trạm đọc MB, chờ kết quả (khoảng 1 phút).</p>}
+    <div className="space-y-2">
+      <div className={`rounded-lg border px-3 py-2 ${!rows.length ? 'border-slate-200 bg-slate-50' : onlineN ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
+        <p className={`font-medium ${!rows.length ? 'text-slate-700' : onlineN ? 'text-emerald-800' : 'text-rose-800'}`}>
+          {!rows.length ? 'Chưa có máy trạm: tạo mã trạm rồi cài chương trình trên máy ở nhà.'
+            : `${onlineN}/${rows.length} máy trạm đang liên lạc${onlineN ? '' : ': đơn đang duyệt tay trên Telegram'}`}
+        </p>
+        {rows.length > 1 && <p className="text-slate-600">Mỗi lúc chỉ một máy đọc MB. Máy đó im lặng quá 3 phút (hoặc đọc MB lỗi mạng liền 3 lần) thì máy chờ sẵn tự nhận việc, Telegram báo anh.</p>}
+        {sta.checkPending && <p className="text-indigo-700">Đã báo máy trạm đọc MB, chờ kết quả (khoảng nửa phút đến 1 phút).</p>}
+      </div>
+      {rows.length > 0 && (
+        <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg bg-white">
+          {rows.map(r => { const [bt, bc] = badge(r); return (
+            <li key={r.id} className="px-3 py-2 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-slate-900">{r.name}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[11px] ${bc}`}>{bt}</span>
+                <span className="text-[11px] text-slate-400">mã …{r.keyTail}</span>
+              </div>
+              <p className="text-slate-600">
+                {r.lastSeenAt ? `Liên lạc lần cuối ${when(r.lastSeenAt)}` : `Tạo ${when(r.createdAt)}, chưa kết nối`}
+                {r.lastReportAt ? ` · đọc MB lần cuối ${when(r.lastReportAt)}${r.lastOk ? '' : ' (lỗi)'}` : ''}
+                {r.version ? ` · bản ${r.version}` : ''}{r.host ? ` · máy ${r.host}` : ''}
+              </p>
+              {!r.lastOk && r.lastError && <p className="text-rose-700">{r.lastError}</p>}
+              {r.outdated && <p className="text-amber-700">Máy này chạy bản cũ (cần {sta.minVersion}): tải chương trình trạm mới, chạy lại cai-dat.bat.</p>}
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <button type="button" disabled={!!busy} onClick={() => renameStation(r)} className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-50">Đổi tên</button>
+                {rows.length > 1 && !r.active && r.online && !r.paused && <button type="button" disabled={!!busy} onClick={() => run('stationActivate', { id: r.id }, `Đã giao đọc MB cho ${r.name}`)} className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-50">Giao đọc MB</button>}
+                <button type="button" disabled={!!busy} onClick={() => run('stationPause', { id: r.id, paused: !r.paused }, r.paused ? `Đã cho ${r.name} chạy lại` : `Đã tạm dừng ${r.name}`)} className="h-7 px-2 rounded border border-slate-300 bg-white text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-50">{r.paused ? 'Chạy lại' : 'Tạm dừng'}</button>
+                <button type="button" disabled={!!busy} onClick={() => { if (window.confirm(`Thu hồi mã của "${r.name}"? Máy này bị ngắt ngay; muốn dùng lại phải tạo mã mới.`)) run('stationRevoke', { id: r.id }, `Đã thu hồi mã của ${r.name}`); }} className="h-7 px-2 rounded border border-rose-200 bg-white text-[11px] text-rose-700 hover:bg-rose-50 disabled:opacity-50">Thu hồi</button>
+              </div>
+            </li>
+          ); })}
+        </ul>
+      )}
     </div>
   );
 
@@ -316,18 +358,22 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
                 <li>Trong thư mục vừa giải nén, nhấp đúp <b>cai-dat.bat</b>, bấm <b>Có</b>, dán mã trạm, Enter. Thấy chữ <b>XONG</b> là được.</li>
                 <li>Đặt máy <b>không tự ngủ</b> khi cắm điện (Cài đặt → Hệ thống → Nguồn). Trong khoảng 1 phút, khung trên chuyển sang "Trạm đang chạy".</li>
               </ol>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={!!busy} onClick={async () => {
-                  if (sta.hasKey && !window.confirm('Tạo mã trạm mới? Mã cũ hết hiệu lực ngay; máy ở nhà phải chạy lại cai-dat.bat với mã mới.')) return;
-                  const j = await run('stationKey', {}, 'Đã tạo mã trạm'); if (j?.stationKey) setStationKey(j.stationKey);
+              <div className="flex flex-wrap items-center gap-2">
+                <input type="text" value={newName} maxLength={40} onChange={e => setNewName(e.target.value)} placeholder={`Tên máy (ví dụ: Máy ${rows.length + 1} ở nhà)`}
+                  aria-label="Tên máy trạm mới" className="h-8 px-2 rounded-lg border border-slate-300 text-xs w-56 max-w-full" />
+                <button type="button" disabled={!!busy || rows.length >= maxN} onClick={async () => {
+                  const name = newName.trim() || `Máy ${rows.length + 1}`;
+                  const j = await run('stationKey', { name }, rows.length ? 'Đã thêm máy trạm' : 'Đã tạo mã trạm');
+                  if (j?.stationKey) { setStationKey({ key: j.stationKey, name }); setNewName(''); }
                 }} className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 inline-flex items-center gap-1.5 disabled:opacity-50">
-                  {busy === 'stationKey' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}{sta.hasKey ? 'Tạo mã trạm mới' : 'Tạo mã trạm'}
+                  {busy === 'stationKey' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}{rows.length ? 'Thêm máy trạm' : 'Tạo mã trạm'}
                 </button>
-                {sta.hasKey && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Thu hồi mã trạm? Trạm ở nhà sẽ bị ngắt ngay, đơn quay về duyệt tay.')) { setStationKey(''); run('stationRevoke', {}, 'Đã thu hồi mã trạm'); } }}
-                  className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Thu hồi mã</button>}
                 <button type="button" onClick={() => load()} className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" />Tải lại</button>
               </div>
-              {stationKey && <>{field('Mã trạm', stationKey, 'mã trạm')}<p className="text-amber-700">Chép ngay: mã chỉ hiện một lần. Giữ kín như mật khẩu (ai có mã thì nhận được tài khoản MB đã mã hoá).</p></>}
+              {rows.length >= maxN && <p className="text-slate-500">Đã đủ {maxN} máy trạm. Thu hồi một máy để thêm máy khác.</p>}
+              {stationKey && <>{field(`Mã cho ${stationKey.name}`, stationKey.key, 'mã trạm')}<p className="text-amber-700">Chép ngay: mã chỉ hiện một lần. Mỗi máy dùng mã riêng của nó. Giữ kín như mật khẩu (ai có mã thì nhận được tài khoản MB đã mã hoá).</p></>}
+              <p><b>Máy dự phòng:</b> cài thêm chương trình trên máy thứ hai (ở nhà hoặc nơi khác có mạng gia đình), tạo mã mới bằng nút "Thêm máy trạm" rồi dán vào máy đó. Hai máy không đăng nhập MB cùng lúc: máy thứ hai chỉ chờ, máy chính im lặng quá 3 phút thì nó nhận việc.</p>
+              <p>Trên Telegram (nhóm quản trị đã cài), gõ <b>/tram</b> để xem máy nào đang chạy, giao đọc MB cho máy khác hoặc tạm dừng một máy.</p>
               <p>Trạm chỉ gọi ra ngoài, không mở cổng, không cần IP tĩnh. Tên đăng nhập và mật khẩu MB vẫn nhập ở bước 2; trạm nhận về dạng mã hoá, giải mã trong bộ nhớ, không lưu chữ rõ trên máy. Trạm mất kết nối quá 3–4 phút thì khách thấy lại nút "Tôi đã chuyển khoản", đơn duyệt tay trên Telegram, Telegram báo cho anh một lần.</p>
             </>}
           </>)}
@@ -353,9 +399,9 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             {mb.region && !useStation && <p className="text-slate-500">Máy chủ đọc MB đang chạy ở: {mb.region}.</p>}
           </>)}
           {step(5, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
-            {useStation && <p>Dùng trạm ở nhà: trạm hỏi MedTran mỗi 60 giây, chỉ đăng nhập MB khi có đơn đang chờ tiền (hoặc anh bấm Kiểm tra ngay), mỗi lần đọc cách nhau ít nhất 60 giây. Địa chỉ hẹn giờ bên dưới (không bắt buộc) lúc này dùng để canh trạm: trạm im lặng thì Telegram báo.</p>}
-            {!useStation && <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp trong khoảng một phút sau khi chuyển.</p>}
-            {useStation && <p>Khách chuyển tiền rồi đóng trang: trạm vẫn đọc tiếp (đơn đã báo chuyển khoản trong 7 ngày, đơn vừa lấy mã trong 3 giờ) và tự duyệt khi tiền về.</p>}
+            {useStation && <p>Dùng trạm ở nhà: <b>không có đơn nào chờ tiền thì trạm không đụng tới MB</b>, chỉ báo về MedTran mỗi 30 giây là máy còn chạy. Có khách đang ở màn chuyển khoản (hoặc đơn vừa tạo trong 10 phút) thì trạm đọc MB 20 giây một lần; đơn cũ hơn thì 3 phút một lần. Bấm Kiểm tra ngay thì trạm đọc một lần ngay. Địa chỉ hẹn giờ bên dưới (không bắt buộc) lúc này dùng để canh trạm: trạm im lặng thì Telegram báo.</p>}
+            {!useStation && <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Đơn được duyệt là trang của khách đổi ngay.</p>}
+            {useStation && <p>Khách chuyển tiền rồi đóng trang: trạm vẫn đọc tiếp (đơn đã báo chuyển khoản trong 24 giờ, đơn vừa lấy mã trong 3 giờ) và tự duyệt khi tiền về.</p>}
             {!useStation && <p>Khách chuyển tiền rồi đóng trang ngay: đơn vẫn chờ, anh duyệt tay (trong app hoặc nút Duyệt trên Telegram) hoặc bấm Kiểm tra ngay. Muốn máy chủ tự đọc định kỳ (không bắt buộc), cho một dịch vụ hẹn giờ miễn phí (như cron-job.org) gọi địa chỉ dưới đây 5–10 phút một lần. Địa chỉ đã kèm khoá riêng (suy ra từ BANK_SECRET), giữ kín như mật khẩu.</p>}
             {mb.hasCronSecret ? field('Địa chỉ', mb.cronUrl, 'địa chỉ hẹn giờ') : <p className="text-slate-500">Làm bước 1 (BANK_SECRET) thì địa chỉ hẹn giờ hiện ở đây.</p>}
           </>)}

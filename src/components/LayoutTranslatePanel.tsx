@@ -43,6 +43,8 @@ import { getProxyMaxConcurrent } from '../services/geminiService';
 import { capsFor } from '../services/levels';
 import { canTranslatePages, recordDailyUsage, useDailyUsage } from '../services/usageTracker';
 import { trackTranslation } from '../services/translationStats';
+import { localHeading } from '../services/layoutTranslationService';
+import { readPdfOutline, loadBookmarks, remapOutline, remapBookmarks, mergeOutline, translateOutlineTitles, countOutline, type OutlineNode } from '../lib/pdfOutline';
 
 interface LayoutTranslatePanelProps {
   pdfDoc: PDFDocumentProxy;
@@ -77,6 +79,8 @@ interface LayoutTranslatePanelProps {
   onProxyReviewModelChange?: (model: string) => void;
   /** v12.18: mở hộp "Báo lỗi trang" (ảnh trang gốc + bản dịch gửi quản trị) */
   onReportPage?: () => void;
+  /** v19.3: khoá dấu trang của bạn cho tài liệu này (giống bảng Dấu trang) → ghi vào PDF bản dịch */
+  bookmarkKey?: string;
 }
 
 function friendlyError(err: any): string {
@@ -97,7 +101,7 @@ const iconBtn = 'inline-flex items-center justify-center gap-1 h-7 px-2 rounded-
 export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   pdfDoc, numPages, currentPage, docKey, fileName, translator, showToast, cloud,
   toolbarTarget, pageBox, syncScrollEl, fullScreen, bulkRequest, onBulkStateChange, zoomControl,
-  canConfigureProxy = true, isPrimaryAdmin = false, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange,
+  canConfigureProxy = true, isPrimaryAdmin = false, effectiveUserLevel = 1, userId, proxyReviewModel, onProxyReviewModelChange, bookmarkKey,
   onReportPage,
 }) => {
   const dailyQuota = useDailyUsage(userId, effectiveUserLevel);
@@ -767,6 +771,32 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
   const baseName = useMemo(() => (fileName || 'tai-lieu').replace(/\.pdf$/i, ''), [fileName]);
 
   const untranslatedRef = useRef(0);
+  /**
+   * v19.3: dấu trang cho PDF bản dịch. keepPages = số trang GỐC có trong tệp xuất.
+   * Mục lục có sẵn của tệp gốc → đổi sang trang tương ứng, dịch tên sang tiếng Việt (lỗi thì giữ tên gốc);
+   * cộng dấu trang của bạn (bảng Dấu trang), bỏ mục trùng. Không bao giờ làm hỏng lần xuất.
+   */
+  const buildTranslatedOutline = async (keepPages: number[]): Promise<{ outline: OutlineNode[]; count: number; note: string }> => {
+    try {
+      const keep = [...keepPages].sort((a, b) => a - b);
+      const original = await readPdfOutline(pdfDoc).catch(() => [] as OutlineNode[]);
+      const mine = bookmarkKey ? remapBookmarks(loadBookmarks(bookmarkKey), keep) : [];
+      let mapped = remapOutline(original, keep);
+      let note = '';
+      if (mapped.length) {
+        const n = countOutline(mapped);
+        if (n > 30) showToast(`Đang dịch tên ${n} dấu trang của tệp gốc…`, 'info');
+        const tr = await translateOutlineTitles(mapped, translator ? (items, signal) => translator.translateLayoutBlocks(items, signal) : null, { local: localHeading });
+        mapped = tr.nodes;
+        if (tr.failed || !translator) note = ' (một số tên dấu trang giữ tiếng Anh vì chưa dịch được)';
+      }
+      const outline = mergeOutline(mine, mapped, keep.length);
+      return { outline, count: countOutline(outline), note };
+    } catch (e) {
+      console.warn('[Layout] Bỏ qua dấu trang khi xuất PDF:', e);
+      return { outline: [], count: 0, note: '' };
+    }
+  };
   const handleExport = async () => {
     const allDone = Array.from(new Set([...Object.keys(results), ...Object.keys(cloudPairs)].map(Number))).sort((a, b) => a - b);
     // v10.3: chuẩn hoá khoảng trang + phân biệt "khoảng không hợp lệ" với "chưa có trang dịch trong khoảng"
@@ -840,9 +870,11 @@ export const LayoutTranslatePanel: React.FC<LayoutTranslatePanelProps> = ({
       // v9.0: luôn xuất MỘT file PDF duy nhất cho toàn bộ các trang (trước đây chia 150 trang/file).
       // Ảnh trang được đọc lần lượt từ ổ đĩa và nhúng thẳng vào PDF nên vẫn nhẹ bộ nhớ.
       if (pages.length > 60) showToast(`Đang ghép ${pages.length} trang thành 1 file PDF, vui lòng chờ…`, 'info');
-      const blob = await exportLayoutPdf(pages);
+      // v19.3: dấu trang — mục lục có sẵn của tệp gốc (dịch tên sang tiếng Việt) + dấu trang của bạn, trỏ đúng trang trong tệp mới
+      const bm = await buildTranslatedOutline(pages.map(r => r.pageNumber));
+      const blob = await exportLayoutPdf(pages, { outline: bm.outline });
       saveAs(blob, `MedTran_${baseName}_ban-dich-giu-dinh-dang.pdf`);
-      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang${watermarkOn ? ' (có dấu bản quyền MedTran; Level 4 Chuyên gia xuất bản không dấu bản quyền)' : ''}.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
+      showToast(`Đã xuất 1 file PDF gồm ${pages.length} trang${bm.count ? `, kèm ${bm.count} dấu trang${bm.note}` : ''}${watermarkOn ? ' (có dấu bản quyền MedTran; Level 4 Chuyên gia xuất bản không dấu bản quyền)' : ''}.` + skippedNote + (untranslatedRef.current ? ` (${untranslatedRef.current} khối chưa có bản dịch lưu sẵn — mở trang đó và bấm "Dịch bù".)` : ''), (failed.length || scannedSkipped.length) ? 'info' : 'success');
     } catch (e: any) {
       showToast(`Lỗi xuất PDF: ${e?.message || e}`, 'error');
     } finally {

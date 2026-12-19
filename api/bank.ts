@@ -2,7 +2,7 @@ import { verifyUserToken, requireAdminDb, sendApiError } from "./_utils.js";
 import { loadMbConfig, runMbPoll } from "../lib/pay/mbbank/poll.js";
 import { loadSepayConfig } from "../lib/pay/sepay.js";
 import { cronKey, sameSecret as same } from "../lib/pay/mbbank/cred.js";
-import { stationPull, stationReport, loadStation, stationOnline, noteStationOffline } from "../lib/pay/mbbank/station.js";
+import { stationPull, stationReport, loadStation, stationOnline, noteStationOffline, markStationHot } from "../lib/pay/mbbank/station.js";
 
 /**
  * v18: Ngân hàng tự động — đọc giao dịch MB Bank (hàm riêng, vì cần bộ đọc mã captcha chạy bằng WebAssembly).
@@ -49,11 +49,19 @@ export default async function handler(req: any, res: any) {
     const decoded: any = await verifyUserToken(req);
     const uid = String(decoded?.uid || "");
     const db = requireAdminDb();
-    const mine = await db.collection("upgradeRequests").where("uid", "==", uid).get();
-    const docs = mine.docs.map((d: any) => ({ id: d.id, ...(d.data() || {}) }))
-      .sort((x: any, y: any) => ms(y.updatedAt) - ms(x.updatedAt));
-    const wantId = String(b.id || "");
-    const target: any = (wantId && docs.find((d: any) => d.id === wantId)) || docs.find((d: any) => d.status === "pending") || docs[0] || null;
+    const wantId = String(b.id || "").slice(0, 120);
+    // v19.3: có mã đơn → đọc đúng một tài liệu (trang khách hỏi dày hơn, đỡ tốn lượt đọc Firestore)
+    let target: any = null;
+    if (wantId && !wantId.includes("/")) {
+      const one = await db.collection("upgradeRequests").doc(wantId).get();
+      if (one.exists && String(one.data()?.uid || "") === uid) target = { id: one.id, ...(one.data() || {}) };
+    }
+    if (!target) {
+      const mine = await db.collection("upgradeRequests").where("uid", "==", uid).get();
+      const docs = mine.docs.map((d: any) => ({ id: d.id, ...(d.data() || {}) }))
+        .sort((x: any, y: any) => ms(y.updatedAt) - ms(x.updatedAt));
+      target = docs.find((d: any) => d.status === "pending") || docs[0] || null;
+    }
 
     const [cfg, sp] = await Promise.all([loadMbConfig(db), loadSepayConfig(db).catch(() => null)]);
     const station = cfg.mode === "station" ? await loadStation(db) : null;
@@ -64,13 +72,17 @@ export default async function handler(req: any, res: any) {
     const waiting = !!target && ["pending", "awaiting"].includes(String(target.status));
     // trạm mất kết nối đúng lúc khách đang chờ tiền → báo Telegram (một lần) để anh duyệt tay
     if (b.op === "check" && cfg.mode === "station" && cfg.enabled && !cfg.authBlock && !stationOk && waiting) await noteStationOffline(db, station);
+    // khách đang ở màn chuyển khoản → máy trạm đọc MB dày hơn (mỗi 15 giây) trong vài phút tới
+    if (b.op === "check" && cfg.mode === "station" && mb && waiting) await markStationHot(db, station);
+    // trang khách nên hỏi lại sau bao lâu: chế độ trạm / SePay chỉ đọc trạng thái (rẻ) → dày; máy chủ tự đọc MB → 60 giây
+    const pollMs = mb && cfg.mode !== "station" && !sepay ? 60_000 : 20_000;
     // chỉ đọc MB khi chính khách này đang có đơn chờ (tránh ai cũng gọi được); chế độ trạm: trạm tự đọc, ở đây chỉ trả trạng thái
     if (b.op === "check" && mb && cfg.mode !== "station" && target && ["pending", "awaiting"].includes(String(target.status))) {
       await runMbPoll(db, "user");
       const fresh = await db.collection("upgradeRequests").doc(target.id).get();
       const st = String(fresh.data()?.status || target.status);
-      return res.status(200).json({ active, mb, sepay, id: target.id, status: st });
+      return res.status(200).json({ active, mb, sepay, id: target.id, status: st, pollMs });
     }
-    return res.status(200).json({ active, mb, sepay, id: target?.id || "", status: String(target?.status || "") });
+    return res.status(200).json({ active, mb, sepay, id: target?.id || "", status: String(target?.status || ""), pollMs });
   } catch (err: any) { return sendApiError(res, err); }
 }

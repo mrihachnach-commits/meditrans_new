@@ -54,9 +54,9 @@ export async function openOrders(db: any) {
     db.collection("upgradeRequests").where("status", "==", "pending").limit(200).get(),
     db.collection("upgradeRequests").where("status", "==", "awaiting").limit(400).get(),
   ]);
-  const out: Array<{ id: string; code: string; amount: number; status: string }> = [];
-  for (const d of p.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 7 * 86400_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "pending" }); }
-  for (const d of a.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 3 * 3600_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "awaiting" }); }
+  const out: Array<{ id: string; code: string; amount: number; status: string; at: number }> = [];
+  for (const d of p.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 7 * 86400_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "pending", at: ms(r.updatedAt || r.createdAt) }); }
+  for (const d of a.docs) { const r = d.data() || {}; if (r.code && now - ms(r.updatedAt || r.createdAt) < 3 * 3600_000) out.push({ id: d.id, code: String(r.code), amount: Number(r.amount || 0), status: "awaiting", at: ms(r.updatedAt || r.createdAt) }); }
   return out;
 }
 

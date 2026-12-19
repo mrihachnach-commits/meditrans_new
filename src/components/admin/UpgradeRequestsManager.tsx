@@ -126,7 +126,7 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50">
           {busy === 'cleanup' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-violet-600" />}Dọn đơn chưa báo CK</button>}
       </div>
-      {filter === 'awaiting' && !q && <p className="text-[11px] text-slate-500">Đơn “Chưa báo chuyển khoản” là mã chuyển khoản tạo sẵn khi người dùng mở cửa sổ Nâng cấp, chưa có ai báo đã chuyển. Mỗi gói, mỗi thời hạn người đó bấm xem tạo một mã. Khi một đơn của tài khoản được duyệt (ở đây, Telegram hay tự duyệt SePay), các đơn treo cùng loại tự chuyển sang Đã đóng.</p>}
+      {filter === 'awaiting' && !q && <p className="text-[11px] text-slate-500">Đơn “Chưa báo chuyển khoản” là mã chuyển khoản tạo sẵn khi người dùng mở cửa sổ Nâng cấp, chưa có ai báo đã chuyển. Mỗi gói, mỗi thời hạn người đó bấm xem tạo một mã. Khi một đơn của tài khoản được duyệt (ở đây, Telegram hay ngân hàng tự động), các đơn treo cùng loại tự chuyển sang Đã đóng.</p>}
 
       {loading && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải…</div>}
       {!loading && !shown.length && <div className="rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">{filter === 'pending' ? 'Không có yêu cầu nào đang chờ.' : 'Chưa có yêu cầu nào.'}</div>}
@@ -155,7 +155,7 @@ export const UpgradeRequestsManager: React.FC<{ showToast: Toast; getIdToken: ()
                     {r.promo ? <span className="text-xs text-slate-500"> (giảm {r.promo}%{r.promoCode && Number(r.promoCodePercent) >= Number(r.promo) ? ` bằng mã ${r.promoCode}` : ''})</span> : null}
                   </div>
                   {(r.code || r.memo) && <p className="mt-1.5 text-xs text-slate-600">Mã chuyển khoản: <span className="font-mono font-semibold text-slate-900 select-all break-all">{r.code || r.memo}</span></p>}
-                  {Number((r as any).paidAmount) > 0 && <p className="mt-1 text-xs text-emerald-700">SePay ghi nhận tiền về: <b className="tabular-nums">{Number((r as any).paidAmount).toLocaleString('vi-VN')}đ</b></p>}
+                  {Number((r as any).paidAmount) > 0 && <p className="mt-1 text-xs text-emerald-700">{(r as any).paySource === 'mbbank' ? 'MB Bank' : (r as any).paySource === 'sepay' ? 'SePay' : 'Ngân hàng'} ghi nhận tiền về: <b className="tabular-nums">{Number((r as any).paidAmount).toLocaleString('vi-VN')}đ</b></p>}
                   {r.note && <p className="mt-1.5 text-xs text-slate-600 whitespace-pre-wrap">Ghi chú: {r.note}</p>}
                   {r.decidedBy && <p className="mt-1.5 text-[11px] text-slate-500">Xử lý bởi {r.decidedBy}{r.decidedAt ? ` · ${fmt(r.decidedAt)}` : ''}</p>}
                   {r.status === 'closed' && <p className="mt-1.5 text-[11px] text-slate-500">{r.closedReason || 'Đã đóng'}{r.closedBy ? ` · ${r.closedBy}` : ''}{r.closedAt ? ` · ${fmt(r.closedAt)}` : ''}</p>}

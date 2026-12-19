@@ -2460,7 +2460,11 @@ export async function exportPageBlob(p: LayoutPageResult): Promise<Blob> {
   }
 }
 
-export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> {
+/**
+ * v19.3: opts.outline = mục lục cho tệp xuất, số trang đã đổi theo tệp mới (1 = trang đầu của tệp xuất,
+ * tức trang có số trang gốc nhỏ nhất). Bản gốc có dấu trang thì bản dịch cũng có.
+ */
+export async function exportLayoutPdf(pages: LayoutPageResult[], opts: { outline?: import('../lib/pdfOutline').OutlineNode[] } = {}): Promise<Blob> {
   // v11.18: pdf-lib chỉ tải khi xuất PDF (không nằm trong gói tải ban đầu)
   const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
@@ -2501,6 +2505,10 @@ export async function exportLayoutPdf(pages: LayoutPageResult[]): Promise<Blob> 
       }
     }
     if (++n % 20 === 0) await new Promise(r => setTimeout(r, 0)); // nhường giao diện khi ghép tài liệu dài
+  }
+  if (opts.outline?.length) {
+    try { const { writeOutline } = await import('../lib/pdfOutline'); await writeOutline(pdf, opts.outline); }
+    catch (e) { console.warn('[Layout] Không ghi được dấu trang vào PDF:', e); }
   }
   // Không nén object stream: ảnh JPEG đã nén sẵn → ghi nhanh hơn nhiều với tài liệu hàng trăm trang
   const bytes = await pdf.save({ useObjectStreams: false, objectsPerTick: 200 });

@@ -76,6 +76,7 @@ const ROUTES: Record<string, () => Promise<Handler>> = {
   "admin-roles": async () => (await import("../../lib/admin/admin-roles.js")).default,
   "payments": async () => (await import("../../lib/pay/bankAdmin.js")).default,
   "revenue": async () => (await import("../../lib/stats/revenue.js")).default,
+  "overview": async () => (await import("../../lib/stats/overview.js")).default, // v19.3: Tổng quan kinh doanh (tự kiểm tra quyền)
   "support-keys": async () => (await import("../../lib/supportKeys/supportKeys.js")).default,
   "trial-requests": async () => (await import("../../lib/trial/trialRequests.js")).default,
   "promo-codes": async () => (await import("../../lib/promo/promoCodes.js")).default,

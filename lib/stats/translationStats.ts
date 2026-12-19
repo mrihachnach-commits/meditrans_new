@@ -120,10 +120,15 @@ export async function statsRecordHandler(req: any, res: any) {
       }
       await batch.commit().catch((e: any) => console.warn("[stats] ghi nhật ký lỗi thất bại:", e?.message || e));
     }
-    await db.collection("translationStats").doc(`${month}_${uid}`).set({
+    // v19.3: ghi cùng lúc (một lô) vào tài liệu cộng dồn toàn trang translationTotals/{YYYY-MM} cho trang Tổng quan kinh doanh
+    // → trang đó đọc 1–2 tài liệu thay vì mọi tài liệu của từng người.
+    const out = db.batch();
+    out.set(db.collection("translationStats").doc(`${month}_${uid}`), {
       ...inc, uid, month, email: String(decoded?.email || "").slice(0, 200), lastDay: day,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
+    out.set(db.collection("translationTotals").doc(month), { ...inc, month, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    await out.commit();
     return res.status(200).json({ ok: true });
   } catch (err: any) { return sendApiError(res, err); }
 }

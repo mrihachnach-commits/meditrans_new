@@ -114,7 +114,7 @@ export const RevenueManager: React.FC<Props> = ({ showToast, getIdToken }) => {
   const exportTx = () => {
     if (!data) return;
     downloadCsv(`doanh-thu_${data.from}_${data.to}.csv`, [
-      ['Thời gian', 'Email', 'Gói', 'Thời hạn', 'Giá niêm yết', 'Khuyến mãi (%)', 'Thành tiền', 'Có thu tiền', 'SePay ghi nhận', 'Nguồn', 'Người duyệt', 'Mã'],
+      ['Thời gian', 'Email', 'Gói', 'Thời hạn', 'Giá niêm yết', 'Khuyến mãi (%)', 'Thành tiền', 'Có thu tiền', 'Ngân hàng ghi nhận', 'Nguồn', 'Người duyệt', 'Mã'],
       ...data.transactions.map(t => [when(t.at), t.email, t.pkgLabel, t.periodLabel, t.listAmount, t.promo, t.amount, t.paid ? 'Có' : 'Không', t.received, t.source, t.decidedBy, t.code]),
     ]);
   };
@@ -163,7 +163,7 @@ export const RevenueManager: React.FC<Props> = ({ showToast, getIdToken }) => {
             <Tile label="Doanh thu" value={vnd(data.totals.revenue)} sub={<Delta cur={data.totals.revenue} prev={data.prev.revenue} />} />
             <Tile label="Số đơn có thu tiền" value={num(data.totals.orders)} sub={<Delta cur={data.totals.orders} prev={data.prev.orders} />} />
             <Tile label="Giá trị trung bình mỗi đơn" value={vnd(data.totals.avgOrder)} sub={<span className="text-[11px] text-slate-500">{num(data.totals.payers)} người trả tiền</span>} />
-            <Tile label="SePay ghi nhận" value={vnd(data.totals.received)} sub={<span className="text-[11px] text-slate-500">Đã giảm giá {vnd(data.totals.discount)}</span>} />
+            <Tile label="Ngân hàng ghi nhận" value={vnd(data.totals.received)} sub={<span className="text-[11px] text-slate-500">Đã giảm giá {vnd(data.totals.discount)}</span>} />
           </div>
 
           <div className="grid grid-cols-1 @3xl:grid-cols-3 gap-3">
@@ -234,7 +234,7 @@ export const RevenueManager: React.FC<Props> = ({ showToast, getIdToken }) => {
           {data.payIssues.length > 0 && (
             <section className="border border-rose-200 rounded-2xl overflow-hidden bg-white">
               <h4 className="text-sm font-semibold text-rose-800 px-4 pt-3 pb-1 inline-flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" />Tiền về cần xem tay ({data.payIssues.length}, tổng {vnd(data.payIssueTotal)})</h4>
-              <p className="text-[11px] text-slate-500 px-4 pb-2">Từ SePay trong kỳ. Người có quyền duyệt xử lý ở mục Yêu cầu.</p>
+              <p className="text-[11px] text-slate-500 px-4 pb-2">Từ ngân hàng tự động (MB Bank, SePay) trong kỳ. Người có quyền duyệt xử lý ở mục Yêu cầu.</p>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs min-w-[560px]">
                   <thead className="bg-slate-50 text-slate-500"><tr><th className="text-left font-medium px-4 py-2">Lúc</th><th className="text-right font-medium px-3 py-2">Số tiền</th><th className="text-left font-medium px-3 py-2">Tình trạng</th><th className="text-left font-medium px-4 py-2">Email / ghi chú</th></tr></thead>

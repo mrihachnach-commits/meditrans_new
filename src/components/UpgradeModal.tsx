@@ -24,7 +24,7 @@ import { UserProfile, getEffectiveUserLevel, hasCloudStorageAccess, formatLevelE
 import { levelName } from '../services/levels';
 import { buildBankQrUrl, effectivePricing, isDemoActive, isPromoActive, formatDateVN, discounted } from '../services/appSettings';
 import { useAppSettings } from '../services/appSettingsSync';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 
 interface UpgradeModalProps {
@@ -218,9 +218,11 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const memo = code;
   const qrUrl = code ? buildBankQrUrl(settings.bankTransfer, { amount, addInfo: code }) : '';
 
-  // v19: Ngân hàng tự động — có mã chuyển khoản là màn này tự hỏi máy chủ mỗi 60 giây (tối đa 30 phút), khách không cần bấm
-  // "Tôi đã chuyển khoản". Máy chủ đọc MB Bank (nếu bật) hoặc chờ SePay báo, rồi trả trạng thái đơn.
-  // Ngân hàng tự động đang tắt / MB tạm dừng → active=false: giữ nút "Tôi đã chuyển khoản" để báo quản trị duyệt tay như cũ.
+  // v19: Ngân hàng tự động — có mã chuyển khoản là màn này tự kiểm tra tiền về (tối đa 30 phút), khách không cần bấm
+  // "Tôi đã chuyển khoản". Ngân hàng tự động đang tắt / MB tạm dừng → active=false: giữ nút "Tôi đã chuyển khoản" như cũ.
+  // v19.3 nhanh hơn: (1) nghe trực tiếp đơn trên Firestore → đơn được duyệt là cửa sổ báo ngay (dưới 1 giây);
+  // (2) vẫn hỏi máy chủ theo nhịp máy chủ gợi ý (pollMs: 20 giây khi dùng trạm ở nhà / SePay, 60 giây khi máy chủ tự đọc MB) —
+  // vừa dự phòng nếu không nghe được, vừa báo máy chủ "khách đang ở màn chuyển khoản" để trạm đọc MB dày hơn.
   const intentId = intentIds[codeKey] || '';
   const [bankAuto, setBankAuto] = useState<null | boolean>(null); // null = đang hỏi máy chủ
   const [autoBank, setAutoBank] = useState<'idle' | 'checking' | 'approved' | 'timeout'>('idle');
@@ -228,7 +230,8 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
   const [autoTries, setAutoTries] = useState(0);
   const [nextAt, setNextAt] = useState(0);
   const [nowTick, setNowTick] = useState(Date.now());
-  const AUTO_EVERY = 60_000, AUTO_MAX = 30;
+  const [live, setLive] = useState(false); // đang nghe trực tiếp đơn
+  const AUTO_EVERY = 60_000, AUTO_FOR = 30 * 60_000;
   const askBank = async (op: 'status' | 'check', id: string) => {
     const t = await auth.currentUser?.getIdToken();
     if (!t) return null;
@@ -247,26 +250,43 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
     }).catch(() => { if (alive) setBankAuto(false); });
     return () => { alive = false; };
   }, [intentId, demo, hasBank, bankAuto]); // eslint-disable-line react-hooks/exhaustive-deps
-  // tự kiểm tra mỗi 60 giây
+  // trạng thái đơn đổi (từ nghe trực tiếp hoặc hỏi máy chủ) → cập nhật màn hình; trả true khi đã có kết quả cuối
+  const onOrderStatus = React.useCallback((status: string) => {
+    if (status === 'approved') { setAutoBank('approved'); void loadLastReq(); return true; }
+    if (status && !['pending', 'awaiting'].includes(status)) { setAutoBank('idle'); void loadLastReq(); return true; }
+    return false;
+  }, [loadLastReq]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (1) nghe trực tiếp đơn
   React.useEffect(() => {
     if (!bankAuto || !intentId || demo || !hasBank) return;
-    let alive = true, tries = 0, timer: any = null;
+    let done = false;
+    const off = onSnapshot(doc(db, 'upgradeRequests', intentId), snap => {
+      setLive(true);
+      if (!done && snap.exists() && onOrderStatus(String(snap.data()?.status || ''))) done = true;
+    }, () => setLive(false)); // không nghe được (quy tắc / mạng) → chỉ còn hỏi máy chủ
+    return () => { off(); setLive(false); };
+  }, [bankAuto, intentId, autoRound, demo, hasBank, onOrderStatus]);
+  // (2) hỏi máy chủ theo nhịp máy chủ gợi ý
+  React.useEffect(() => {
+    if (!bankAuto || !intentId || demo || !hasBank) return;
+    let alive = true, tries = 0, timer: any = null, every = AUTO_EVERY;
+    const until = Date.now() + AUTO_FOR;
     setAutoBank(a => (a === 'approved' ? a : 'checking')); setAutoTries(0);
-    const schedule = () => { setNextAt(Date.now() + AUTO_EVERY); timer = setTimeout(tick, AUTO_EVERY); };
+    const schedule = (ms: number) => { setNextAt(Date.now() + ms); timer = setTimeout(tick, ms); };
     const tick = async () => {
       if (!alive) return;
       tries++; setAutoTries(tries);
       try {
         const j = await askBank('check', intentId);
         if (!alive) return;
-        if (j?.status === 'approved') { setAutoBank('approved'); void loadLastReq(); return; }
+        if (j && Number(j.pollMs) >= 5_000) every = Math.min(120_000, Number(j.pollMs));
+        if (j && onOrderStatus(String(j.status || ''))) return;
         if (j && !j.active) { setBankAuto(false); setAutoBank('idle'); return; } // vừa bị tắt / tạm dừng → về cách báo tay
-        if (j && !['pending', 'awaiting'].includes(String(j.status))) { setAutoBank('idle'); void loadLastReq(); return; }
       } catch { /* mạng chập chờn: thử lại lượt sau */ }
       if (!alive) return;
-      if (tries < AUTO_MAX) schedule(); else setAutoBank('timeout');
+      if (Date.now() < until) schedule(every); else setAutoBank(a => (a === 'approved' ? a : 'timeout'));
     };
-    schedule();
+    tick(); // hỏi ngay một lần (báo máy chủ khách đang ở màn chuyển khoản), rồi theo nhịp
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [bankAuto, intentId, autoRound, demo, hasBank]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
@@ -315,7 +335,7 @@ export const UpgradeModal: React.FC<UpgradeModalProps> = ({
       ) : autoOn && autoBank === 'checking' ? (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900" role="status" aria-live="polite">
           <div className="flex items-start gap-2"><Loader2 className="w-4 h-4 shrink-0 mt-0.5 animate-spin" />
-            <span><b>MedTran tự kiểm tra tiền về mỗi 60 giây.</b> Chuyển khoản xong bạn không cần bấm gì: tiền về là tài khoản được nâng cấp ngay và cửa sổ này báo cho bạn.{nextAt > 0 && <> Lần kiểm tra tiếp theo sau <b className="tabular-nums">{secsLeft} giây</b>.</>}</span></div>
+            <span><b>MedTran đang tự kiểm tra tiền về.</b> Chuyển khoản xong bạn không cần bấm gì: tiền về là tài khoản được nâng cấp ngay và cửa sổ này báo cho bạn{live ? ' (thường trong khoảng nửa phút)' : ''}.{!live && nextAt > 0 && <> Lần kiểm tra tiếp theo sau <b className="tabular-nums">{secsLeft} giây</b>.</>}</span></div>
         </div>
       ) : autoOn && autoBank === 'timeout' ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900" role="status">

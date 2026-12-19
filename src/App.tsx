@@ -43,6 +43,9 @@ const UpgradeModal = React.lazy(() => import('./components/UpgradeModal').then(m
 // v11.18: tải lười — chỉ tải khi cần (giảm JavaScript ở màn đăng nhập / lần mở đầu)
 const LayoutTranslatePanel = React.lazy(() => import('./components/LayoutTranslatePanel').then(m => ({ default: m.LayoutTranslatePanel })));
 const MarkdownView = React.lazy(() => import('./components/MarkdownView'));
+// v19.3: Tổng quan kinh doanh — trang riêng /app/tong-quan (chỉ quản trị viên, máy chủ kiểm tra quyền)
+const BusinessOverview = React.lazy(() => import('./components/admin/BusinessOverview').then(m => ({ default: m.BusinessOverview })));
+const IS_OVERVIEW_ROUTE = typeof window !== 'undefined' && /^\/app\/tong-quan\/?$/.test(window.location.pathname);
 /** Markdown tải lười: trong lúc chờ thư viện, hiện chữ thô (không nhảy bố cục, không mất nội dung) */
 const LazyMarkdown = ({ children }: { children: string }) => (
   <React.Suspense fallback={<div className="whitespace-pre-wrap">{children}</div>}>
@@ -3071,6 +3074,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthReady, user, isStaff]);
 
+  // v19.3: hàm ổn định cho trang Quản trị. Trước đây truyền hàm viết tại chỗ → mỗi lần App vẽ lại là các mục quản trị
+  // tải lại dữ liệu; một lần tải lỗi hiện thông báo → App vẽ lại → tải lại → lỗi… thành vòng lặp làm web nhấp nháy liên tục.
+  const adminGetIdToken = useCallback(() => (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve('')), []);
+  const fetchAllUsersRef = useRef<() => Promise<void>>(async () => {});
+  const adminRefreshUsers = useCallback(() => fetchAllUsersRef.current(), []);
   const fetchAllUsers = async () => {
     if (!isStaff || !user || !staffCan('users')) return;
     fetchUserKeysMap();
@@ -3390,6 +3398,7 @@ export default function App() {
 
 
 
+  fetchAllUsersRef.current = fetchAllUsers;
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   // v19: Dấu trang PDF
   const [showBookmarks, setShowBookmarks] = useState(false);
@@ -5680,6 +5689,16 @@ export default function App() {
     );
   }
 
+  // v19.3: /app/tong-quan → chỉ vẽ trang Tổng quan kinh doanh (không vẽ phần còn lại của ứng dụng)
+  if (IS_OVERVIEW_ROUTE) {
+    const canOverview = isStaff && staffCan('revenue') && staffCan('stats') && staffCan('users');
+    return (
+      <React.Suspense fallback={<div className="h-dvh flex items-center justify-center bg-[#0c1430]"><Loader2 className="w-8 h-8 text-white animate-spin" /></div>}>
+        <BusinessOverview getIdToken={adminGetIdToken} allowed={canOverview} />
+      </React.Suspense>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <div className={cn(
@@ -7027,6 +7046,7 @@ export default function App() {
                       numPages={numPages}
                       currentPage={currentPage}
                       docKey={layoutDocKey}
+                      bookmarkKey={fileId || currentFileName || undefined}
                       fileName={currentFileName || 'tai-lieu.pdf'}
                       translator={(translationService.current as any)?.translateLayoutBlocks ? (translationService.current as any) : null}
                       showToast={showToast}
@@ -9517,7 +9537,7 @@ export default function App() {
           isPrimaryAdmin={isPrimaryAdminUser(user)}
           appSettings={appSettings}
           currentUserEmail={user?.email || ''}
-          getIdToken={() => user ? user.getIdToken() : Promise.resolve('')}
+          getIdToken={adminGetIdToken}
           initialGroup={adminInitialGroup}
           onChangePasswordDirect={async (uid, email, newPass) => {
             await adminChangeUserPassword(uid, email, newPass);
@@ -9527,7 +9547,7 @@ export default function App() {
             await sendAdminPasswordResetEmail(email);
           }}
           onCreateNewUser={(data) => createNewUser(data)}
-          onRefresh={fetchAllUsers}
+          onRefresh={adminRefreshUsers}
           showToast={showToast}
         />
         </React.Suspense>

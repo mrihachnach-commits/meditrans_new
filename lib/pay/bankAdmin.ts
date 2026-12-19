@@ -5,7 +5,7 @@ import { analyse, extractCodes, recentBankEvents, OUTCOME_LABEL, type Outcome } 
 import { loadSepayConfig } from "./sepay.js";
 import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, loadMbConfig } from "./mbbank/poll.js";
 import { getMbCreds, saveMbCreds, deleteMbCreds } from "./mbbank/cred.js";
-import { stationAdminState, newStationKey, revokeStation, requestStationCheck, loadStation, stationOnline } from "./mbbank/station.js";
+import { stationAdminState, newStationKey, revokeStation, renameStation, setStationPaused, makeStationActive, requestStationCheck, loadStation, stationOnline, stationCount, STATION_MAX } from "./mbbank/station.js";
 
 /**
  * v18: Quản trị → Ngân hàng tự động (SePay + MB Bank). Chỉ Quản trị viên chính.
@@ -20,8 +20,11 @@ import { stationAdminState, newStationKey, revokeStation, requestStationCheck, l
  *  POST { op: "simulate", content, amount } → thử khớp mã, không duyệt, không ghi
  *  v19.2 (trạm ở nhà, xem mbbank/station.ts):
  *  POST { op: "mbMode", mode: "vercel" | "station" } → ai đăng nhập MB: máy chủ, hay máy ở nhà
- *  POST { op: "stationKey" }                → tạo mã trạm mới, trả về MỘT LẦN (mã cũ hết hiệu lực)
- *  POST { op: "stationRevoke" }             → thu hồi mã trạm (trạm đang chạy bị ngắt)
+ *  POST { op: "stationKey", name? }         → thêm một máy trạm, trả mã của máy đó MỘT LẦN (v19.3: các máy khác giữ nguyên)
+ *  POST { op: "stationRevoke", id? }        → thu hồi một máy (id), không có id = thu hồi tất cả
+ *  POST { op: "stationRename", id, name }   → đổi tên máy trạm (v19.3)
+ *  POST { op: "stationPause", id, paused }  → tạm dừng / chạy lại một máy (v19.3)
+ *  POST { op: "stationActivate", id }       → giao máy này đọc MB ngay (v19.3)
  *  mbCheck khi đang dùng trạm: báo trạm đọc MB ở lần hỏi kế tiếp (≤ 60 giây), không đọc tại máy chủ
  */
 export default async function bankAdminHandler(req: any, res: any) {
@@ -97,22 +100,43 @@ export default async function bankAdminHandler(req: any, res: any) {
       return res.status(200).json(await state());
     }
     if (op === "stationKey") {
-      const key = await newStationKey(db, by);
-      req.auditSummary = "Ngân hàng tự động · tạo mã trạm MB ở nhà mới (mã cũ hết hiệu lực)";
-      return res.status(200).json({ ...(await state()), stationKey: key });
+      const name = String(b.name || "").slice(0, 40);
+      if (stationCount(await loadStation(db)) >= STATION_MAX) return res.status(400).json({ error: `Tối đa ${STATION_MAX} máy trạm. Thu hồi bớt một máy rồi thêm.` });
+      const { key, id } = await newStationKey(db, by, name);
+      req.auditSummary = `Ngân hàng tự động · thêm máy trạm MB ở nhà${name ? ` "${name}"` : ""}`;
+      return res.status(200).json({ ...(await state()), stationKey: key, stationId: id });
     }
     if (op === "stationRevoke") {
-      await revokeStation(db);
-      req.auditSummary = "Ngân hàng tự động · thu hồi mã trạm MB ở nhà";
+      const id = String(b.id || "");
+      await revokeStation(db, id || undefined);
+      req.auditSummary = id ? "Ngân hàng tự động · thu hồi một máy trạm MB ở nhà" : "Ngân hàng tự động · thu hồi tất cả máy trạm MB ở nhà";
+      return res.status(200).json(await state());
+    }
+    if (op === "stationPause") {
+      const paused = b.paused === true;
+      const err = await setStationPaused(db, String(b.id || ""), paused);
+      if (err) return res.status(400).json({ error: err });
+      req.auditSummary = `Ngân hàng tự động · ${paused ? "tạm dừng" : "chạy lại"} một máy trạm MB ở nhà`;
+      return res.status(200).json(await state());
+    }
+    if (op === "stationActivate") {
+      const err = await makeStationActive(db, String(b.id || ""));
+      if (err) return res.status(400).json({ error: err });
+      req.auditSummary = "Ngân hàng tự động · giao một máy trạm đọc MB";
+      return res.status(200).json(await state());
+    }
+    if (op === "stationRename") {
+      await renameStation(db, String(b.id || ""), String(b.name || ""));
+      req.auditSummary = "Ngân hàng tự động · đổi tên máy trạm MB ở nhà";
       return res.status(200).json(await state());
     }
     if (op === "mbCheck" && (await loadMbConfig(db)).mode === "station") {
       const st = await loadStation(db);
-      if (!st?.keyHash) return res.status(200).json({ ...(await state()), check: { ran: false, why: "station", message: "Chưa có trạm ở nhà: tạo mã trạm và cài chương trình trạm (xem bước 3)." } });
+      if (!stationCount(st)) return res.status(200).json({ ...(await state()), check: { ran: false, why: "station", message: "Chưa có trạm ở nhà: tạo mã trạm và cài chương trình trạm (xem bước 3)." } });
       await requestStationCheck(db);
       const msg = stationOnline(st)
-        ? "Đã báo trạm ở nhà đọc MB ngay. Kết quả hiện ở dòng \"Đọc lần cuối\" trong khoảng 1 phút (trang tự tải lại)."
-        : "Đã ghi yêu cầu, nhưng trạm ở nhà đang mất kết nối: kiểm tra máy ở nhà còn bật và có mạng.";
+        ? "Đã báo máy trạm đang giữ lượt đọc MB ngay. Kết quả hiện ở dòng \"Đọc lần cuối\" trong khoảng 1 phút (trang tự tải lại)."
+        : "Đã ghi yêu cầu, nhưng không máy trạm nào đang liên lạc: kiểm tra máy ở nhà còn bật và có mạng.";
       return res.status(200).json({ ...(await state()), check: { ran: false, why: "station", message: msg } });
     }
     if (op === "mbCheck") {

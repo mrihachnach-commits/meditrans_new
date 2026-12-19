@@ -596,6 +596,18 @@ export async function telegramWebhookHandler(req: any, res: any) {
     if (m?.chat?.id !== undefined) {
       const title = m.chat.title || [m.chat.first_name, m.chat.last_name].filter(Boolean).join(" ") || m.chat.username || "Telegram";
       await ref.set({ lastSeen: { id: String(m.chat.id), title: String(title).slice(0, 120), type: String(m.chat.type || ""), fromId: m.from?.id !== undefined ? String(m.from.id) : "", at: Date.now() } }, { merge: true });
+      // v19.3: lệnh /tram — xem trạng thái các máy trạm MB ở nhà (chỉ trả lời đúng cuộc trò chuyện đã kết nối, người có quyền duyệt)
+      if (/^\/(tram|trạm)(@\w+)?\b/i.test(String(m.text || "").trim())) {
+        const cfg = await loadNotifyConfig(db);
+        const cid = String(m.chat.id), fid = String(m.from?.id ?? "");
+        const ok = !!cfg.chatId && cid === cfg.chatId && (cfg.approverIds.includes(fid) || (m.chat.type === "private" && cid === fid));
+        if (ok) {
+          const { loadStation, stationSummaryHtml, stationTelegramButtons } = await import("../pay/mbbank/station.js");
+          const { loadMbConfig } = await import("../pay/mbbank/poll.js");
+          const [st, mc] = await Promise.all([loadStation(db), loadMbConfig(db)]);
+          await sendTo(cid, stationSummaryHtml(st, mc.mode, mc.enabled), [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }], stationTelegramButtons(st)).catch(() => {});
+        }
+      }
       return res.status(200).json({ ok: true });
     }
     const cq = u.callback_query;
@@ -609,6 +621,23 @@ export async function telegramWebhookHandler(req: any, res: any) {
     if (!allowed) { await answerCallback(cq.id, "Bạn không có quyền duyệt trên MedTran.", true); return res.status(200).json({ ok: true }); }
 
     const [op, id, extra] = String(cq.data || "").split(":");
+    // v19.3: nút của tin /tram (máy trạm MB ở nhà)
+    if (["tsw", "tsp", "tsr", "tst"].includes(op)) {
+      const S = await import("../pay/mbbank/station.js");
+      const { loadMbConfig } = await import("../pay/mbbank/poll.js");
+      const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || fromId;
+      let err = "", done = "Đã cập nhật.";
+      if (op !== "tst" && !/^[A-Za-z0-9]{2,40}$/.test(String(id || ""))) err = "Nút không hợp lệ.";
+      else if (op === "tsw") { err = await S.makeStationActive(db, id); done = "Đã giao máy này đọc MB."; }
+      else if (op === "tsp") { err = await S.setStationPaused(db, id, true); done = "Đã tạm dừng máy này."; }
+      else if (op === "tsr") { err = await S.setStationPaused(db, id, false); done = "Đã cho máy này chạy lại."; }
+      if (!err && op !== "tst") await writeAdminLog({ actorUid: `telegram:${fromId}`, actorEmail: cfg.connectedBy || "telegram", action: "payments",
+        summary: `Trạm MB ở nhà (Telegram: ${who}): ${op === "tsw" ? "giao máy đọc MB" : op === "tsp" ? "tạm dừng máy" : "chạy lại máy"} ${id}` }).catch(() => {});
+      await answerCallback(cq.id, err || done, !!err);
+      const [st, mc] = await Promise.all([S.loadStation(db), loadMbConfig(db)]);
+      await editMessage(chatId, msgId, S.stationSummaryHtml(st, mc.mode, mc.enabled), [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }], S.stationTelegramButtons(st)).catch(() => {});
+      return res.status(200).json({ ok: true });
+    }
     if (!id || !/^[A-Za-z0-9]{3,40}$/.test(id)) { await answerCallback(cq.id, "Nút không hợp lệ."); return res.status(200).json({ ok: true }); }
     const snap = await db.collection("upgradeRequests").doc(id).get();
     if (!snap.exists) { await answerCallback(cq.id, "Yêu cầu không còn tồn tại.", true); await editMessage(chatId, msgId, `${tgEsc(cq.message?.text || "")}\n\n<i>Yêu cầu đã bị xoá.</i>`); return res.status(200).json({ ok: true }); }

@@ -18,7 +18,7 @@ await build({
   bundle: true, platform: "node", format: "esm", target: "node20",
   external: ["onnxruntime-web"],
   // pngjs/jpeg-js là CommonJS: cho phép require() các mô-đun có sẵn của Node trong tệp .mjs
-  banner: { js: "// MedTran - Trạm MB ở nhà (v19.2). Mã nguồn: station/main.ts. Đóng gói bằng esbuild.\nimport { createRequire as __mtRequire } from 'node:module'; const require = __mtRequire(import.meta.url);" },
+  banner: { js: "// MedTran - Trạm MB ở nhà (v19.3). Mã nguồn: station/main.ts. Đóng gói bằng esbuild.\nimport { createRequire as __mtRequire } from 'node:module'; const require = __mtRequire(import.meta.url);" },
   legalComments: "eof", logLevel: "warning",
 });
 

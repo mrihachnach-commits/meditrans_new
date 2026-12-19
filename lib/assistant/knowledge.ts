@@ -50,7 +50,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
    (cửa sổ báo hết lượt, Quản lý API Keys, hoặc menu tài khoản), chọn lý do, gửi; quản trị viên duyệt thêm trang cho riêng tài khoản đó,
    kết quả hiện ở chuông thông báo.
    Thấy tự lấy key khó quá: trong **Quản lý API Keys** bấm **Hỗ trợ lấy key** (mua một lần, thanh toán riêng với gói Level, mã chuyển khoản MK…),
-   chuyển khoản (MedTran tự kiểm tra tiền về mỗi 60 giây, không cần bấm gì khi Ngân hàng tự động đang bật);
+   chuyển khoản (MedTran tự kiểm tra tiền về, thường kích hoạt trong khoảng nửa phút, không cần bấm gì khi Ngân hàng tự động đang bật);
    quản trị viên xác nhận xong, Kho API Key có dòng **Key hỗ trợ (đã mua)**, không cần dán key, dùng được ở mọi Level.
    Key này do MedTran cấp từ nhà cung cấp AI khác Google; lượt dùng do nhà cung cấp đó quy định. Quản trị viên có thể thu hồi key (chuông báo).
 3. Bấm nút xanh **Mở PDF để dịch** (màn hình Quản lý tài liệu) hoặc bấm vào một tệp đã lưu.
@@ -83,6 +83,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 [Dịch giữ định dạng]
 - Thẻ **Giữ định dạng** → **Dịch tr.N** (trang đang xem) hoặc **Dịch toàn bộ → Dịch toàn bộ giữ định dạng**.
 - Nút xuất PDF tải tất cả trang đã dịch. **Bố cục**: chỉnh vị trí khung chữ. **Kiểm duyệt**: AI rà soát và sửa bản dịch của trang.
+- PDF gốc có sẵn mục lục (Bookmarks) thì PDF bản dịch tải về cũng có: giữ cấp chương/mục, trỏ đúng trang trong bản dịch, tên mục dịch sang tiếng Việt
+  (mục chưa dịch được giữ tên gốc). Dịch một khoảng trang thì chỉ giữ các mục trong khoảng đó. Dấu trang người dùng tự đặt được ghi kèm, không trùng.
 - Dấu bản quyền (Level 1, 2, 3): logo MedTran rất mờ giữa trang (nằm dưới chữ) và dòng chân trang "Bản dịch tạo bằng MedTran ·
   www.medtran.top · Chỉ dùng cho mục đích cá nhân". Level 4 (Chuyên gia) không có dấu. Nghiêm cấm xoá/che dấu, nghiêm cấm kinh doanh
   bản dịch khi chưa có bản quyền tài liệu gốc.
@@ -115,8 +117,8 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 [Nâng cấp và thanh toán]
 - Nâng cấp làm TRONG ỨNG DỤNG, cần đăng nhập trước: trang /nang-cap/ có nút "Đăng nhập để nâng cấp" mở thẳng cửa sổ Nâng cấp. Trong ứng dụng: ảnh đại diện → **Nâng cấp & Lưu trữ**.
 - Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
-  mã QR và nội dung chuyển khoản hiển thị. Khi Quản trị bật Ngân hàng tự động: chuyển xong KHÔNG cần bấm gì, cửa sổ hiện "MedTran tự kiểm tra
-  tiền về mỗi 60 giây" (để cửa sổ mở, tối đa 30 phút, hết giờ bấm **Kiểm tra lại**); tiền về đủ và đúng mã là tự kích hoạt. Đã chuyển mà chưa kích hoạt
+  mã QR và nội dung chuyển khoản hiển thị. Khi Quản trị bật Ngân hàng tự động: chuyển xong KHÔNG cần bấm gì, cửa sổ hiện "MedTran đang tự kiểm tra
+  tiền về" (thường kích hoạt trong khoảng nửa phút; để cửa sổ mở, tối đa 30 phút, hết giờ bấm **Kiểm tra lại**); tiền về đủ và đúng mã là tự kích hoạt. Đã chuyển mà chưa kích hoạt
   → bấm **Báo quản trị viên duyệt**. Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn. Khi Ngân hàng tự động đang tắt hoặc tạm ngưng, cửa sổ hiện
   nút **Tôi đã chuyển khoản** ("+ Thêm ghi chú" nếu cần) và người dùng nhận thông báo "Đã gửi yêu cầu, đang chờ duyệt" ở chuông.
   Không tự kích hoạt được thì quản trị viên kích hoạt (thường trong ngày). Xong thì chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,

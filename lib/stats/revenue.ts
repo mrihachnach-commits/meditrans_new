@@ -67,7 +67,7 @@ export default async function handler(req: any, res: any) {
         period: String(x.period || ""), periodLabel: x.pkg === "keysupport" ? "một lần" : PERIOD_LABEL[x.period] || String(x.period || ""),
         amount: Math.max(0, Math.round(Number(x.amount) || 0)), listAmount: Math.max(0, Math.round(Number(x.listAmount) || 0)),
         promo: Number(x.promo) || 0, paid: paidMode, received: Math.max(0, Math.round(Number(x.paidAmount) || 0)),
-        source: x.paySource === "sepay" ? "SePay" : paidMode ? "Duyệt tay" : x.mode === "demo" ? "Chạy thử" : "Chưa có tài khoản nhận tiền",
+        source: x.paySource === "sepay" ? "SePay" : x.paySource === "mbbank" ? "MB Bank" : paidMode ? "Duyệt tay" : x.mode === "demo" ? "Chạy thử" : "Chưa có tài khoản nhận tiền",
         decidedBy: String(x.decidedBy || ""), code: String(x.code || ""),
       });
     }

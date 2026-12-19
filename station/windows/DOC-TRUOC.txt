@@ -1,18 +1,21 @@
-TRẠM MB Ở NHÀ CHO MEDTRAN (v19.2)
+TRẠM MB Ở NHÀ CHO MEDTRAN (v19.3)
 
-Chương trình nhỏ chạy ngầm trên máy Windows ở nhà: mỗi 60 giây hỏi MedTran có đơn nào đang chờ tiền không,
-có thì đăng nhập MB Bank qua mạng nhà, đọc tiền vào và gửi giao dịch có mã MT.../MK... về MedTran để tự duyệt đơn.
+Chương trình nhỏ chạy ngầm trên máy Windows ở nhà: báo về MedTran khoảng 30 giây một lần, chỉ khi có đơn đang chờ tiền
+mới đăng nhập MB Bank qua mạng nhà (khách đang chờ: 20 giây/lần; đơn cũ: 3 phút/lần), đọc tiền vào và gửi giao dịch
+có mã MT.../MK... về MedTran để tự duyệt đơn. Không có đơn chờ thì không đụng tới MB.
 Chỉ đọc, không chuyển tiền. Không mở cổng mạng, không cần IP tĩnh.
 
 CÀI (một lần):
   1. Cài Node.js bản LTS ở https://nodejs.org (bấm Next đến hết).
-  2. Lấy MÃ TRẠM: web MedTran -> Quản trị -> Ngân hàng tự động -> MB Bank -> "Tạo mã trạm".
+  2. Lấy MÃ TRẠM: web MedTran -> Quản trị -> Ngân hàng tự động -> MB Bank -> gõ tên máy -> "Tạo mã trạm"
+     (máy thứ hai trở đi: "Thêm máy trạm"; mỗi máy một mã riêng).
   3. Nhấp đúp cai-dat.bat -> bấm Có (Yes) -> dán mã trạm -> Enter. Thấy "XONG" là được.
   4. Đặt máy không tự ngủ khi cắm điện: Cài đặt -> Hệ thống -> Nguồn -> Màn hình và ngủ -> Ngủ: Không bao giờ.
 
-KIỂM TRA: nhấp đúp C:\MedTranTram\kiem-tra.bat, hoặc xem trang Quản trị (dòng "Trạm đang chạy").
+KIỂM TRA: nhấp đúp C:\MedTranTram\kiem-tra.bat, xem trang Quản trị (danh sách máy trạm), hoặc gõ /tram trên Telegram.
 GỠ:       nhấp đúp C:\MedTranTram\go-cai-dat.bat
 NHẬT KÝ:  C:\MedTranTram\nhat-ky.txt (không có mật khẩu)
 
+Chữ trong cửa sổ đen cố ý viết không dấu (cửa sổ cmd hay vỡ chữ có dấu); nhat-ky.txt vẫn có dấu.
 Tên đăng nhập, mật khẩu MB nhập trên web MedTran; máy này không lưu chữ rõ.
 Hướng dẫn đầy đủ (kèm cách xử lý lỗi): HUONG-DAN-TRAM-MB.txt trong thư mục này.

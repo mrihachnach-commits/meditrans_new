@@ -26,7 +26,7 @@ import { RevenueManager } from './admin/RevenueManager';
 import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppSettingsConfig } from '../services/appSettings';
-import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, Send, ScrollText, Landmark, Search, BarChart3, Flag, KeyRound, LineChart, ChevronDown, Inbox } from 'lucide-react';
+import { X, Users, Shield, Newspaper, Sliders, Server, Megaphone, Bot, MessagesSquare, Send, ScrollText, Landmark, Search, BarChart3, Flag, KeyRound, LineChart, ChevronDown, Inbox, LayoutDashboard } from 'lucide-react';
 
 interface AdminPanelModalProps {
   allUsers: UserProfile[];
@@ -178,10 +178,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <h2 id="admin-title" className="font-semibold text-slate-900 text-base">Quản trị</h2>
             <span className="text-xs text-slate-500 truncate">{isPrimaryAdmin ? 'Quản trị viên chính · Level 6' : `Quản trị · Level 5${staffPerms?.roleName ? ` · nhóm ${staffPerms.roleName}` : ''}`}</span>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+          {/* v19.3: mở trang Tổng quan kinh doanh (thẻ mới, máy chủ vẫn kiểm tra quyền) */}
+          {can('revenue') && can('stats') && can('users') && (
+            <a href="/app/tong-quan" target="_blank" rel="noopener"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <LayoutDashboard className="w-4 h-4 text-indigo-600" /><span className="hidden sm:inline">Tổng quan kinh doanh</span><span className="sm:hidden">Tổng quan</span>
+            </a>
+          )}
           <button onClick={onClose} aria-label="Đóng"
             className="p-2 -m-1 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 transition-colors">
             <X className="w-5 h-5" />
           </button>
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">

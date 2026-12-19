@@ -25,7 +25,7 @@ import { extractCodes } from "../lib/pay/codeScan.js";
  *             node tram.mjs --once     chạy đúng một vòng rồi thoát
  */
 
-export const VERSION = "19.2.0";
+export const VERSION = "19.3.0";
 
 const HERE = (() => { try { return dirname(fileURLToPath(import.meta.url)); } catch { return process.cwd(); } })();
 const argv = process.argv.slice(2);
@@ -44,9 +44,14 @@ const PIDFILE = join(DATA, "dang-chay.txt");
 const vnTime = (t = Date.now()) => { const d = new Date(t + 7 * 3600_000).toISOString(); return `${d.slice(8, 10)}/${d.slice(5, 7)} ${d.slice(11, 19)}`; };
 const vnDate = (t: number) => { const d = new Date(t + 7 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
 let quiet = false;
+// v19.3: cửa sổ cmd của Windows thường vỡ chữ có dấu (bảng mã, phông chữ) → in ra màn hình thì bỏ dấu;
+// nhat-ky.txt vẫn ghi đủ dấu (UTF-8).
+export const noDau = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/·/g, "-")
+  .replace(/[→⇒]/g, "->").replace(/…/g, "...").replace(/[–—]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x00-\x7e]/g, "?");
+const say = (s: string) => console.log(noDau(s));
 export function log(msg: string) {
   const line = `[${vnTime()}] ${msg}`;
-  if (!quiet) console.log(line);
+  if (!quiet) say(line);
   try {
     if (existsSync(LOG) && statSync(LOG).size > 1_000_000) renameSync(LOG, join(DIR, "nhat-ky-cu.txt")); // giữ tối đa ~2 MB
     appendFileSync(LOG, line + "\r\n", "utf8");
@@ -115,6 +120,8 @@ export class Station {
   private lastIdle = "";
   private serverDown = 0;
   private updateWarned = false;
+  private readMs = 60_000;    // v19.3: MedTran báo nhịp đọc MB (dày khi có khách đang trả tiền)
+  private idleSince = 0;      // v19.3: hết đơn từ lúc nào (giữ phiên MB tối đa 15 phút rồi bỏ)
   pullMs = 60_000;
 
   constructor(private cfg: StationConfig, private deps: StationDeps = {}) {}
@@ -132,17 +139,21 @@ export class Station {
       throw e;
     }
     if (this.serverDown) { log("Đã liên lạc lại được MedTran."); this.serverDown = 0; }
-    this.pullMs = Math.min(300_000, Math.max(20_000, Number(p.pullMs) || 60_000));
+    this.pullMs = Math.min(300_000, Math.max(10_000, Number(p.pullMs) || 60_000));
+    this.readMs = Math.min(15 * 60_000, Math.max(15_000, Number(p.readMs) || 60_000));
     if (p.update && !this.updateWarned) { log(`Có bản trạm mới hơn (cần ${p.minVersion}). Chép thư mục trạm mới rồi chạy lại cai-dat.bat.`); this.updateWarned = true; }
     if (!p.run) {
       const line = `Không cần đọc MB: ${p.message || p.why}`;
       if (line !== this.lastIdle) { log(line); this.lastIdle = line; }
-      if (p.why !== "noorders") { this.client = null; this.clientTag = ""; } // tắt / tạm dừng / đổi chế độ: bỏ phiên MB
+      // tắt / tạm dừng / đổi chế độ / máy dự phòng: bỏ phiên MB ngay. Hết đơn: không gọi MB nữa, giữ phiên trong
+      // bộ nhớ tối đa 15 phút (khách kế tiếp khỏi phải đăng nhập lại, mỗi lần đăng nhập MB gửi email báo) rồi bỏ.
+      if (p.why !== "noorders") { this.client = null; this.clientTag = ""; this.idleSince = 0; }
+      else { this.idleSince ||= this.now(); if (this.client && this.now() - this.idleSince > 15 * 60_000) { this.client = null; this.clientTag = ""; } }
       return { pull: p };
     }
-    this.lastIdle = "";
+    this.lastIdle = ""; this.idleSince = 0;
     const now = this.now();
-    if (p.force ? now - this.lastRead < 15_000 : now < this.nextReadAt) return { pull: p };
+    if (p.force ? now - this.lastRead < 15_000 : now < Math.max(this.nextReadAt, this.lastRead + this.readMs - 2_000)) return { pull: p };
     return { pull: p, read: await this.readMb(p) };
   }
 
@@ -179,7 +190,7 @@ export class Station {
       for (const t of fresh) this.sent.set(t.refNo, now);
       for (const [k, at] of this.sent) if (now - at > 3 * 86400_000) this.sent.delete(k);
       if (this.failStreak) log(`Đọc MB được trở lại sau ${this.failStreak} lần lỗi.`);
-      this.failStreak = 0; this.nextReadAt = now + 60_000;
+      this.failStreak = 0; this.nextReadAt = 0; // nhịp đọc kế tiếp theo readMs MedTran báo
       if (fresh.length || p.force) log(`Đọc MB: ${credits} giao dịch tiền vào, gửi ${fresh.length} giao dịch liên quan đơn hàng${r?.approved ? `, MedTran tự duyệt ${r.approved}` : ""}.`);
       return { ok: true, credits, sent: fresh.length, others, approved: r?.approved || 0 };
     } catch (e: any) {
@@ -214,24 +225,24 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   const major = Number(process.versions.node.split(".")[0]);
-  if (major < 20) { console.error(`Cần Node.js 20 trở lên (máy này đang có ${process.versions.node}). Cài bản LTS ở nodejs.org rồi chạy lại.`); process.exit(2); }
+  if (major < 20) { console.error(noDau(`Cần Node.js 20 trở lên (máy này đang có ${process.versions.node}). Cài bản LTS ở nodejs.org rồi chạy lại.`)); process.exit(2); }
   let cfg: StationConfig;
   try { cfg = loadConfig(); } catch (e: any) { log(`LỖI: ${e.message}`); process.exit(2); }
 
   if (flag("--test")) {
     quiet = true;
     const st = new Station(cfg);
-    console.log(`Trạm MB ở nhà ${VERSION} · máy ${hostname()} · Node.js ${process.versions.node}`);
-    console.log(`Đang hỏi MedTran (${cfg.server})...`);
+    say(`Trạm MB ở nhà ${VERSION} · máy ${hostname()} · Node.js ${process.versions.node}`);
+    say(`Đang hỏi MedTran (${cfg.server})...`);
     try {
       const r = await st.cycle();
-      console.log("KẾT NỐI ĐƯỢC: MedTran đã nhận mã trạm.");
-      if (r.read) console.log(r.read.ok ? `Đã đọc thử MB: ${r.read.credits} giao dịch tiền vào.` : `Đọc thử MB chưa được (${r.read.code}). Xem nhat-ky.txt.`);
-      else console.log(`MedTran trả lời: ${r.pull.message || (r.pull.run ? "có đơn đang chờ, trạm sẽ đọc MB" : r.pull.why)}`);
+      say("KẾT NỐI ĐƯỢC: MedTran đã nhận mã trạm.");
+      if (r.read) say(r.read.ok ? `Đã đọc thử MB: ${r.read.credits} giao dịch tiền vào.` : `Đọc thử MB chưa được (${r.read.code}). Xem nhat-ky.txt.`);
+      else say(`MedTran trả lời: ${r.pull.message || (r.pull.run ? "có đơn đang chờ, trạm sẽ đọc MB" : r.pull.why)}`);
       log(`Kiểm tra khi cài: kết nối được MedTran.`);
       process.exit(0);
     } catch (e: any) {
-      console.log(`CHƯA ĐƯỢC: ${e.message}`);
+      say(`CHƯA ĐƯỢC: ${e.message}`);
       process.exit(1);
     }
   }

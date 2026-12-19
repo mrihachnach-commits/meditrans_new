@@ -10,106 +10,18 @@ import React from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Bookmark, BookmarkPlus, Download, Loader2, Pencil, Trash2, X, Check, ListTree } from 'lucide-react';
 
-export interface UserBookmark { id: string; page: number; title: string; createdAt: number }
-export interface OutlineNode { title: string; page: number | null; children: OutlineNode[] }
-
-const STORE_PREFIX = 'medtran:bookmarks:';
-const MAX_BOOKMARKS = 300;
-const cleanTitle = (t: string) => t.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-
-export function loadBookmarks(docKey: string): UserBookmark[] {
-  if (!docKey) return [];
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORE_PREFIX + docKey) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .filter((b: any) => b && Number.isInteger(b.page) && b.page > 0 && typeof b.title === 'string')
-      .map((b: any) => ({ id: String(b.id || `${b.page}-${b.createdAt || 0}`), page: b.page, title: cleanTitle(b.title) || `Trang ${b.page}`, createdAt: Number(b.createdAt) || 0 }))
-      .sort((a: UserBookmark, b: UserBookmark) => a.page - b.page || a.createdAt - b.createdAt);
-  } catch { return []; }
-}
-export function saveBookmarks(docKey: string, list: UserBookmark[]) {
-  if (!docKey) return;
-  try {
-    if (list.length) localStorage.setItem(STORE_PREFIX + docKey, JSON.stringify(list.slice(0, MAX_BOOKMARKS)));
-    else localStorage.removeItem(STORE_PREFIX + docKey);
-  } catch { /* hết chỗ / chế độ riêng tư: bỏ qua */ }
-}
-
-/** Đọc mục lục có sẵn của PDF (pdf.js) → cây có số trang (1-based); mục không trỏ tới trang nào thì page = null */
-export async function readPdfOutline(pdf: PDFDocumentProxy): Promise<OutlineNode[]> {
-  const raw = await pdf.getOutline().catch(() => null);
-  if (!raw || !raw.length) return [];
-  const pageOf = async (dest: any): Promise<number | null> => {
-    try {
-      const d = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
-      if (!Array.isArray(d) || !d.length) return null;
-      const ref = d[0];
-      if (typeof ref === 'number') return ref + 1;
-      if (ref && typeof ref === 'object') return (await pdf.getPageIndex(ref)) + 1;
-      return null;
-    } catch { return null; }
-  };
-  let count = 0;
-  const walk = async (items: any[], depth: number): Promise<OutlineNode[]> => {
-    const out: OutlineNode[] = [];
-    for (const it of items) {
-      if (++count > 2000 || depth > 12) break;
-      out.push({ title: cleanTitle(String(it.title || '')) || '(không tên)', page: it.dest ? await pageOf(it.dest) : null, children: it.items?.length ? await walk(it.items, depth + 1) : [] });
-    }
-    return out;
-  };
-  return walk(raw, 0);
-}
+import { mergeOutline, writeOutline, loadBookmarks, saveBookmarks, readPdfOutline, MAX_BOOKMARKS, cleanTitle, type OutlineNode, type UserBookmark } from '../lib/pdfOutline';
+export type { OutlineNode, UserBookmark };
+export { loadBookmarks, saveBookmarks, readPdfOutline };
 
 /**
  * Ghi mục lục (Outline) vào tệp PDF bằng pdf-lib: dấu trang của bạn trước (theo thứ tự trang), rồi mục lục có sẵn.
- * Trả về bytes của tệp mới. Không đổi nội dung các trang.
+ * Trả về bytes của tệp mới. Không đổi nội dung các trang. (v19.3: phần ghi dùng chung với bản dịch, ở lib/pdfOutline)
  */
 export async function buildPdfWithBookmarks(bytes: Uint8Array | ArrayBuffer, mine: UserBookmark[], original: OutlineNode[]): Promise<Uint8Array> {
-  const { PDFDocument, PDFName, PDFNumber, PDFHexString, PDFArray, PDFNull } = await import('pdf-lib');
+  const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-  const pages = doc.getPages();
-  const ctx = doc.context;
-  type N = { title: string; page: number | null; children: N[] };
-  const mineNodes: N[] = mine.filter(b => b.page >= 1 && b.page <= pages.length).map(b => ({ title: b.title, page: b.page, children: [] as N[] }));
-  // tệp đã từng tải kèm dấu trang: không lặp lại các mục trùng tên + trang
-  const seen = new Set(mineNodes.map(n => `${n.page}\u0000${n.title}`));
-  const tree: N[] = [...mineNodes, ...original.filter(n => n.children.length || !seen.has(`${n.page}\u0000${n.title}`))];
-  // bỏ mục không có trang và không có con
-  const prune = (list: N[]): N[] => list.map(n => ({ ...n, children: prune(n.children) })).filter(n => (n.page && n.page <= pages.length) || n.children.length);
-  const items = prune(tree);
-  const outlinesRef = ctx.nextRef();
-  const make = (list: N[], parentRef: any): { first: any; last: any; count: number } => {
-    const refs = list.map(() => ctx.nextRef());
-    let total = 0;
-    list.forEach((n, i) => {
-      const dict: Record<string, any> = { Title: PDFHexString.fromText(n.title), Parent: parentRef };
-      if (i > 0) dict.Prev = refs[i - 1];
-      if (i < list.length - 1) dict.Next = refs[i + 1];
-      const p = n.page && n.page <= pages.length ? n.page : (firstPage(n.children) || 1);
-      const dest = PDFArray.withContext(ctx);
-      dest.push(pages[p - 1].ref); dest.push(PDFName.of('XYZ')); dest.push(PDFNull); dest.push(PDFNull); dest.push(PDFNull);
-      dict.Dest = dest;
-      if (n.children.length) {
-        const sub = make(n.children, refs[i]);
-        dict.First = sub.first; dict.Last = sub.last;
-        dict.Count = PDFNumber.of(-sub.count); // thu gọn mục con, như phần lớn trình đọc
-      }
-      ctx.assign(refs[i], ctx.obj(dict));
-      total += 1;
-    });
-    return { first: refs[0], last: refs[refs.length - 1], count: total };
-  };
-  function firstPage(list: N[]): number | null { for (const n of list) { if (n.page) return n.page; const c = firstPage(n.children); if (c) return c; } return null; }
-  if (items.length) {
-    const top = make(items, outlinesRef);
-    ctx.assign(outlinesRef, ctx.obj({ Type: 'Outlines', First: top.first, Last: top.last, Count: PDFNumber.of(top.count) }));
-    doc.catalog.set(PDFName.of('Outlines'), outlinesRef);
-    doc.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
-  } else {
-    doc.catalog.delete(PDFName.of('Outlines'));
-  }
+  await writeOutline(doc, mergeOutline(mine, original, doc.getPageCount()));
   return doc.save({ useObjectStreams: false });
 }
 
