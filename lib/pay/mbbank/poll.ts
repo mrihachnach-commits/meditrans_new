@@ -22,6 +22,8 @@ import { serverRegion, regionNearVn, NET_CODES } from "./net.js";
 
 export interface MbConfig {
   enabled: boolean; autoApprove: boolean; enabledAt: number | null;
+  /** v19.2: "vercel" = máy chủ Vercel tự đăng nhập MB (như v18–v19.1); "station" = trạm ở nhà đọc MB rồi gửi về (xem station.ts) */
+  mode: "vercel" | "station";
   authBlock: { at: string; code: string; message: string } | null;
   updatedAt?: string; updatedBy?: string;
 }
@@ -32,13 +34,14 @@ export async function loadMbConfig(db: any): Promise<MbConfig> {
   return {
     enabled: d.enabled === true, autoApprove: d.autoApprove !== false,
     enabledAt: typeof d.enabledAt === "number" ? d.enabledAt : null,
+    mode: d.mode === "station" ? "station" : "vercel",
     authBlock: b ? { at: String(b.at || ""), code: String(b.code || ""), message: String(b.message || "") } : null,
     updatedAt: d.updatedAt ? String(d.updatedAt) : undefined, updatedBy: d.updatedBy ? String(d.updatedBy) : undefined,
   };
 }
 
 /** Số tài khoản nhận: số đi kèm tài khoản MB đã lưu (hoặc MBBANK_ACCOUNT_NO), nếu trống thì lấy ở Gói & bảng giá */
-async function receivingAccount(db: any, creds: MbCreds): Promise<string> {
+export async function receivingAccount(db: any, creds: MbCreds): Promise<string> {
   if (creds.accountNo) return creds.accountNo;
   const s = await db.collection("appConfig").doc("settings").get().catch(() => null);
   return String(s?.data?.()?.bankTransfer?.accountNumber || "").replace(/\D/g, "");
@@ -65,9 +68,9 @@ export function parseMbDate(s: string): number | null {
 }
 const vnDate = (t: number) => { const d = new Date(t + 7 * 3600_000); return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`; };
 
-export type PollReason = "user" | "admin" | "cron";
+export type PollReason = "user" | "admin" | "cron" | "station";
 export interface PollResult {
-  ran: boolean; why?: "off" | "nocreds" | "noaccount" | "blocked" | "noorders" | "recent" | "error";
+  ran: boolean; why?: "off" | "nocreds" | "noaccount" | "blocked" | "noorders" | "recent" | "error" | "station";
   message?: string; code?: string; credits?: number; candidates?: number; approved?: number; unmatched?: number; others?: number; at?: string;
 }
 
@@ -82,6 +85,8 @@ export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?
   const env = await getMbCreds(db);
   if (!env.hasCreds) return { ran: false, why: "nocreds", message: env.issue === "nosecret" ? "Thiếu BANK_SECRET trên Vercel nên chưa mở được tài khoản MB đã lưu." : env.issue === "badsecret" ? "BANK_SECRET đã đổi, tài khoản MB đã lưu không mở được. Nhập lại tài khoản MB." : "Chưa lưu tài khoản MB ở Quản trị → Ngân hàng tự động." };
   if (cfg.authBlock) return { ran: false, why: "blocked", message: `Đang tạm dừng vì MB từ chối đăng nhập (${cfg.authBlock.code}): ${cfg.authBlock.message}` };
+  // v19.2: MB chặn địa chỉ máy chủ → đọc bằng trạm ở nhà; máy chủ không tự đăng nhập MB nữa
+  if (cfg.mode === "station") return { ran: false, why: "station", message: "Đang đọc MB bằng trạm ở nhà, máy chủ không tự đăng nhập MB." };
   const account = await receivingAccount(db, env);
   if (!account) return { ran: false, why: "noaccount", message: "Chưa có số tài khoản nhận (nhập cùng tài khoản MB, hoặc ở Gói & bảng giá)." };
 
@@ -108,50 +113,78 @@ export async function runMbPoll(db: any, reason: PollReason, deps: { makeClient?
     // v19.1: cả lượt (đăng nhập + đọc lịch sử) phải xong trước giới hạn 60 giây của hàm Vercel, chừa chỗ ghi kết quả
     client.setDeadline?.(now + 48_000);
     const txs = await client.history(account, vnDate(now - 86400_000), vnDate(now));
-    // chỉ xét giao dịch sau lúc bật (lần bật đầu không báo lại giao dịch cũ), tối đa 2 ngày
-    const cutoff = Math.max(cfg.enabledAt || 0, now - 2 * 86400_000) - 10 * 60_000;
-    const amounts = new Set(orders.map(o => o.amount).filter(a => a > 0));
-    for (const t of txs) {
-      if (!(t.creditAmount > 0) || !t.refNo) continue;
-      const when = parseMbDate(t.transactionDate) ?? parseMbDate(t.postDate);
-      if (when !== null && when < cutoff) continue;
-      res.credits!++;
-      const hasCode = extractCodes("", t.description).length > 0;
-      if (!hasCode && !amounts.has(t.creditAmount)) { res.others!++; continue; } // giao dịch riêng của anh: không lưu, không báo
-      res.candidates!++;
-      const out = await processBankTx(db, "mbbank", { enabled: true, autoApprove: cfg.autoApprove, accountNumber: "" }, {
-        txId: t.refNo, amount: t.creditAmount, content: t.description, transferType: "in", accountNumber: t.accountNumber,
-        gateway: "MB Bank", referenceCode: t.refNo, transactionDate: t.transactionDate,
-      });
-      if (out.outcome === "approved") res.approved!++;
-      else if (out.outcome !== "duplicate" && (["unmatched", "already", "underpaid", "error"] as Outcome[]).includes(out.outcome as Outcome)) res.unmatched!++;
-    }
-    await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: true, lastReason: reason, lastError: "", lastErrorCode: "", errorStreak: 0,
-      lastCounts: { credits: res.credits, candidates: res.candidates, approved: res.approved, unmatched: res.unmatched, others: res.others } }, { merge: true });
+    await processMbTxs(db, cfg, orders, txs, now, res);
+    await recordMbOk(db, reason, res);
     return res;
   } catch (e: any) {
     const isAuth = e?.name === "MbAuthError";
     const code = String(e?.code || "");
     // v19.1: MB không trả lời máy chủ Vercel → gợi ý chuyển vùng máy chủ về gần Việt Nam
-    const hint = NET_CODES.includes(code) && !regionNearVn() ? " Thường do máy chủ Vercel chạy xa Việt Nam: đổi Function Region sang Singapore (sin1), xem hướng dẫn." : "";
+    const hint = NET_CODES.includes(code) && !regionNearVn() ? " Thường do MB chặn địa chỉ máy chủ: dùng trạm ở nhà (xem thẻ MB Bank)." : "";
     const msg = (String(e?.message || e).slice(0, 200) + hint).slice(0, 320);
     client = null; // phiên hỏng: lần sau đăng nhập lại
-    const prev = await runRef.get().then((s: any) => s.data() || {}).catch(() => ({}));
-    const streak = Number(prev.errorStreak || 0) + 1;
-    await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: false, lastReason: reason, lastError: msg, lastErrorCode: code, errorStreak: streak }, { merge: true });
-    if (isAuth) {
-      await db.collection("payConfig").doc("mbbank").set({ authBlock: { at: new Date().toISOString(), code: String(e.code || ""), message: msg } }, { merge: true });
-      await notify(db, "payment",
-        `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(String(e.code || ""))}): ${tgEsc(msg)}\n` +
-        `Đã tạm dừng tự đọc giao dịch để tránh MB khoá tài khoản. Đơn vẫn duyệt tay như cũ.\n` +
-        `Kiểm tra tên đăng nhập và mật khẩu MB ở Quản trị → Ngân hàng tự động (lưu lại tài khoản là tự bỏ tạm dừng), hoặc bấm <b>Thử lại</b>.`,
-        [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
-    } else if (streak === 3 || (streak > 3 && streak % 50 === 0)) {
-      await notify(db, "payment", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
-        [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
-    }
+    await recordMbError(db, reason, { isAuth, code, message: msg });
     return { ran: true, why: "error", code, message: isAuth ? `MB từ chối đăng nhập: ${msg}. Đã tạm dừng.` : msg, at: new Date().toISOString() };
   }
+}
+
+export interface RawMbTx { refNo: string; creditAmount: number; description: string; transactionDate: string; postDate: string; accountNumber: string }
+
+/** Thời điểm sớm nhất được xét: sau lúc bật (lần bật đầu không báo lại giao dịch cũ), tối đa 2 ngày, lùi 10 phút cho lệch giờ */
+export const mbCutoff = (cfg: MbConfig, now: number) => Math.max(cfg.enabledAt || 0, now - 2 * 86400_000) - 10 * 60_000;
+
+/**
+ * Đối soát một loạt giao dịch MB (dùng chung cho máy chủ tự đọc và trạm ở nhà gửi về).
+ * Chỉ giao dịch có mã MT…/MK… hoặc đúng số tiền một đơn đang chờ mới đi tiếp; còn lại chỉ đếm, không lưu.
+ */
+export async function processMbTxs(db: any, cfg: MbConfig, orders: Array<{ amount: number }>, txs: RawMbTx[], now: number, res: PollResult) {
+  const cutoff = mbCutoff(cfg, now);
+  const amounts = new Set(orders.map(o => o.amount).filter(a => a > 0));
+  for (const t of txs) {
+    if (!(t.creditAmount > 0) || !t.refNo) continue;
+    const when = parseMbDate(t.transactionDate) ?? parseMbDate(t.postDate);
+    if (when !== null && when < cutoff) continue;
+    res.credits = (res.credits || 0) + 1;
+    const hasCode = extractCodes("", t.description).length > 0;
+    if (!hasCode && !amounts.has(t.creditAmount)) { res.others = (res.others || 0) + 1; continue; } // giao dịch riêng của anh: không lưu, không báo
+    res.candidates = (res.candidates || 0) + 1;
+    const out = await processBankTx(db, "mbbank", { enabled: true, autoApprove: cfg.autoApprove, accountNumber: "" }, {
+      txId: t.refNo, amount: t.creditAmount, content: t.description, transferType: "in", accountNumber: t.accountNumber,
+      gateway: "MB Bank", referenceCode: t.refNo, transactionDate: t.transactionDate,
+    });
+    if (out.outcome === "approved") res.approved = (res.approved || 0) + 1;
+    else if (out.outcome !== "duplicate" && (["unmatched", "already", "underpaid", "error"] as Outcome[]).includes(out.outcome as Outcome)) res.unmatched = (res.unmatched || 0) + 1;
+  }
+}
+
+/** Ghi lượt đọc thành công vào payConfig/mbbankRun */
+export async function recordMbOk(db: any, reason: PollReason, res: PollResult) {
+  await db.collection("payConfig").doc("mbbankRun").set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: true, lastReason: reason, lastError: "", lastErrorCode: "", errorStreak: 0,
+    lastCounts: { credits: res.credits || 0, candidates: res.candidates || 0, approved: res.approved || 0, unmatched: res.unmatched || 0, others: res.others || 0 } }, { merge: true });
+}
+
+/**
+ * Ghi lượt đọc lỗi. MB từ chối đăng nhập → tạm dừng hẳn (authBlock) và báo Telegram, tránh MB khoá tài khoản.
+ * Lỗi khác: báo Telegram ở lần lỗi liền thứ 3 rồi cứ 50 lần một.
+ */
+export async function recordMbError(db: any, reason: PollReason, e: { isAuth: boolean; code: string; message: string }) {
+  const runRef = db.collection("payConfig").doc("mbbankRun");
+  const msg = String(e.message || "").slice(0, 320), code = String(e.code || "").slice(0, 40);
+  const prev = await runRef.get().then((s: any) => s.data() || {}).catch(() => ({}));
+  const streak = Number(prev.errorStreak || 0) + 1;
+  await runRef.set({ runningUntil: 0, lastRunAt: Date.now(), lastOk: false, lastReason: reason, lastError: msg, lastErrorCode: code, errorStreak: streak }, { merge: true });
+  if (e.isAuth) {
+    await db.collection("payConfig").doc("mbbank").set({ authBlock: { at: new Date().toISOString(), code, message: msg } }, { merge: true });
+    await notify(db, "payment",
+      `⚠️ <b>MB Bank từ chối đăng nhập</b> (${tgEsc(code)}): ${tgEsc(msg)}\n` +
+      `Đã tạm dừng tự đọc giao dịch để tránh MB khoá tài khoản. Đơn vẫn duyệt tay như cũ.\n` +
+      `Kiểm tra tên đăng nhập và mật khẩu MB ở Quản trị → Ngân hàng tự động (lưu lại tài khoản là tự bỏ tạm dừng), hoặc bấm <b>Thử lại</b>.`,
+      [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
+  } else if (streak === 3 || (streak > 3 && streak % 50 === 0)) {
+    await notify(db, "payment", `⚠️ <b>MB Bank</b>: ${streak} lần đọc giao dịch liền không được. Lỗi gần nhất: ${tgEsc(msg)}\nĐơn vẫn duyệt tay như cũ.`,
+      [{ text: "Mở Quản trị", url: `${APP_URL}/app/?admin=payments` }]).catch(() => {});
+  }
+  return streak;
 }
 
 /** Bật/tắt (ghi enabledAt lúc bật để không đối soát lại giao dịch cũ) */
@@ -175,6 +208,7 @@ export async function mbAdminState(db: any) {
   const ck = cronKey();
   return {
     enabled: cfg.enabled, autoApprove: cfg.autoApprove, updatedAt: cfg.updatedAt, updatedBy: cfg.updatedBy, authBlock: cfg.authBlock,
+    mode: cfg.mode,
     region: serverRegion(), regionNearVn: regionNearVn(),
     hasSecret: secretOk(), credSource: creds.source, credIssue: creds.issue, stored: creds.stored, hasCreds: creds.hasCreds,
     accountTail: account ? account.slice(-4) : "", accountFromCreds: !!creds.accountNo,

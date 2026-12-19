@@ -122,7 +122,8 @@ let sessionP: Promise<any> | null = null;
 
 async function loadModelBytes(timeoutMs: number): Promise<Uint8Array> {
   const want = String(process.env.MBBANK_OCR_MODEL_SHA256 || MODEL_SHA256).toLowerCase();
-  const cache = join(tmpdir(), `mb-captcha-${want.slice(0, 16)}.onnx`);
+  // v19.2: trạm ở nhà giữ model cạnh chương trình (MBBANK_OCR_CACHE_DIR), khỏi tải lại mỗi lần khởi động máy
+  const cache = join(String(process.env.MBBANK_OCR_CACHE_DIR || "") || tmpdir(), `mb-captcha-${want.slice(0, 16)}.onnx`);
   const ok = (b: Uint8Array) => createHash("sha256").update(b).digest("hex") === want;
   if (existsSync(cache)) { const b = readFileSync(cache); if (ok(b)) return b; }
   const url = String(process.env.MBBANK_OCR_MODEL_URL || WHEEL_URL);

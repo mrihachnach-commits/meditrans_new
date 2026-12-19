@@ -1,4 +1,4 @@
-# Hướng dẫn bật Ngân hàng tự động (MedTran v19.1)
+# Hướng dẫn bật Ngân hàng tự động (MedTran v19.2)
 
 Tiền về tài khoản với nội dung là mã chuyển khoản (`MT…` hoặc `MK…`) và đủ số tiền thì MedTran tự nâng cấp, báo người dùng và báo Telegram. Có hai nguồn, bật một hoặc cả hai:
 
@@ -6,6 +6,14 @@ Tiền về tài khoản với nội dung là mã chuyển khoản (`MT…` ho�
 - **SePay:** SePay báo cho MedTran ngay khi có tiền vào. Gói Free có giới hạn số giao dịch mỗi tháng.
 
 Cả hai đang **tắt** sau khi cài. Khi tắt, mọi thứ chạy như cũ: khách bấm "Tôi đã chuyển khoản", anh duyệt tay trong app hoặc trên Telegram. Hướng dẫn này cũng có ngay trong app: **Quản trị → Ngân hàng tự động**.
+
+## Có gì mới ở v19.2: trạm ở nhà
+
+Đã kiểm chứng (bằng tệp thử trên Vercel và trên hosting): **MB không trả lời các máy chủ trên mạng**, kể cả hosting ở Hà Nội. Vì vậy từ v19.2, việc đăng nhập MB làm bằng **trạm ở nhà**: một chương trình nhỏ chạy trên máy Windows ở nhà, đọc MB qua mạng gia đình rồi gửi giao dịch về MedTran. Phần đối soát, tự duyệt, Telegram vẫn như dưới đây.
+
+- Bước 1 (`BANK_SECRET`) và bước 2 (tài khoản MB trên web) **giữ nguyên**.
+- Thêm bước 3 **Chọn ai đăng nhập MB** → **Trạm ở nhà**, tạo mã trạm, cài chương trình trên máy ở nhà. Hướng dẫn từng bước: tệp **HUONG-DAN-TRAM-MB.md** (cũng có trong thư mục chương trình trạm).
+- Ở chế độ trạm, mục "Khi nào MedTran đọc MB" và mục "quá giờ chờ" bên dưới không còn áp dụng: trạm tự hỏi MedTran mỗi 60 giây và chỉ đăng nhập MB khi có đơn chờ tiền.
 
 ## Có gì mới ở v19
 
@@ -89,6 +97,8 @@ Khi chỉ bật SePay, màn chuyển khoản của khách cũng tự kiểm tra 
 
 ## MB báo "quá giờ chờ" (The operation was aborted due to timeout)
 
+> **v19.2:** đổi vùng máy chủ không giúp được, vì MB chặn cả máy chủ ở Singapore lẫn hosting trong nước. Cách chạy được là **trạm ở nhà** (HUONG-DAN-TRAM-MB.md). Phần dưới giữ lại để tham khảo.
+
 Nghĩa là máy chủ MedTran gọi sang MB mà MB không trả lời trong 20 giây. Tài khoản, mật khẩu không liên quan: lỗi xảy ra trước cả bước đăng nhập.
 
 Nguyên nhân hay gặp nhất: hàm máy chủ của Vercel mặc định chạy ở **Washington, Mỹ (iad1)**, còn MB ở Việt Nam. Đường mạng xa, và trang internet banking MB có thể trả lời rất chậm hoặc không trả lời máy chủ ở nước ngoài. Từ v19.1, thẻ MB Bank ghi rõ **bước nào** quá giờ chờ và máy chủ đang chạy ở **vùng nào** ("Máy chủ đọc MB đang chạy ở: …").
@@ -114,7 +124,7 @@ Khi đó nhiều khả năng MB đang chặn máy chủ ở nước ngoài, ho�
 
 - Mỗi khoản tiền về có mã mà chưa tự duyệt được (thiếu tiền, tự duyệt đang tắt, lỗi khi duyệt) đều có tin **Tiền về** trên Telegram kèm nút **Duyệt** / **Từ chối**.
 - Trên màn chuyển khoản, sau hai lần kiểm tra chưa thấy tiền, khách thấy đường **Đã chuyển mà chưa thấy kích hoạt? Báo quản trị viên duyệt**. Bấm vào là gửi yêu cầu như nút "Tôi đã chuyển khoản" cũ: anh nhận tin Telegram có nút Duyệt.
-- Ngân hàng tự động tắt, hoặc MB đang tạm dừng: màn chuyển khoản tự hiện lại nút **Tôi đã chuyển khoản**.
+- Ngân hàng tự động tắt, MB đang tạm dừng, hoặc trạm ở nhà mất kết nối quá khoảng 3–4 phút: màn chuyển khoản tự hiện lại nút **Tôi đã chuyển khoản**. Trạm mất kết nối thì Telegram báo một lần, chạy lại thì báo "đã kết nối lại".
 
 ## Tắt, tạm dừng
 

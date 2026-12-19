@@ -1,7 +1,7 @@
 {
   "name": "medtran",
   "private": true,
-  "version": "19.1.0",
+  "version": "19.2.0",
   "type": "module",
   "engines": {
     "node": "22.x"
@@ -17,6 +17,7 @@
     "build": "node scripts/check-imports.mjs && node scripts/build-site.mjs && vite build && node scripts/check-csp.mjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
+    "build:tram": "node station/build.mjs",
     "build:site": "node scripts/build-site.mjs"
   },
   "dependencies": {

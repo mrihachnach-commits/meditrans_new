@@ -4,10 +4,11 @@
  *   - MB Bank: máy chủ tự đăng nhập internet banking MB và đọc giao dịch. v19: tài khoản MB nhập ngay ở trang này, máy chủ mã hoá
  *     bằng BANK_SECRET (mã bí mật duy nhất đặt trên Vercel) rồi mới lưu; mật khẩu không bao giờ gửi ngược về trình duyệt
  *   - SePay: SePay gọi webhook mỗi khi có tiền vào (khoá API ở biến môi trường SEPAY_API_KEY hoặc tạo trong app)
+ * v19.2: MB chặn địa chỉ máy chủ → "trạm ở nhà": máy Windows ở nhà đọc MB qua mạng nhà rồi gửi về (mã trạm tạo ở thẻ MB Bank).
  * Trang này KHÔNG bao giờ nhận mật khẩu, tên đăng nhập hay số tài khoản đầy đủ từ máy chủ (chỉ gửi lên khi anh bấm Lưu).
  */
 import React from 'react';
-import { Loader2, CheckCircle2, Copy, Zap, FlaskConical, ExternalLink, RefreshCw, Power, Landmark, AlertTriangle, XCircle, KeyRound, Search } from 'lucide-react';
+import { Loader2, CheckCircle2, Copy, Zap, FlaskConical, ExternalLink, RefreshCw, Power, Landmark, AlertTriangle, XCircle, KeyRound, Search, Home, Server, Download } from 'lucide-react';
 
 type Toast = (m: string, t: 'success' | 'error' | 'info') => void;
 type Ev = { id: string; at: string | null; provider: 'sepay' | 'mbbank'; providerLabel: string; amount: number; gateway: string; content: string; outcome: string; outcomeLabel: string; note: string; email: string; codes: string[] };
@@ -19,6 +20,12 @@ type Mb = {
   accountTail: string; accountFromCreds: boolean; hasCronSecret: boolean; cronUrl: string;
   region?: string; regionNearVn?: boolean; lastErrorCode?: string;
   lastRunAt: string | null; lastOk: boolean; lastError: string; lastReason: string; lastCounts: { credits: number; candidates: number; approved: number; unmatched: number; others: number } | null;
+  mode?: 'vercel' | 'station';
+  station?: Station;
+};
+type Station = {
+  hasKey: boolean; keyTail: string; createdAt: string | null; online: boolean; lastSeenAt: string | null; lastReportAt: string | null;
+  version: string; host: string; minVersion: string; outdated: boolean; lastOk: boolean; lastError: string; lastErrorCode: string; checkPending: boolean; serverUrl: string;
 };
 type State = { sepay: Sepay; mbbank: Mb; events: Ev[] };
 export type BankTab = 'overview' | 'mbbank' | 'sepay';
@@ -29,7 +36,7 @@ const OUT_STYLE: Record<string, string> = {
   approved: 'bg-emerald-50 text-emerald-700', paid_waiting: 'bg-amber-50 text-amber-700', underpaid: 'bg-amber-50 text-amber-700', disabled: 'bg-amber-50 text-amber-700',
   unmatched: 'bg-slate-100 text-slate-600', already: 'bg-slate-100 text-slate-600', ignored: 'bg-slate-100 text-slate-500', error: 'bg-rose-50 text-rose-700',
 };
-const REASON: Record<string, string> = { user: 'khách chờ sau chuyển khoản', admin: 'Kiểm tra ngay', cron: 'hẹn giờ' };
+const REASON: Record<string, string> = { user: 'khách chờ sau chuyển khoản', admin: 'Kiểm tra ngay', cron: 'hẹn giờ', station: 'trạm ở nhà' };
 
 export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Promise<string>; tab: BankTab; onTab: (t: BankTab) => void }> = ({ showToast, getIdToken, tab, onTab }) => {
   const [st, setSt] = React.useState<State | null>(null);
@@ -41,6 +48,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   const [check, setCheck] = React.useState<any>(null);
   const [cred, setCred] = React.useState({ user: '', pass: '', account: '' });
   const [showPass, setShowPass] = React.useState(false);
+  const [stationKey, setStationKey] = React.useState('');
 
   const call = React.useCallback(async (method: 'GET' | 'POST', body?: any) => {
     const token = await getIdToken();
@@ -56,6 +64,12 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   const apply = (j: any) => { if (j?.sepay && j?.mbbank) { setSt({ sepay: j.sepay, mbbank: j.mbbank, events: j.events || [] }); setAcc(j.sepay.accountNumber || ''); } };
   const load = React.useCallback(() => call('GET').then(apply).catch(e => showToast(e.message, 'error')), [call, showToast]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { load(); }, [load]);
+  // v19.2: đang chờ trạm ở nhà (vừa tạo mã, hoặc vừa nhờ trạm đọc MB) → tự tải lại mỗi 15 giây
+  const stw = st?.mbbank?.mode === 'station' ? st.mbbank.station : undefined;
+  const waitStation = !!stw && (stw.checkPending || (stw.hasKey && !stw.lastSeenAt));
+  React.useEffect(() => { if (!waitStation) return; const t = setInterval(() => { load(); }, 15000); return () => clearInterval(t); }, [waitStation, load]);
+  const pending = !!stw?.checkPending;
+  React.useEffect(() => { if (!pending) setCheck((c: any) => (c?.why === 'station' ? null : c)); }, [pending]);
 
   const run = async (op: string, extra: any = {}, okMsg?: string) => {
     setBusy(op);
@@ -68,6 +82,8 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   if (!st) return <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Đang tải…</div>;
   const { sepay, mbbank: mb } = st;
   const mbReady = mb.hasCreds && !!mb.accountTail;
+  const useStation = mb.mode === 'station';
+  const sta: Station = mb.station || { hasKey: false, keyTail: '', createdAt: null, online: false, lastSeenAt: null, lastReportAt: null, version: '', host: '', minVersion: '', outdated: false, lastOk: true, lastError: '', lastErrorCode: '', checkPending: false, serverUrl: '' };
 
   const saveMb = (patch: Partial<Mb>, msg: string) => run('mbSave', { enabled: mb.enabled, autoApprove: mb.autoApprove, ...patch }, msg);
   const saveSepay = (patch: Partial<Sepay>, msg: string) => run('sepaySave', { enabled: sepay.enabled, autoApprove: sepay.autoApprove, accountNumber: acc, ...patch }, msg);
@@ -99,9 +115,9 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     const on = p === 'mbbank' ? mb.enabled : sepay.enabled;
     const auto = p === 'mbbank' ? mb.autoApprove : sepay.autoApprove;
     const canOn = p === 'mbbank' ? mbReady : sepay.hasKey;
-    const blocked = p === 'mbbank' && !!mb.authBlock;
+    const blocked = p === 'mbbank' && (!!mb.authBlock || (useStation && mb.enabled && !sta.online));
     const sub = p === 'mbbank'
-      ? (blocked ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock!.code})` : !mb.hasSecret && !mb.hasCreds ? 'Chưa đặt BANK_SECRET trên Vercel' : !mbReady ? 'Chưa lưu tài khoản MB' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
+      ? (mb.authBlock ? `Tạm dừng: MB từ chối đăng nhập (${mb.authBlock.code})` : useStation && mb.enabled && !sta.online ? (sta.hasKey ? 'Trạm ở nhà mất kết nối: đang duyệt tay' : 'Chưa cài trạm ở nhà') : !mb.hasSecret && !mb.hasCreds ? 'Chưa đặt BANK_SECRET trên Vercel' : !mbReady ? 'Chưa lưu tài khoản MB' : mb.lastRunAt ? `Đọc lần cuối ${when(mb.lastRunAt)}${mb.lastOk ? '' : ' · lỗi'}` : 'Chưa đọc lần nào')
       : (!sepay.hasKey ? 'Chưa có khoá API' : `Khoá ${sepay.keySource === 'env' ? 'ở biến môi trường' : 'tạo trong app'}`);
     return (
       <div className={`rounded-xl border p-4 ${blocked ? 'border-rose-200 bg-rose-50/60' : on ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white'}`}>
@@ -134,12 +150,12 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
   // v19.1: MB không trả lời máy chủ (quá giờ chờ / ngắt kết nối) → hướng dẫn đổi vùng máy chủ Vercel
   const NET = ['TIMEOUT', 'DNS', 'NET'];
   const netErr = (check && check.why === 'error' && NET.includes(check.code)) || (!check && mb.lastRunAt && !mb.lastOk && NET.includes(mb.lastErrorCode || ''));
-  const netHint = netErr && (
+  // v19.2: đã kiểm chứng MB bỏ qua địa chỉ máy chủ (Vercel lẫn hosting trong nước) → chỉ cách đọc qua mạng nhà mới chạy
+  const netHint = netErr && !useStation && (
     <div className="text-xs text-amber-900 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 space-y-1 leading-relaxed">
-      <p><b>MB không trả lời máy chủ của MedTran.</b> Máy chủ đọc MB đang chạy ở {mb.region || 'vùng mặc định của Vercel (Washington, Mỹ)'}.</p>
-      {mb.regionNearVn
-        ? <p>Máy chủ đã ở gần Việt Nam mà MB vẫn không trả lời: có thể MB đang chậm hoặc chặn máy chủ nước ngoài. Thử lại sau ít phút; nếu lỗi kéo dài, đơn vẫn duyệt tay trên Telegram như cũ.</p>
-        : <p>Đổi vùng máy chủ về Singapore: Vercel → dự án → <b>Settings</b> → <b>Functions</b> → <b>Function Regions</b> → chọn <b>Singapore (sin1)</b> → Save, rồi <b>Deployments</b> → Redeploy bản mới nhất. Sau đó bấm Kiểm tra ngay.</p>}
+      <p><b>MB không trả lời máy chủ của MedTran.</b> MB chặn địa chỉ của máy chủ (cả Vercel lẫn hosting), đổi vùng máy chủ không giúp được.</p>
+      <p>Dùng <b>trạm ở nhà</b>: một máy Windows ở nhà đọc MB qua mạng gia đình rồi gửi về MedTran. Xem bước 3 ở thẻ MB Bank.</p>
+      {tab !== 'mbbank' && <button type="button" onClick={() => onTab('mbbank')} className="underline font-medium">Mở thẻ MB Bank</button>}
     </div>
   );
 
@@ -151,6 +167,23 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
     </p>
     {netHint}
   </>);
+
+  /* ---------- v19.2: trạm ở nhà ---------- */
+  const stationStatus = (
+    <div className={`rounded-lg border px-3 py-2 ${!sta.hasKey ? 'border-slate-200 bg-slate-50' : sta.online ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
+      <p className={`font-medium ${!sta.hasKey ? 'text-slate-700' : sta.online ? 'text-emerald-800' : 'text-rose-800'}`}>
+        {!sta.hasKey ? 'Chưa có trạm: tạo mã trạm rồi cài chương trình trên máy ở nhà.' : sta.online ? `Trạm đang chạy${sta.host ? ` trên máy ${sta.host}` : ''}` : sta.lastSeenAt ? 'Trạm mất kết nối: đơn đang duyệt tay trên Telegram' : 'Đã tạo mã, trạm chưa kết nối lần nào'}
+      </p>
+      {sta.hasKey && <p className="text-slate-600">
+        {sta.lastSeenAt ? `Liên lạc lần cuối ${when(sta.lastSeenAt)}` : `Mã …${sta.keyTail} tạo ${when(sta.createdAt)}`}
+        {sta.lastReportAt ? ` · đọc MB lần cuối ${when(sta.lastReportAt)}${sta.lastOk ? '' : ' (lỗi)'}` : ''}
+        {sta.version ? ` · bản ${sta.version}` : ''}
+      </p>}
+      {sta.hasKey && !sta.lastOk && sta.lastError && <p className="text-rose-700">{sta.lastError}</p>}
+      {sta.outdated && <p className="text-amber-700">Trạm đang chạy bản cũ (cần {sta.minVersion}): tải chương trình trạm mới, chạy lại cai-dat.bat.</p>}
+      {sta.checkPending && <p className="text-indigo-700">Đã báo trạm đọc MB, chờ kết quả (khoảng 1 phút).</p>}
+    </div>
+  );
 
   const events = (
     <section>
@@ -204,7 +237,7 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
       {tab === 'mbbank' && (<>
         <div>
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2"><Landmark className="w-4 h-4 text-indigo-600" />MB Bank (miễn phí)</h3>
-          <p className="mt-1 text-sm text-slate-600">Máy chủ MedTran đăng nhập internet banking MB bằng tài khoản của anh, đọc lịch sử tiền vào và đối soát mã chuyển khoản. Không mất phí giao dịch. Chỉ đọc, không có chức năng chuyển tiền.</p>
+          <p className="mt-1 text-sm text-slate-600">MedTran đăng nhập internet banking MB bằng tài khoản của anh, đọc lịch sử tiền vào và đối soát mã chuyển khoản. Không mất phí giao dịch. Chỉ đọc, không có chức năng chuyển tiền. MB chặn địa chỉ máy chủ nên việc đăng nhập MB làm bằng <b>trạm ở nhà</b> (bước 3).</p>
         </div>
 
         {mb.authBlock && (
@@ -260,7 +293,45 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             {!mb.hasSecret && <p className="text-amber-700">Làm bước 1 trước: chưa có BANK_SECRET thì máy chủ không lưu tài khoản.</p>}
             <p>Máy chủ mã hoá tên đăng nhập, mật khẩu và số tài khoản bằng BANK_SECRET rồi mới lưu. Trang này không bao giờ hiện lại mật khẩu; chỉ Quản trị viên chính mở được thẻ này.</p>
           </>)}
-          {step(3, mb.enabled, 'Bật MB Bank', <>
+          {step(3, useStation ? sta.online : false, 'Chọn ai đăng nhập MB', <>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {([['station', Home, 'Trạm ở nhà (nên dùng)', 'Máy Windows ở nhà đọc MB qua mạng gia đình, gửi giao dịch về MedTran.'],
+                 ['vercel', Server, 'Máy chủ MedTran', 'Máy chủ tự đăng nhập MB. MB đang chặn địa chỉ máy chủ nên thường không chạy.']] as const).map(([m, Icon, t, d]) => (
+                <button key={m} type="button" disabled={!!busy} aria-pressed={(mb.mode || 'vercel') === m}
+                  onClick={() => (mb.mode || 'vercel') !== m && run('mbMode', { mode: m }, m === 'station' ? 'Đã chọn đọc MB bằng trạm ở nhà' : 'Đã chọn đọc MB bằng máy chủ')}
+                  className={`text-left rounded-lg border p-3 disabled:opacity-60 ${(mb.mode || 'vercel') === m ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-slate-900"><Icon className="w-4 h-4 text-indigo-600" />{t}</span>
+                  <span className="block mt-0.5 text-[11px] text-slate-600">{d}</span>
+                </button>
+              ))}
+            </div>
+            {useStation && <>
+              {stationStatus}
+              <p><b>Cài trên máy ở nhà</b> (một lần, chi tiết trong tệp HUONG-DAN-TRAM-MB.txt kèm chương trình):</p>
+              <ol className="list-decimal pl-4 space-y-1">
+                <li>Cài <b>Node.js</b> bản LTS: <a href="https://nodejs.org" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline inline-flex items-center gap-0.5">nodejs.org<ExternalLink className="w-3 h-3" /></a>, bấm Next đến hết.</li>
+                <li>Tải chương trình trạm rồi giải nén (chuột phải → Extract All):{' '}
+                  <a href="/tram-mb.zip" download className="text-indigo-600 underline inline-flex items-center gap-0.5"><Download className="w-3 h-3" />tram-mb.zip</a></li>
+                <li>Tạo <b>mã trạm</b> bên dưới và chép lại.</li>
+                <li>Trong thư mục vừa giải nén, nhấp đúp <b>cai-dat.bat</b>, bấm <b>Có</b>, dán mã trạm, Enter. Thấy chữ <b>XONG</b> là được.</li>
+                <li>Đặt máy <b>không tự ngủ</b> khi cắm điện (Cài đặt → Hệ thống → Nguồn). Trong khoảng 1 phút, khung trên chuyển sang "Trạm đang chạy".</li>
+              </ol>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={!!busy} onClick={async () => {
+                  if (sta.hasKey && !window.confirm('Tạo mã trạm mới? Mã cũ hết hiệu lực ngay; máy ở nhà phải chạy lại cai-dat.bat với mã mới.')) return;
+                  const j = await run('stationKey', {}, 'Đã tạo mã trạm'); if (j?.stationKey) setStationKey(j.stationKey);
+                }} className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 inline-flex items-center gap-1.5 disabled:opacity-50">
+                  {busy === 'stationKey' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}{sta.hasKey ? 'Tạo mã trạm mới' : 'Tạo mã trạm'}
+                </button>
+                {sta.hasKey && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Thu hồi mã trạm? Trạm ở nhà sẽ bị ngắt ngay, đơn quay về duyệt tay.')) { setStationKey(''); run('stationRevoke', {}, 'Đã thu hồi mã trạm'); } }}
+                  className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Thu hồi mã</button>}
+                <button type="button" onClick={() => load()} className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" />Tải lại</button>
+              </div>
+              {stationKey && <>{field('Mã trạm', stationKey, 'mã trạm')}<p className="text-amber-700">Chép ngay: mã chỉ hiện một lần. Giữ kín như mật khẩu (ai có mã thì nhận được tài khoản MB đã mã hoá).</p></>}
+              <p>Trạm chỉ gọi ra ngoài, không mở cổng, không cần IP tĩnh. Tên đăng nhập và mật khẩu MB vẫn nhập ở bước 2; trạm nhận về dạng mã hoá, giải mã trong bộ nhớ, không lưu chữ rõ trên máy. Trạm mất kết nối quá 3–4 phút thì khách thấy lại nút "Tôi đã chuyển khoản", đơn duyệt tay trên Telegram, Telegram báo cho anh một lần.</p>
+            </>}
+          </>)}
+          {step(4, mb.enabled, 'Bật MB Bank', <>
             <div className="flex flex-wrap items-center gap-2">
               <label className="inline-flex items-center gap-2 text-xs text-slate-700">
                 <input type="checkbox" checked={mb.autoApprove} onChange={e => saveMb({ autoApprove: e.target.checked }, e.target.checked ? 'Đã bật tự duyệt' : 'Đã chuyển sang chỉ báo')} />Tự duyệt khi đủ tiền
@@ -279,17 +350,19 @@ export const BankAutoManager: React.FC<{ showToast: Toast; getIdToken: () => Pro
             {checkLine}
             {mb.lastRunAt && <p className="text-slate-500">Đọc lần cuối {when(mb.lastRunAt)} ({REASON[mb.lastReason] || mb.lastReason}){mb.lastOk ? ' · thành công' : ` · lỗi: ${mb.lastError}`}</p>}
             {!check && netHint}
-            {mb.region && <p className="text-slate-500">Máy chủ đọc MB đang chạy ở: {mb.region}.</p>}
+            {mb.region && !useStation && <p className="text-slate-500">Máy chủ đọc MB đang chạy ở: {mb.region}.</p>}
           </>)}
-          {step(4, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
-            <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp trong khoảng một phút sau khi chuyển.</p>
-            <p>Khách chuyển tiền rồi đóng trang ngay: đơn vẫn chờ, anh duyệt tay (trong app hoặc nút Duyệt trên Telegram) hoặc bấm Kiểm tra ngay. Muốn máy chủ tự đọc định kỳ (không bắt buộc), cho một dịch vụ hẹn giờ miễn phí (như cron-job.org) gọi địa chỉ dưới đây 5–10 phút một lần. Địa chỉ đã kèm khoá riêng (suy ra từ BANK_SECRET), giữ kín như mật khẩu.</p>
+          {step(5, mb.hasCronSecret, 'Khi nào MedTran đọc MB', <>
+            {useStation && <p>Dùng trạm ở nhà: trạm hỏi MedTran mỗi 60 giây, chỉ đăng nhập MB khi có đơn đang chờ tiền (hoặc anh bấm Kiểm tra ngay), mỗi lần đọc cách nhau ít nhất 60 giây. Địa chỉ hẹn giờ bên dưới (không bắt buộc) lúc này dùng để canh trạm: trạm im lặng thì Telegram báo.</p>}
+            {!useStation && <p>Không có đơn nào đang chờ tiền thì MedTran <b>không đăng nhập MB</b>. Khi khách mở màn chuyển khoản, trang của khách tự nhờ máy chủ đọc MB mỗi 60 giây (tối đa 30 phút, khách không phải bấm gì), các lần đọc cách nhau ít nhất 20 giây. Thường khách được nâng cấp trong khoảng một phút sau khi chuyển.</p>}
+            {useStation && <p>Khách chuyển tiền rồi đóng trang: trạm vẫn đọc tiếp (đơn đã báo chuyển khoản trong 7 ngày, đơn vừa lấy mã trong 3 giờ) và tự duyệt khi tiền về.</p>}
+            {!useStation && <p>Khách chuyển tiền rồi đóng trang ngay: đơn vẫn chờ, anh duyệt tay (trong app hoặc nút Duyệt trên Telegram) hoặc bấm Kiểm tra ngay. Muốn máy chủ tự đọc định kỳ (không bắt buộc), cho một dịch vụ hẹn giờ miễn phí (như cron-job.org) gọi địa chỉ dưới đây 5–10 phút một lần. Địa chỉ đã kèm khoá riêng (suy ra từ BANK_SECRET), giữ kín như mật khẩu.</p>}
             {mb.hasCronSecret ? field('Địa chỉ', mb.cronUrl, 'địa chỉ hẹn giờ') : <p className="text-slate-500">Làm bước 1 (BANK_SECRET) thì địa chỉ hẹn giờ hiện ở đây.</p>}
           </>)}
         </ol>
         <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 leading-relaxed space-y-1">
           <p><b>Lưu ý:</b> cách này dùng mã nguồn mở không chính thức (thư viện mbbank), không phải dịch vụ của MB. MB đổi trang đăng nhập thì có thể ngừng chạy cho tới khi cập nhật; khi đó MedTran báo Telegram và anh duyệt tay như cũ.</p>
-          <p>Điều khoản internet banking của MB có thể không cho phép phần mềm tự đăng nhập. Khi có khách chờ tiền, máy chủ sẽ đăng nhập MB nhiều lần trong ngày; app MB có thể báo đăng nhập mới hoặc đăng xuất phiên internet banking khác của anh.</p>
+          <p>Điều khoản internet banking của MB có thể không cho phép phần mềm tự đăng nhập. Khi có khách chờ tiền, máy chủ hoặc trạm ở nhà sẽ đăng nhập MB nhiều lần trong ngày; app MB có thể báo đăng nhập mới hoặc đăng xuất phiên internet banking khác của anh.</p>
           <p>Riêng tư: chỉ giao dịch có mã MT…/MK… hoặc đúng số tiền một đơn đang chờ mới được ghi nhật ký và báo Telegram. Giao dịch khác của anh bỏ qua, không lưu.</p>
         </div>
       </>)}

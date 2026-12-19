@@ -5,6 +5,7 @@ import { analyse, extractCodes, recentBankEvents, OUTCOME_LABEL, type Outcome } 
 import { loadSepayConfig } from "./sepay.js";
 import { mbAdminState, saveMbConfig, clearMbBlock, runMbPoll, loadMbConfig } from "./mbbank/poll.js";
 import { getMbCreds, saveMbCreds, deleteMbCreds } from "./mbbank/cred.js";
+import { stationAdminState, newStationKey, revokeStation, requestStationCheck, loadStation, stationOnline } from "./mbbank/station.js";
 
 /**
  * v18: Quản trị → Ngân hàng tự động (SePay + MB Bank). Chỉ Quản trị viên chính.
@@ -17,6 +18,11 @@ import { getMbCreds, saveMbCreds, deleteMbCreds } from "./mbbank/cred.js";
  *  POST { op: "mbCheck" }                   → đọc MB ngay (kể cả khi không có đơn chờ)
  *  POST { op: "mbUnblock" }                 → bỏ tạm dừng sau khi MB từ chối đăng nhập
  *  POST { op: "simulate", content, amount } → thử khớp mã, không duyệt, không ghi
+ *  v19.2 (trạm ở nhà, xem mbbank/station.ts):
+ *  POST { op: "mbMode", mode: "vercel" | "station" } → ai đăng nhập MB: máy chủ, hay máy ở nhà
+ *  POST { op: "stationKey" }                → tạo mã trạm mới, trả về MỘT LẦN (mã cũ hết hiệu lực)
+ *  POST { op: "stationRevoke" }             → thu hồi mã trạm (trạm đang chạy bị ngắt)
+ *  mbCheck khi đang dùng trạm: báo trạm đọc MB ở lần hỏi kế tiếp (≤ 60 giây), không đọc tại máy chủ
  */
 export default async function bankAdminHandler(req: any, res: any) {
   try {
@@ -33,7 +39,7 @@ export default async function bankAdminHandler(req: any, res: any) {
           enabled: s.enabled, autoApprove: s.autoApprove, accountNumber: s.accountNumber, hasKey: !!s.apiKey, keySource: s.keySource,
           webhookUrl: `${APP_URL}/api/site?pay=sepay`, updatedAt: s.updatedAt, updatedBy: s.updatedBy,
         },
-        mbbank: mb,
+        mbbank: { ...mb, station: await stationAdminState(db) },
         events,
       };
     };
@@ -83,6 +89,31 @@ export default async function bankAdminHandler(req: any, res: any) {
       await clearMbBlock(db, by);
       req.auditSummary = "Ngân hàng tự động · MB Bank: bỏ tạm dừng đăng nhập";
       return res.status(200).json(await state());
+    }
+    if (op === "mbMode") {
+      const mode = b.mode === "station" ? "station" : "vercel";
+      await db.collection("payConfig").doc("mbbank").set({ mode, updatedAt: new Date().toISOString(), updatedBy: by }, { merge: true });
+      req.auditSummary = `Ngân hàng tự động · MB Bank: đọc bằng ${mode === "station" ? "trạm ở nhà" : "máy chủ"}`;
+      return res.status(200).json(await state());
+    }
+    if (op === "stationKey") {
+      const key = await newStationKey(db, by);
+      req.auditSummary = "Ngân hàng tự động · tạo mã trạm MB ở nhà mới (mã cũ hết hiệu lực)";
+      return res.status(200).json({ ...(await state()), stationKey: key });
+    }
+    if (op === "stationRevoke") {
+      await revokeStation(db);
+      req.auditSummary = "Ngân hàng tự động · thu hồi mã trạm MB ở nhà";
+      return res.status(200).json(await state());
+    }
+    if (op === "mbCheck" && (await loadMbConfig(db)).mode === "station") {
+      const st = await loadStation(db);
+      if (!st?.keyHash) return res.status(200).json({ ...(await state()), check: { ran: false, why: "station", message: "Chưa có trạm ở nhà: tạo mã trạm và cài chương trình trạm (xem bước 3)." } });
+      await requestStationCheck(db);
+      const msg = stationOnline(st)
+        ? "Đã báo trạm ở nhà đọc MB ngay. Kết quả hiện ở dòng \"Đọc lần cuối\" trong khoảng 1 phút (trang tự tải lại)."
+        : "Đã ghi yêu cầu, nhưng trạm ở nhà đang mất kết nối: kiểm tra máy ở nhà còn bật và có mạng.";
+      return res.status(200).json({ ...(await state()), check: { ran: false, why: "station", message: msg } });
     }
     if (op === "mbCheck") {
       const r = await runMbPoll(db, "admin");

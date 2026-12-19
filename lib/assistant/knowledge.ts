@@ -117,7 +117,7 @@ const KNOWLEDGE = `KIẾN THỨC VỀ MEDTRAN
 - Nội dung chuyển khoản là **mã chuyển khoản riêng** dạng MT + 6 ký tự (ví dụ MTK7Q2XP), không cần ghi email; quét mã QR thì số tiền và mã đã điền sẵn. Mỗi gói + thời hạn có một mã riêng. Chọn gói và thời hạn (1 tháng dùng thử chỉ cho lần mua đầu tiên; sau đó 3 tháng, 6 tháng, 12 tháng), chuyển khoản theo
   mã QR và nội dung chuyển khoản hiển thị. Khi Quản trị bật Ngân hàng tự động: chuyển xong KHÔNG cần bấm gì, cửa sổ hiện "MedTran tự kiểm tra
   tiền về mỗi 60 giây" (để cửa sổ mở, tối đa 30 phút, hết giờ bấm **Kiểm tra lại**); tiền về đủ và đúng mã là tự kích hoạt. Đã chuyển mà chưa kích hoạt
-  → bấm **Báo quản trị viên duyệt**. Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn. Khi Ngân hàng tự động đang tắt, cửa sổ hiện
+  → bấm **Báo quản trị viên duyệt**. Chuyển thiếu → chuyển bù phần còn lại cùng nội dung, MedTran cộng dồn. Khi Ngân hàng tự động đang tắt hoặc tạm ngưng, cửa sổ hiện
   nút **Tôi đã chuyển khoản** ("+ Thêm ghi chú" nếu cần) và người dùng nhận thông báo "Đã gửi yêu cầu, đang chờ duyệt" ở chuông.
   Không tự kích hoạt được thì quản trị viên kích hoạt (thường trong ngày). Xong thì chuông tự mở "Nâng cấp thành công" kèm ngày hết hạn,
   hoặc "chưa được duyệt" kèm lý do. Trạng thái cũng hiện trong cửa sổ Nâng cấp. Gửi lại khi đang chờ sẽ cập nhật yêu cầu cũ. Cần hỗ trợ → /lien-he/.

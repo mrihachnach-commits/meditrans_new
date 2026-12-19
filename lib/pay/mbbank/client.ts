@@ -64,7 +64,7 @@ export class MbClient {
   private deviceId = `s1rmi184-mbib-0000-0000-${timeNow()}`;
   private deadline = 0;
   constructor(private username: string, private password: string, private base = MB_BASE, private timeoutMs = 20_000) {
-    if (!username || !password) throw new MbAuthError("NOCREDS", "Chưa đặt tên đăng nhập / mật khẩu MB Bank trong biến môi trường.");
+    if (!username || !password) throw new MbAuthError("NOCREDS", "Chưa có tên đăng nhập / mật khẩu MB Bank.");
   }
   get loggedIn() { return !!this.sessionId; }
   /** Hạn chót (mili giây) của lượt đọc hiện tại; 0 = không giới hạn */

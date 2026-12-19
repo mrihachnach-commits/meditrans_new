@@ -16,3 +16,7 @@ hosting-api/cache/*
 tests/hosting-api/.run/
 
 hosting-app/
+
+# v19.2: bản dựng chương trình trạm (tạo lại bằng npm run build:tram); bản tải về nằm ở public/tram-mb.zip
+tram-mb/
+/tram-mb.zip
